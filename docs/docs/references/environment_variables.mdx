@@ -525,7 +525,7 @@ MPS and does not read them.
 | `SGLANG_ENCODER_DISPATCH_MIN_ITEMS` | Minimum items before the encoder dispatches a batch. | `2` |
 | `SGLANG_ENCODER_MAX_BATCH_SIZE` | Maximum encoder batch size. | `8` |
 | `SGLANG_ENCODER_PREPROC_WORKERS` | Number of encoder preprocessing workers. | `8` |
-| `SGLANG_ENCODER_IMAGE_PROCESSOR_USE_GPU` | Run the image processor on the GPU. | `false` |
+| `SGLANG_ENCODER_IMAGE_PROCESSOR_USE_GPU` | Run the EPD encoder's image processor on the GPU. When unset, the encoder uses the GPU for a fast Hugging Face image processor, as colocated serving does, so both produce the same embeddings. | unset |
 | `SGLANG_ENCODER_BOOTSTRAP_HEALTH_CHECK_INTERVAL` | EncoderBootstrapServer health-check interval (seconds). `0` disables it. | `10.0` |
 | `SGLANG_ENCODER_BOOTSTRAP_HEALTH_CHECK_TIMEOUT` | EncoderBootstrapServer health-check timeout (seconds). | `2.0` |
 | `SGLANG_EMBEDDING_POOL_SIZE_MB` | Persistent receiver-side GPU embedding pool size (MB) for Mooncake EPD transport. `0` disables (per-request register/deregister). | `4096` |
