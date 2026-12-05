@@ -10,11 +10,13 @@ import torch
 import zmq
 
 import sglang.srt.disaggregation.encoder.server as encoder_server
+from sglang.srt.disaggregation.encoder import preprocessor as encoder_preprocessor
 from sglang.srt.disaggregation.encoder import runtime as encoder_runtime
 from sglang.srt.disaggregation.encoder import wire
 from sglang.srt.disaggregation.encoder.preprocessor import (
     EncoderPreprocessor,
     EncoderPreprocessResult,
+    preprocess_images_on_device,
 )
 from sglang.srt.disaggregation.encoder.receiver import EmbeddingData
 from sglang.srt.disaggregation.encoder.runtime import (
@@ -30,6 +32,7 @@ from sglang.srt.disaggregation.encoder.server import (
     MMError,
     meta_registry,
 )
+from sglang.srt.environ import envs
 from sglang.srt.managers.io_struct import ProfileReq, ProfileReqType
 from sglang.srt.mem_cache.multimodal_cache import MultiModalStaticCache
 from sglang.srt.multimodal.modality import Modality
@@ -409,6 +412,23 @@ class TestEncoderMetaRegistry(CustomTestCase):
             released.assert_awaited_once_with("req")
 
         asyncio.run(run())
+
+
+class TestEncoderPreprocessDevice(CustomTestCase):
+    def test_images_preprocess_where_colocated_serving_does(self):
+        """Unless overridden, a fast HF image processor runs on the encoder GPU,
+        as in colocated serving, so both give the same embeddings; models with
+        their own encoder preprocessing keep it."""
+        from transformers import Qwen2VLImageProcessor
+
+        processor = Qwen2VLImageProcessor()
+        with patch.object(
+            encoder_preprocessor.current_platform, "is_cuda_alike", return_value=True
+        ):
+            self.assertTrue(preprocess_images_on_device(processor, None))
+            self.assertFalse(preprocess_images_on_device(processor, Mock()))
+            with envs.SGLANG_ENCODER_IMAGE_PROCESSOR_USE_GPU.override(False):
+                self.assertFalse(preprocess_images_on_device(processor, None))
 
 
 class TestEncoderDPAbandonedRequest(CustomTestCase):
