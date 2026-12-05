@@ -226,6 +226,29 @@ class TestDefaultModelLoader(CustomTestCase):
                         )
                         self.assertEqual(sorted(weight_files), expected)
 
+    def test_override_patterns_read_every_named_file(self):
+        """A model's override patterns together name the files to read (an
+        encoder-only server lists the shards of its vision tower)."""
+        with tempfile.TemporaryDirectory() as model_path:
+            names = [f"model-0000{i}-of-00003.safetensors" for i in (1, 2, 3)]
+            for name in names:
+                open(os.path.join(model_path, name), "w").close()
+            with open(
+                os.path.join(model_path, "model.safetensors.index.json"), "w"
+            ) as f:
+                json.dump({"weight_map": {n: n for n in names}}, f)
+            loader = DefaultModelLoader(LoadConfig(load_format=LoadFormat.AUTO))
+            with patch.object(loader_mod, "get_server_args", return_value=None):
+                _, weight_files, _ = loader._prepare_weights(
+                    model_path,
+                    None,
+                    fall_back_to_pt=False,
+                    allow_patterns_overrides=names[:2],
+                )
+            self.assertEqual(
+                sorted(weight_files), [os.path.join(model_path, n) for n in names[:2]]
+            )
+
     def test_prepare_weights_raises_on_glob_vs_isfile_mismatch(self):
         """DefaultModelLoader._prepare_weights must fail if glob omits a shard that passes os.path.isfile."""
         with tempfile.TemporaryDirectory() as model_path:
