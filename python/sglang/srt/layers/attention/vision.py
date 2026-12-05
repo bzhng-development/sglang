@@ -2044,12 +2044,15 @@ class VisionAttention(nn.Module):
         attention_mask: Optional[torch.Tensor] = None,
         forward_metadata: Optional[VisionAttentionMetadata] = None,
         full_attn: bool = True,
+        apply_proj: bool = True,
         **kwargs,
     ) -> torch.Tensor:
         r"""
         Args:
             x: [b, s, embed_dim]
             cu_seqlens: [b]
+            apply_proj: if False, a QKV-parallel layer returns the attention
+                output before ``proj``, for callers that fuse ``proj``
         Returns:
              [s, b, head * head_size]
         """
@@ -2063,6 +2066,7 @@ class VisionAttention(nn.Module):
                 attention_mask,
                 forward_metadata,
                 kwargs,
+                apply_proj,
             )
         if x.dim() == 2:
             x = x.unsqueeze(0)
@@ -2221,6 +2225,8 @@ class VisionAttention(nn.Module):
         if self.use_qkv_parallel:
             # [b * s, h, head_size] --> [b, s, h * head_size]
             output = output.reshape(bsz, s, -1)
+            if not apply_proj:
+                return output
 
             # [b, s, h * head_size] --> [b, s, h * head_size]
             output, _ = self.proj(output)
@@ -2248,6 +2254,7 @@ class VisionAttention(nn.Module):
         attention_mask: Optional[torch.Tensor],
         forward_metadata: Optional[VisionAttentionMetadata],
         kwargs: dict,
+        apply_proj: bool,
     ) -> torch.Tensor:
         """`forward` for the layers `_fast_qkv_parallel` selects: the kernels
         `forward` launches for them, without its per-call layout handling."""
@@ -2326,9 +2333,11 @@ class VisionAttention(nn.Module):
                 s_aux=None,
             )
         if self.packed_input:
-            output, _ = self.proj(output.reshape(s, -1))
+            output = output.reshape(s, -1)
         else:
-            output, _ = self.proj(output.reshape(bsz, s, -1))
+            output = output.reshape(bsz, s, -1)
+        if apply_proj:
+            output, _ = self.proj(output)
         return output
 
 
