@@ -426,7 +426,7 @@ class TestDeepseekV41ImageProcessor(CustomTestCase):
             image_newline = torch.zeros(hidden, device=device, dtype=torch.bfloat16)
             image_end = torch.zeros(hidden, device=device, dtype=torch.bfloat16)
 
-            def vision(self, patches, h, w):
+            def vision(self, patches, grids):
                 seen_patches.append(patches.cpu())
                 return patches
 
