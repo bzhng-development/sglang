@@ -56,7 +56,7 @@ def test_musa_fa3_backend_has_flash_attn_func():
         vision.VisionFlash3Attention()
         q = torch.randn(6, 2, 8)
         vision.flash_attn_func(
-            q, q, q, ver=3, cu_seqlens_q=torch.tensor([0, 6]), softmax_scale=0.5
+            q, q, q, cu_seqlens_q=torch.tensor([0, 6]), softmax_scale=0.5
         )
     finally:
         srt_utils.is_musa, srt_utils.is_cuda = real_is_musa, real_is_cuda
