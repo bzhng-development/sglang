@@ -430,9 +430,9 @@ class TestDeepseekV41ImageProcessor(CustomTestCase):
                 seen_patches.append(patches.cpu())
                 return patches
 
-            def aligner(self, x, h, w):
+            def aligner(self, x, grids):
                 r = self.config.vision_downsample_ratio
-                n = ((h + r - 1) // r) * ((w + r - 1) // r)
+                n = sum(((h + r - 1) // r) * ((w + r - 1) // r) for h, w in grids)
                 return torch.zeros((n, hidden), device=x.device, dtype=x.dtype)
 
         stub = _StubModel()
