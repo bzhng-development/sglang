@@ -2047,6 +2047,9 @@ class VisionAttention(nn.Module):
         Returns:
              [s, b, head * head_size]
         """
+        if cu_seqlens is None and forward_metadata is not None:
+            # Backends that ignore forward_metadata still see each image's bounds.
+            cu_seqlens = forward_metadata.cu_seqlens
         if self._fast_qkv_parallel:
             return self._forward_fast(
                 x,
@@ -2296,8 +2299,6 @@ class VisionAttention(nn.Module):
         else:
             backend = self.qkv_backend
             if self._measures_backends:
-                if cu_seqlens is None and forward_metadata is not None:
-                    cu_seqlens = forward_metadata.cu_seqlens
                 # skips a wrapper call per layer, which host-bound calls would feel
                 backend = (
                     backend.decided_for(forward_metadata, cu_seqlens, attention_mask)
