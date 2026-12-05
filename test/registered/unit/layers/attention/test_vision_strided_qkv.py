@@ -93,6 +93,38 @@ def _build(backend, **kwargs):
     return layer
 
 
+class _CuSeqlensOnlyBackend(torch.nn.Module):
+    """reads image bounds from cu_seqlens alone, as the AMX and XPU backends do"""
+
+    def __init__(self, **kwargs):
+        super().__init__()
+        self.sdpa = vision.VisionSdpaAttention(**kwargs)
+
+    def forward(self, forward_metadata=None, **kwargs):
+        return self.sdpa(**kwargs)
+
+
+@pytest.mark.parametrize("backend", ["sdpa", "fa3"])
+def test_forward_metadata_alone_keeps_packed_images_separate(
+    monkeypatch, single_rank, backend
+):
+    """fa3 takes the inline QKV-parallel path, sdpa the general one"""
+    monkeypatch.setitem(vision.QKV_BACKEND_IMPL, backend, _CuSeqlensOnlyBackend)
+    torch.manual_seed(0)
+    layer = _build(backend)
+    layer._fast_qkv_parallel = backend == "fa3"
+    images = torch.randn(1, TOKENS, EMBED_DIM).split([2, TOKENS - 2], dim=1)
+    metadata = vision.prepare_vision_attention_metadata(
+        torch.tensor([0, 2, TOKENS], dtype=torch.int32), torch.device("cpu")
+    )
+
+    with torch.no_grad():
+        packed = layer(torch.cat(images, dim=1), forward_metadata=metadata)
+        alone = torch.cat([layer(image) for image in images], dim=1)
+
+    torch.testing.assert_close(packed, alone)
+
+
 @pytest.mark.parametrize("num_kv_heads", [NUM_HEADS, 1])
 def test_strided_qkv_carries_the_dense_values(monkeypatch, single_rank, num_kv_heads):
     """the strided views must hold exactly what the copies used to hold"""
