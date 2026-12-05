@@ -4767,6 +4767,54 @@ class TestBreakableCudaGraphMultimodalAllowlist(CustomTestCase):
         )
 
 
+class TestQwen35PdPageSize(CustomTestCase):
+    """PD prefill and decode of a Qwen3.5 hybrid model resolve the same KV page
+    size by default; decode disables the radix cache, which must not change it."""
+
+    def _overrides(self, disaggregation_mode: str, strategy: str):
+        from sglang.srt.arg_groups import overrides
+        from sglang.srt.arg_groups.model_overrides import qwen3_5
+
+        cfg = SimpleNamespace(
+            attention_backend=None,
+            disable_radix_cache=disaggregation_mode == "decode",
+            disaggregation_decode_enable_radix_cache=False,
+            speculative_algorithm=None,
+            disaggregation_mode=disaggregation_mode,
+            mamba_radix_cache_strategy="auto",
+            mamba_track_interval=256,
+        )
+
+        def resolve_strategy(view):
+            if view.disable_radix_cache:
+                return {}
+            return {"mamba_radix_cache_strategy": strategy}
+
+        with (
+            override_platform(is_sm100=True),
+            patch.object(qwen3_5, "resolving_view", return_value=cfg),
+            patch.object(qwen3_5, "model_config_of"),
+            patch.object(qwen3_5, "use_mla_backend", return_value=False),
+            patch.object(
+                qwen3_5, "get_default_attn_backend", return_value="trtllm_mha"
+            ),
+            patch.object(overrides, "_mamba_radix_cache_resolution", resolve_strategy),
+        ):
+            return qwen3_5._qwen3_5_hybrid_overrides(cfg, None)
+
+    def test_decode_pages_like_prefill(self):
+        for strategy, page_size in (("no_buffer", 1), ("extra_buffer", 64)):
+            with self.subTest(strategy=strategy):
+                prefill = self._overrides("prefill", strategy)
+                decode = self._overrides("decode", strategy)
+                self.assertEqual(prefill["page_size"], page_size)
+                self.assertEqual(decode["page_size"], page_size)
+                self.assertEqual(
+                    prefill["attention_backend"], decode["attention_backend"]
+                )
+                self.assertNotIn("mamba_radix_cache_strategy", decode)
+
+
 class TestSamplingBackendTokenOracleEnvGate(CustomTestCase):
     """The 'token_oracle' choice is gated on SGLANG_KV_CANARY_ENABLE_TOKEN_ORACLE.
 

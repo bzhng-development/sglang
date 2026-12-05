@@ -55,10 +55,16 @@ def _qwen3_5_hybrid_overrides(server_args: Any, hf_config: Any) -> dict:
     # enabled and either extra_buffer is disabled, or extra_buffer tracks
     # Mamba state at an interval that is not a whole number of 64-token pages.
     # The active Mamba radix-cache strategy has already been resolved.
+    paging = cfg
+    if cfg.disaggregation_mode == "decode" and cfg.disable_radix_cache:
+        # PD decode keeps no radix cache, but its KV pages must match the
+        # prefill's, which keeps one by default.
+        paging = ResolvedView(cfg, overlay={"disable_radix_cache": False})
+        paging = ResolvedView(paging, overlay=_mamba_radix_cache_resolution(paging))
     if default_attn_backend == "trtllm_mha" and not (
-        not cfg.disable_radix_cache
-        and cfg.speculative_algorithm is None
-        and (not mamba_extra_buffer_of(cfg) or cfg.mamba_track_interval % 64 != 0)
+        not paging.disable_radix_cache
+        and paging.speculative_algorithm is None
+        and (not mamba_extra_buffer_of(paging) or paging.mamba_track_interval % 64 != 0)
     ):
         sm100_default_attn_backend = "trtllm_mha"
     return {
