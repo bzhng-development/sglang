@@ -4782,6 +4782,46 @@ class TestBreakableCudaGraphMultimodalAllowlist(CustomTestCase):
         )
 
 
+class TestQwen35PdPageSize(CustomTestCase):
+    """PD prefill and decode of a Qwen3.5 hybrid model given the same flags resolve
+    the same KV page size; decode turns its radix cache off, which must not change it."""
+
+    def _page_size(self, mode: str, **flags) -> int:
+        from sglang.srt.arg_groups import overrides
+        from sglang.srt.arg_groups.model_overrides import qwen3_5
+
+        args = ServerArgs(model_path="dummy", disaggregation_mode=mode, **flags)
+        args._model_config = SimpleNamespace(
+            hf_config=SimpleNamespace(architectures=["Qwen3_5ForConditionalGeneration"])
+        )
+        if mode == "decode":
+            declare_resolution(
+                args, "handle_pd_disaggregation", disable_radix_cache=True
+            )
+        with (
+            override_platform(is_sm100=True),
+            patch.object(qwen3_5, "use_mla_backend", return_value=False),
+            patch.object(
+                qwen3_5, "get_default_attn_backend", return_value="trtllm_mha"
+            ),
+            patch.object(
+                overrides, "supports_mamba_cache_extra_buffer", return_value=True
+            ),
+        ):
+            return qwen3_5._qwen3_5_hybrid_overrides(args, None)["page_size"]
+
+    def test_decode_pages_like_prefill(self):
+        for flags, page_size in (
+            ({}, 64),
+            ({"mamba_radix_cache_strategy": "no_buffer"}, 1),
+            ({"disable_overlap_schedule": True}, 1),
+            ({"disable_radix_cache": True}, 64),
+        ):
+            with self.subTest(flags=flags):
+                self.assertEqual(self._page_size("prefill", **flags), page_size)
+                self.assertEqual(self._page_size("decode", **flags), page_size)
+
+
 class TestSamplingBackendTokenOracleEnvGate(CustomTestCase):
     """The 'token_oracle' choice is gated on SGLANG_KV_CANARY_ENABLE_TOKEN_ORACLE.
 

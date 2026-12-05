@@ -47,6 +47,17 @@ def _qwen3_5_hybrid_overrides(server_args: Any, hf_config: Any) -> dict:
         cfg = ResolvedView(cfg, overlay=overrides)
     overrides.update(_mamba_radix_cache_resolution(cfg))
     cfg = ResolvedView(cfg, overlay=overrides)
+    if cfg.disaggregation_mode == "decode":
+        # KV pages must match the prefill's, so resolve them as a prefill server
+        # with these flags; PD has already turned decode's radix cache off.
+        cfg = ResolvedView(
+            cfg,
+            overlay={
+                "disaggregation_mode": "prefill",
+                "disable_radix_cache": server_args.disable_radix_cache,
+            },
+        )
+        cfg = ResolvedView(cfg, overlay=_mamba_radix_cache_resolution(cfg))
 
     sm100_default_attn_backend = "triton"
     # trtllm_mha requires speculative_eagle_topk == 1 and page_size > 1.
