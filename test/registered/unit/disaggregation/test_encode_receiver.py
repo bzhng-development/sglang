@@ -6,14 +6,20 @@ import gc
 import threading
 import time
 import unittest
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
+import aiohttp
 import msgspec
 import torch
 import zmq
 import zmq.asyncio
 
+from sglang.srt.disaggregation.encoder.load_balancer import (
+    EncoderLoadBalancer,
+    split_by_load,
+)
 from sglang.srt.disaggregation.encoder.receiver import (
     EmbeddingData,
     EmbeddingPool,
@@ -22,9 +28,15 @@ from sglang.srt.disaggregation.encoder.receiver import (
     WaitingMMRequestStatus,
     WaitingRDMARequest,
     WaitingZmqRequest,
+    _aggregate_embedding_part,
+    _extract_encoder_error,
     queue_group,
 )
-from sglang.srt.managers.io_struct import AbortReq, TokenizedGenerateReqInput
+from sglang.srt.managers.io_struct import (
+    AbortReq,
+    EncoderPartMovedReq,
+    TokenizedGenerateReqInput,
+)
 from sglang.srt.managers.mm_utils import prepare_mm_inputs
 from sglang.srt.managers.req_types import (
     MultimodalDataItem,
@@ -34,10 +46,167 @@ from sglang.srt.managers.req_types import (
 from sglang.srt.managers.scheduler import Scheduler
 from sglang.srt.multimodal.modality import Modality
 from sglang.srt.multimodal.transport.receive_budget import ReceiveFeatureBudget
+from sglang.srt.runtime_context import publish, reset_context
+from sglang.srt.server_args import ServerArgs
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
 register_cpu_ci(est_time=2, suite="base-a-test-cpu")
+
+
+class TestEncoderLoadBalancing(CustomTestCase):
+    def test_runs_level_the_encoders_in_flight_pixels(self):
+        """Each encoder gets one contiguous run (parts concatenate in encoder
+        order), and the runs fill the least loaded encoders first."""
+        self.assertEqual(split_by_load([0, 5], [4, 1, 1, 1, 1, 1]), [4, 2])
+        self.assertEqual(split_by_load([10, 0], [1, 1, 1]), [0, 3])
+        self.assertEqual(split_by_load([0, 0, 0], [1] * 7), [2, 3, 2])
+
+    def test_an_image_goes_to_the_encoder_with_less_work_in_flight(self):
+        balancer = EncoderLoadBalancer()
+        urls = ["http://a", "http://b"]
+        image = [{"modality": Modality.IMAGE}]
+        balancer.assign(urls[:1], image, [100])
+        self.assertEqual(balancer.assign(urls, image, [10])[Modality.IMAGE], [0, 1])
+        self.assertEqual(balancer.assign(urls, image, [10])[Modality.IMAGE], [0, 1])
+        balancer.release("http://a", 100)
+        self.assertEqual(balancer.assign(urls, image, [10])[Modality.IMAGE], [1, 0])
+
+    def test_idle_encoders_share_single_images(self):
+        """Equal loads do not send every image to the first encoder, so several
+        prefills that each see idle encoders spread out."""
+        firsts = {
+            tuple(
+                EncoderLoadBalancer().assign(
+                    ["http://a", "http://b"], [{"modality": Modality.IMAGE}], [10]
+                )[Modality.IMAGE]
+            )
+            for _ in range(64)
+        }
+        self.assertEqual(firsts, {(1, 0), (0, 1)})
+
+
+class _Response:
+    status = 200
+
+    async def read(self):
+        return b""
+
+
+class _Session:
+    """aiohttp.ClientSession stand-in whose ``refused`` hosts drop the connection."""
+
+    def __init__(self, refused):
+        self.refused = refused
+        self.posted = []
+
+    @asynccontextmanager
+    async def post(self, url, json):
+        self.posted.append(url)
+        if url.rsplit("/", 1)[0] in self.refused:
+            raise aiohttp.ServerDisconnectedError()
+        yield _Response()
+
+
+class TestEncoderFailover(CustomTestCase):
+    def test_a_part_moves_off_an_unreachable_encoder(self):
+        """A part whose encoder dropped the connection is sent to the least
+        loaded live encoder, the scheduler is told where it went, the dead
+        encoder stops getting work, and no load stays reserved."""
+        reset_context()
+        self.addCleanup(reset_context)
+        args = ServerArgs(
+            model_path="dummy",
+            device="cpu",
+            encoder_transfer_backend="zmq_to_tokenizer",
+        )
+        publish(args, role="tokenizer")
+        urls = ["http://a", "http://b", "http://c"]
+        receiver = MMReceiverHTTP(
+            args, encode_urls=urls, on_encoder_unreachable=urls.remove
+        )
+        image = [{"modality": Modality.IMAGE}]
+        receiver.load_balancer.assign(["http://c"], image, [50])
+        receiver.load_balancer.assign(["http://a"], image, [7])
+        moves = []
+
+        async def on_part_moved(move):
+            moves.append(move)
+
+        session = _Session(refused={"http://a"})
+        request = {"encoder_url": "http://a", "req_id": "r_local_part_1", "part_idx": 1}
+        response = asyncio.run(
+            receiver._post_part(session, "encode", request, 7, on_part_moved)
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(session.posted, ["http://a/encode", "http://b/encode"])
+        self.assertEqual(
+            moves, [EncoderPartMovedReq(rid="r", part_idx=1, encoder_url="http://b")]
+        )
+        self.assertEqual(receiver.encode_urls, ["http://b", "http://c"])
+        self.assertEqual(
+            dict(receiver.load_balancer._inflight_pixels),
+            {"http://a": 0, "http://b": 0, "http://c": 50},
+        )
+
+    def test_no_reachable_encoder_is_not_a_server_fault(self):
+        """With every encoder gone the request fails with 503, which a router
+        reads as a declined request, not as this server being broken."""
+        error = asyncio.run(
+            _extract_encoder_error(
+                [aiohttp.ServerDisconnectedError()], "HTTP request", "req_id=r"
+            )
+        )
+        self.assertEqual(error[1], 503)
+
+    def test_a_moved_part_registers_with_its_new_encoder_only(self):
+        assigned = {Modality.IMAGE: [1, 2], Modality.AUDIO: [0, 1]}
+        waiting_req = WaitingZmqRequest(
+            rid="r",
+            recv_req=SimpleNamespace(rid="r", num_items_assigned=assigned),
+            mm_processor=None,
+            encoder_urls=["http://a", "http://b"],
+            model_type=None,
+            host_name="localhost",
+            receive_count=1,
+            zmq_context=Mock(),
+            embedding_port=1,
+        )
+        registered = []
+        waiting_req._register_receive_url = registered.append
+        waiting_req._start_registration = Mock()
+
+        waiting_req.move_part(1, "http://c")
+
+        self.assertEqual(registered, [[("r_local_part_1", Modality.IMAGE, "http://c")]])
+        self.assertEqual(
+            waiting_req._part_targets(),
+            [
+                ("r_local_part_0", Modality.IMAGE, "http://a"),
+                ("r_local_part_1", Modality.IMAGE, "http://c"),
+                ("r_local_part_2", Modality.AUDIO, "http://b"),
+            ],
+        )
+
+    def test_a_part_delivered_twice_keeps_the_first_copy(self):
+        """A dying encoder can deliver a part before its failure moves that part
+        to another encoder; the second copy must not fail the request."""
+
+        def part(value):
+            return EmbeddingData(
+                req_id="r",
+                num_parts=2,
+                part_idx=0,
+                grid_dim=torch.tensor([[1, 2, 2]]),
+                modality=Modality.IMAGE,
+                embedding=torch.full((1, 4), value),
+            )
+
+        current = _aggregate_embedding_part(None, part(1.0), "qwen3_vl")
+        current = _aggregate_embedding_part(current, part(2.0), "qwen3_vl")
+        self.assertEqual(current.ready_list, [True, False])
+        self.assertEqual(current.embedding_list[0][0, 0].item(), 1.0)
 
 
 class TestReceiverQueueGroup(CustomTestCase):
