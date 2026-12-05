@@ -125,6 +125,20 @@ def test_forward_metadata_alone_keeps_packed_images_separate(
     torch.testing.assert_close(packed, alone)
 
 
+@pytest.mark.parametrize("backend", ["sdpa", "fa3"])
+def test_apply_proj_false_leaves_proj_to_the_caller(monkeypatch, single_rank, backend):
+    """fa3 takes the inline QKV-parallel path, sdpa the general one"""
+    monkeypatch.setitem(vision.QKV_BACKEND_IMPL, "fa3", _CuSeqlensOnlyBackend)
+    torch.manual_seed(0)
+    layer = _build(backend)
+    assert layer._fast_qkv_parallel == (backend == "fa3")
+    x = torch.randn(1, TOKENS, EMBED_DIM)
+
+    with torch.no_grad():
+        before_proj = layer(x, cu_seqlens=CU_SEQLENS, apply_proj=False)
+        assert torch.equal(layer.proj(before_proj)[0], layer(x, cu_seqlens=CU_SEQLENS))
+
+
 @pytest.mark.parametrize("num_kv_heads", [NUM_HEADS, 1])
 def test_strided_qkv_carries_the_dense_values(monkeypatch, single_rank, num_kv_heads):
     """the strided views must hold exactly what the copies used to hold"""

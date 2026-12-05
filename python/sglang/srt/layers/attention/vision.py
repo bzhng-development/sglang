@@ -2035,12 +2035,14 @@ class VisionAttention(nn.Module):
         attention_mask: Optional[torch.Tensor] = None,
         forward_metadata: Optional[VisionAttentionMetadata] = None,
         full_attn: bool = True,
+        apply_proj: bool = True,
         **kwargs,
     ) -> torch.Tensor:
         r"""
         Args:
             x: [b, s, embed_dim]
             cu_seqlens: [b]
+            apply_proj: if False, return the attention output before ``proj``
         Returns:
              [s, b, head * head_size]
         """
@@ -2056,6 +2058,7 @@ class VisionAttention(nn.Module):
                 rotary_pos_emb_sin,
                 attention_mask,
                 forward_metadata,
+                apply_proj,
                 kwargs,
             )
         if x.dim() == 2:
@@ -2212,6 +2215,10 @@ class VisionAttention(nn.Module):
 
         assert output.dim() == 3, output.shape
 
+        if not apply_proj:
+            # [b * s, h, head_size] --> [b, s, h * head_size]
+            return output.reshape(bsz, s, -1)
+
         if self.use_qkv_parallel:
             # [b * s, h, head_size] --> [b, s, h * head_size]
             output = output.reshape(bsz, s, -1)
@@ -2241,6 +2248,7 @@ class VisionAttention(nn.Module):
         rotary_pos_emb_sin: Optional[torch.Tensor],
         attention_mask: Optional[torch.Tensor],
         forward_metadata: Optional[VisionAttentionMetadata],
+        apply_proj: bool,
         kwargs: dict,
     ) -> torch.Tensor:
         """`forward` for the layers `_fast_qkv_parallel` selects: the kernels
@@ -2317,10 +2325,9 @@ class VisionAttention(nn.Module):
                 window_size=(-1, -1),
                 s_aux=None,
             )
-        if self.packed_input:
-            output, _ = self.proj(output.reshape(s, -1))
-        else:
-            output, _ = self.proj(output.reshape(bsz, s, -1))
+        output = output.reshape((s, -1) if self.packed_input else (bsz, s, -1))
+        if apply_proj:
+            output, _ = self.proj(output)
         return output
 
 
