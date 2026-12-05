@@ -277,6 +277,9 @@ class DeepseekV4ForCausalLMNextN(DeepseekV4ForCausalLM):
         self.use_npu_arch35_mxfp8_wo_a = use_npu_arch35_mxfp8_wo_a(quant_config)
         self.num_fused_shared_experts = get_num_fused_shared_experts()
         self.vision = None
+        # Read by the inherited loader; the draft layer is text-only.
+        self.encoder_only = False
+        self.supports_visual_inputs = False
 
         self.model = DeepseekV4ModelNextN(
             config, quant_config, prefix=add_prefix("model", prefix)

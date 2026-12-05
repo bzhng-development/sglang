@@ -209,7 +209,7 @@ class TestDSV41MultimodalCP(CustomTestCase):
                     batch.input_ids = original.clone()
                     batch.mm_inputs = [None, MultimodalInputs(mm_items=[])]
                     model = _PreparedModel(
-                        vision=object(),
+                        supports_visual_inputs=True,
                         config=NS(image_token_id=IMAGE_ID),
                         get_input_embeddings=Mock(
                             side_effect=AssertionError(
