@@ -67,13 +67,7 @@ if _is_cuda:
         "flashinfer.prefill", "cudnn_batch_prefill_with_kv_cache"
     )
 
-    def flash_attn_func(*args, ver: int = 3, **kwargs):
-        if ver == 4:
-            from sglang.kernels.ops.attention.flash_attention_v4 import (
-                flash_attn_varlen_func as flash_attn_varlen_func_fa4,
-            )
-
-            return flash_attn_varlen_func_fa4(*args, **kwargs)
+    def flash_attn_func(*args, **kwargs):
         return flash_attn_varlen_func(*args, **kwargs)
 
 
@@ -83,9 +77,7 @@ if _is_cpu and _is_cpu_amx_available:
 if _is_musa:
     from flash_attn_interface import flash_attn_varlen_func
 
-    def flash_attn_func(*args, ver: int = 3, **kwargs):
-        # flash_attn_interface ships only the fa3-style varlen entry; the
-        # ver=4 caller (VisionFlash4Attention) is gated to CUDA.
+    def flash_attn_func(*args, **kwargs):
         return flash_attn_varlen_func(*args, **kwargs)
 
 
@@ -930,19 +922,18 @@ class VisionFlash4Attention(nn.Module):
                 cu_seqlens_gpu, kwargs.get("max_seqlen")
             )
 
-        output = flash_attn_func(
+        from sglang.kernels.ops.attention.flash_attention_v4 import (
+            flash_attn_varlen_fwd,
+        )
+
+        return flash_attn_varlen_fwd(
             q,
             k,
             v,
-            cu_seqlens_q=cu_seqlens_gpu,
-            cu_seqlens_k=cu_seqlens_gpu,
-            max_seqlen_q=max_seqlen,
-            max_seqlen_k=max_seqlen,
+            cu_seqlens=cu_seqlens_gpu,
+            max_seqlen=max_seqlen,
             softmax_scale=softmax_scale,
-            ver=4,
         )
-
-        return output
 
 
 class VisionTorchFlash2Attention(nn.Module):

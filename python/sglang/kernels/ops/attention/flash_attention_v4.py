@@ -657,6 +657,42 @@ def flash_attn_varlen_func(
     return result
 
 
+def flash_attn_varlen_fwd(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    cu_seqlens: torch.Tensor,
+    max_seqlen: int,
+    softmax_scale: Optional[float] = None,
+) -> torch.Tensor:
+    """Inference-only non-causal varlen attention without flash_attn_varlen_func's
+    autograd and feature plumbing; q, k and v may be row-strided views."""
+    # The synced interface does not serve SM12x; the full entry routes it to the frozen copy.
+    if _is_sm12x(q.device):
+        return flash_attn_varlen_func(
+            q,
+            k,
+            v,
+            cu_seqlens_q=cu_seqlens,
+            cu_seqlens_k=cu_seqlens,
+            max_seqlen_q=max_seqlen,
+            max_seqlen_k=max_seqlen,
+            softmax_scale=softmax_scale,
+        )
+    from sglang.kernels.ops.attention.flash_attn.cute.interface import _flash_attn_fwd
+
+    return _flash_attn_fwd(
+        q,
+        k,
+        v,
+        cu_seqlens_q=cu_seqlens,
+        cu_seqlens_k=cu_seqlens,
+        max_seqlen_q=max_seqlen,
+        max_seqlen_k=max_seqlen,
+        softmax_scale=softmax_scale,
+    )[0]
+
+
 @debug_kernel_api
 def flash_attn_with_kvcache(
     q: torch.Tensor,
