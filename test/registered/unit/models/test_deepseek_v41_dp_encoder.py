@@ -37,8 +37,8 @@ class _Model:
         self.image_start, self.image_end, self.image_newline = torch.randn(3, HIDDEN)
         self.encoded = []
 
-    def vision(self, patches, n_h, n_w):
-        self.encoded.append((n_h, n_w))
+    def vision(self, patches, grids):
+        self.encoded += grids
         return self.proj(patches)
 
 
@@ -92,6 +92,11 @@ def _encode_on_every_rank(model, items, *, world_size):
 class TestDeepseekV41DataParallelEncoder(CustomTestCase):
     def setUp(self):
         self.model = _Model()
+        # One image per tower call, as the exact comparisons need: GEMM rounding
+        # depends on the row count.
+        patcher = patch.object(dsv4, "max_packed_patches", return_value=0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_every_rank_matches_the_replicated_encoder(self):
         # Grids not divisible by the downsample ratio exercise the rounded-up token count.
