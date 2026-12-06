@@ -3023,7 +3023,6 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
         loaded_params: Set[str] = set()
         loaded_buffers: Set[str] = set()
         loaded_shard_params: Set[str] = set()
-        skipped_visual_count = 0
 
         for name, loaded_weight in weights:
             if f"pooler.head.{name}" in params_dict:
@@ -3035,7 +3034,6 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
             if self.is_unused_checkpoint_weight(name):
                 continue
             if "visual" in name and self.visual is None:
-                skipped_visual_count += 1
                 continue
             if "language_model" in name:
                 name = name.replace("model.language_model.", "model.")
@@ -3122,7 +3120,7 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
                     param_name, weight_name, expert_id, shard_id = mapping
                     if weight_name not in name:
                         continue
-                    if "visual" in name or self.config.encoder_only:
+                    if "visual" in name:
                         continue
                     is_expert_weight = True
                     mapped_name = name.replace(weight_name, param_name)
@@ -3200,11 +3198,6 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
 
         loaded_params.update(loaded_buffers)
         loaded_params.update(loaded_shard_params)
-
-        if skipped_visual_count > 0:
-            logger.info(
-                f"Qwen4 load_weights: skipped {skipped_visual_count} visual weights"
-            )
 
         for module in self.modules():
             if isinstance(module, Qwen3_5GatedDeltaNet):
