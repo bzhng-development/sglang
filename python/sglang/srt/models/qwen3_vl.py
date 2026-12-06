@@ -72,6 +72,11 @@ from sglang.srt.managers.mm_utils import (
 from sglang.srt.managers.req_types import MultimodalDataItem, MultimodalInputs
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
 from sglang.srt.model_loader.auto_loader import VL_STACKED_MAPPING, WeightsMapper
+from sglang.srt.model_loader.encoder_split import (
+    EncoderSplit,
+    builds_encoder,
+    builds_language_model,
+)
 from sglang.srt.model_loader.weight_utils import default_weight_loader
 from sglang.srt.models.qwen3 import Qwen3Model
 from sglang.srt.models.utils import (
@@ -98,7 +103,6 @@ from sglang.srt.runtime_context import (
     get_exec,
     get_mm,
     get_parallel,
-    should_skip_vision_tower,
 )
 from sglang.srt.utils import cpu_has_amx_support, is_cpu, is_npu, round_up
 
@@ -1394,6 +1398,10 @@ class Qwen3VLForConditionalGeneration(nn.Module):
     # a long video is encoded one temporal patch per frame group. Read from this
     # class only: a subclass declares it once validated.
     video_frame_group_temporal_patches = 1
+    encoder_split = EncoderSplit(
+        checkpoint_prefixes=("model.visual.", "visual."),
+        module_prefixes=("visual.",),
+    )
 
     # To ensure correct weight loading and mapping.
     hf_to_sglang_mapper = WeightsMapper(
@@ -1424,7 +1432,7 @@ class Qwen3VLForConditionalGeneration(nn.Module):
         self.use_data_parallel = get_mm().mm_enable_dp_encoder
 
         self.language_model_only = getattr(config, "language_model_only", False)
-        if should_skip_vision_tower(config):
+        if not builds_encoder(config):
             self.visual = None
         else:
             vision_quant_config = None
@@ -1461,7 +1469,7 @@ class Qwen3VLForConditionalGeneration(nn.Module):
             if hasattr(config, "tie_word_embeddings"):
                 self.config.tie_word_embeddings = config.tie_word_embeddings
 
-        if not hasattr(config, "encoder_only") or not config.encoder_only:
+        if builds_language_model(config):
             self.model = language_model_cls(
                 config=self.config,
                 quant_config=quant_config,

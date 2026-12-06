@@ -3091,7 +3091,7 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
                     param_name, weight_name, expert_id, shard_id = mapping
                     if weight_name not in name:
                         continue
-                    if "visual" in name or self.config.encoder_only:
+                    if "visual" in name:
                         continue
                     is_expert_weight = True
                     mapped_name = name.replace(weight_name, param_name)

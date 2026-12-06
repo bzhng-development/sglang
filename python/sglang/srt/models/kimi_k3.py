@@ -131,6 +131,11 @@ from sglang.srt.model_executor.runner_backend_utils.breakable_cuda_graph.context
     is_in_breakable_cuda_graph,
 )
 from sglang.srt.model_loader.auto_loader import WeightsMapper
+from sglang.srt.model_loader.encoder_split import (
+    EncoderSplit,
+    builds_encoder,
+    builds_language_model,
+)
 from sglang.srt.model_loader.weight_utils import (
     default_weight_loader,
     maybe_remap_kv_scale_name,
@@ -164,7 +169,6 @@ from sglang.srt.runtime_context import (
     linear_attn_parallel_group,
     linear_attn_tp_rank,
     linear_attn_tp_size,
-    should_skip_vision_tower,
 )
 from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 from sglang.srt.utils import is_cuda, is_gfx95_supported, is_hip, is_npu, is_sail
@@ -4665,8 +4669,11 @@ class KimiK3ForConditionalGeneration(nn.Module):
         preserve_media_metadata=True,
     )
 
-    # Raw HF checkpoint prefixes, before hf_to_sglang_mapper is applied.
-    encoder_only_safetensors_weight_prefixes = vision_weight_prefixes
+    # Prefixes are the same in the raw HF checkpoint and the built model.
+    encoder_split = EncoderSplit(
+        checkpoint_prefixes=vision_weight_prefixes,
+        module_prefixes=vision_weight_prefixes,
+    )
 
     hf_to_sglang_mapper = WeightsMapper(
         orig_to_new_prefix={
@@ -4692,7 +4699,7 @@ class KimiK3ForConditionalGeneration(nn.Module):
         # shard work across ranks image-wise via the DP runner.
         self.use_data_parallel = True
 
-        self._skip_vision = config.language_only or should_skip_vision_tower(config)
+        self._skip_vision = not builds_encoder(config)
         if not self._skip_vision:
             self.vision_tower = KimiK3VisionTower(config.vision_config)
             self.mm_projector = KimiK3MultiModalProjector(config.vision_config)
@@ -4701,7 +4708,7 @@ class KimiK3ForConditionalGeneration(nn.Module):
             self.mm_projector = None
 
         self.language_model = None
-        if not config.encoder_only:
+        if builds_language_model(config):
             quant_description = getattr(quant_config, "quant_description", {})
             uses_wrapper_quant_prefix = any(
                 isinstance(name, str) and name.startswith("language_model.")

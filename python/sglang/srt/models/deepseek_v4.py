@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import functools
-import json
 import logging
-import os
 import time
 from array import array
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -26,8 +24,6 @@ from typing import (
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from huggingface_hub import snapshot_download
-from transformers.utils import SAFE_WEIGHTS_INDEX_NAME
 
 import sglang.srt.models.deepseek_v2 as deepseek_v2
 from sglang.kernels.ops.attention.dsv4 import (
@@ -192,6 +188,11 @@ from sglang.srt.model_loader.auto_loader import WeightsMapper
 from sglang.srt.model_loader.deepseek_v4_names import (
     remap_weight_name_to_dpsk_hf_format,
 )
+from sglang.srt.model_loader.encoder_split import (
+    EncoderSplit,
+    builds_encoder,
+    builds_language_model,
+)
 from sglang.srt.model_loader.utils import maybe_executor_submit, should_async_load
 from sglang.srt.model_loader.weight_utils import (
     RUNAI_STREAMER_TENSOR_ATTR,
@@ -253,10 +254,8 @@ from sglang.srt.runtime_context import (
     get_forward,
     get_lora,
     get_mm,
-    get_model,
     get_parallel,
     get_platform,
-    should_skip_vision_tower,
 )
 from sglang.srt.utils import (
     LazyValue,
@@ -5169,25 +5168,6 @@ def _v41_vision_a2a_supported() -> bool:
     )
 
 
-def _vision_checkpoint_files() -> List[str]:
-    """Checkpoint shards holding the V4.1 vision tower (2 of 48 for V4.1-Flash)."""
-    model = get_model()
-    folder = model.model_path
-    if not os.path.isdir(folder):
-        folder = snapshot_download(
-            folder, revision=model.revision, allow_patterns=[SAFE_WEIGHTS_INDEX_NAME]
-        )
-    with open(os.path.join(folder, SAFE_WEIGHTS_INDEX_NAME)) as f:
-        weight_map = json.load(f)["weight_map"]
-    return sorted(
-        {
-            file
-            for name, file in weight_map.items()
-            if name.startswith(DeepseekV4ForCausalLM.vision_weight_prefixes)
-        }
-    )
-
-
 class DeepseekV4ForCausalLM(
     nn.Module, LanguageModelInputPreparation, CPBoundedTailLogits
 ):
@@ -5198,6 +5178,11 @@ class DeepseekV4ForCausalLM(
         "image_start",
         "image_end",
         "image_newline",
+    )
+    # Prefixes are the same in the raw HF checkpoint and the built model.
+    encoder_split = EncoderSplit(
+        checkpoint_prefixes=vision_weight_prefixes,
+        module_prefixes=vision_weight_prefixes,
     )
 
     @classmethod
@@ -5244,7 +5229,7 @@ class DeepseekV4ForCausalLM(
         self.use_npu_arch35_mxfp8_wo_a = use_npu_arch35_mxfp8_wo_a(quant_config)
         # The weight loader reads this after the build.
         self.num_fused_shared_experts = get_num_fused_shared_experts()
-        self.encoder_only = config.encoder_only
+        self.encoder_only = not builds_language_model(config)
         # EPD language-only and PD decode servers build no tower but still take
         # image requests.
         self.supports_visual_inputs = (
@@ -5253,11 +5238,7 @@ class DeepseekV4ForCausalLM(
             and not getattr(config, "language_model_only", False)
         )
         self.vision = None
-        if (
-            self.supports_visual_inputs
-            and not config.language_only
-            and not should_skip_vision_tower(config)
-        ):
+        if self.supports_visual_inputs and builds_encoder(config):
             if (
                 get_parallel().pp_group.world_size != 1
                 or not _v41_vision_a2a_supported()
@@ -5275,7 +5256,6 @@ class DeepseekV4ForCausalLM(
             self.image_end = nn.Parameter(torch.empty(config.hidden_size))
             self.image_newline = nn.Parameter(torch.empty(config.hidden_size))
         if self.encoder_only:
-            self.allow_patterns_overrides = _vision_checkpoint_files()
             _, self._encoder_patchify = select_cpu_patchify(
                 get_mm().image_processor_backend
             )
@@ -5919,14 +5899,12 @@ class DeepseekV4ForCausalLM(
         loaded_params: Set[str] = set()
 
         if self.encoder_only:
+            # The loader hands an encoder-only server the vision tensors alone.
             for name, weight in weights:
                 name = remap_weight_name_to_dpsk_hf_format(name)
-                if name.startswith(DeepseekV4ForCausalLM.vision_weight_prefixes):
-                    param = params_dict[name]
-                    getattr(param, "weight_loader", default_weight_loader)(
-                        param, weight
-                    )
-                    loaded_params.add(name)
+                param = params_dict[name]
+                getattr(param, "weight_loader", default_weight_loader)(param, weight)
+                loaded_params.add(name)
             return loaded_params
 
         if is_nextn:
