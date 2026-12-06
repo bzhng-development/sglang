@@ -124,6 +124,11 @@ from sglang.srt.model_executor.forward_batch_info import (
     PPProxyTensors,
 )
 from sglang.srt.model_loader.auto_loader import WeightsMapper
+from sglang.srt.model_loader.encoder_split import (
+    EncoderSplit,
+    builds_encoder,
+    builds_language_model,
+)
 from sglang.srt.model_loader.weight_utils import (
     default_weight_loader,
     sharded_weight_loader,
@@ -168,7 +173,6 @@ from sglang.srt.runtime_context import (
     get_spec,
     linear_attn_parallel_group,
     linear_attn_tp_size,
-    should_skip_vision_tower,
 )
 from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 from sglang.srt.utils import (
@@ -1781,6 +1785,9 @@ class Glm5NextModel(nn.Module):
 class Glm5NextForConditionalGeneration(nn.Module):
     supports_pd_decode_metadata_only_mm_inputs = True
     vision_weight_prefixes = ("visual.",)
+    encoder_split = EncoderSplit(
+        checkpoint_prefixes=("model.visual.",), module_prefixes=vision_weight_prefixes
+    )
 
     hf_to_sglang_mapper = WeightsMapper(
         orig_to_new_substr={
@@ -1833,8 +1840,7 @@ class Glm5NextForConditionalGeneration(nn.Module):
         vision_utils.update_vit_attn_dummy_heads_config(config)
         self.mm_config = config
         text_config = config.text_config
-        self.encoder_only = bool(getattr(config, "encoder_only", False))
-        self.language_only = bool(getattr(config, "language_only", False))
+        self.encoder_only = not builds_language_model(config)
 
         self.fuse_qkv_a_proj = (
             not self.encoder_only
@@ -1894,7 +1900,7 @@ class Glm5NextForConditionalGeneration(nn.Module):
 
         self.use_data_parallel = get_mm().mm_enable_dp_encoder
         self.visual = None
-        if not self.language_only and not should_skip_vision_tower(config):
+        if builds_encoder(config):
             vision_quant_config = resolve_vision_quant_config(
                 quant_config,
                 allow_serialized_fp8=True,
@@ -2348,12 +2354,7 @@ class Glm5NextForConditionalGeneration(nn.Module):
 
         weight_names = []
         for name, loaded_weight in weights:
-            is_visual_weight = "visual" in name
-            if getattr(self, "encoder_only", False) and not is_visual_weight:
-                continue
-            if is_visual_weight and (
-                getattr(self, "language_only", False) or self.visual is None
-            ):
+            if "visual" in name and self.visual is None:
                 continue
 
             if "language_model." in name:
