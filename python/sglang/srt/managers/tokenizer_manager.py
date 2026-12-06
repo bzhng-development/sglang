@@ -353,7 +353,7 @@ def _reject_local_mm_without_encoder(*, mm_needs_remote_encoder: bool):
         raise fastapi.HTTPException(
             status_code=HTTPStatus.SERVICE_UNAVAILABLE,
             detail=(
-                "No encoder is registered with this language-only server, "
+                "No encoder returned embeddings for this language-only server, "
                 "which does not load the encoder locally."
             ),
         )
@@ -1318,9 +1318,10 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
 
         # Encoder Disaggregation
         self.encoder_bootstrap_server = None
-        self.mm_needs_remote_encoder = (
-            get_disagg().language_only
-            and is_encoderless_language_only_model(
+        # Only adaptive dispatch keeps a local encoder on a language-only server.
+        self.mm_needs_remote_encoder = get_disagg().language_only and (
+            not get_disagg().enable_adaptive_dispatch_to_encoder
+            or is_encoderless_language_only_model(
                 self.model_config.hf_config.architectures
             )
         )
@@ -1928,6 +1929,9 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                             _reject_missing_dispatched_encoder_embedding(obj, mm_inputs)
                         if mm_inputs is None:
                             if get_disagg().language_only:
+                                _reject_local_mm_without_encoder(
+                                    mm_needs_remote_encoder=self.mm_needs_remote_encoder
+                                )
                                 logger.warning(
                                     "Encoder embedding not available, "
                                     "falling back to local mm processing"
@@ -1948,8 +1952,7 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                         in ["zmq_to_scheduler", "mooncake"]
                         and not obj.need_wait_for_mm_inputs
                     ):
-                        # In language_only mode with zmq_to_scheduler/mooncake, if we didn't dispatch
-                        # to encoder (e.g., only one image), process locally like non-language_only mode
+                        # Adaptive dispatch keeps some requests (e.g. one image) local.
                         _reject_local_mm_without_encoder(
                             mm_needs_remote_encoder=self.mm_needs_remote_encoder
                         )
