@@ -2,6 +2,7 @@ import asyncio
 import concurrent.futures
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -569,6 +570,84 @@ class TestEncoderHealth(CustomTestCase):
 
         self.assertEqual(asyncio.run(run()).status_code, 200)
 
+    def test_health_answers_while_a_batch_runs_its_forward(self):
+        """/health answers while a batch's forward is still running, not after
+        it, with and without the global embedding cache, so a prefill's short
+        probes do not evict a working encoder."""
+        for use_global_cache in (False, True):
+            with self.subTest(use_global_cache=use_global_cache):
+                response, elapsed, batch_running, embedding, features = (
+                    self._health_during_slow_forward(
+                        _build_encoder(self, enable_prefix_mm_cache=False),
+                        use_global_cache,
+                    )
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertLess(elapsed, 1.0)
+                self.assertTrue(batch_running)
+                torch.testing.assert_close(embedding, features[::4])
+
+    @staticmethod
+    def _health_during_slow_forward(encoder, use_global_cache):
+        from sglang.srt.disaggregation.encoder import http_server
+
+        async def run():
+            encoder.supports_modality = lambda modality: True
+            # All misses; the cache bookkeeping is not under test.
+            encoder._lookup_global_cache = AsyncMock(return_value=([0, 1], []))
+            encoder._prefetch_global_cache_hits = Mock(return_value=([], False))
+            encoder._wait_global_cache_prefetch = AsyncMock(return_value=[])
+            encoder._stage_global_cache_slices = Mock(return_value=([], []))
+            encoder._assemble_global_cache_cpu = lambda ctx, hits, misses, *rest: (
+                torch.cat(rest[1])
+            )
+            encoder._launch_global_cache_insert = Mock()
+            features = torch.arange(32, dtype=torch.float32).reshape(16, 2)
+            grids = torch.tensor([[1, 2, 4], [1, 4, 2]])
+            started = threading.Event()
+
+            def slow_forward(items):
+                started.set()
+                time.sleep(2)  # blocks its thread, like waiting for the GPU
+                return torch.cat([item.feature[::4] for item in items])
+
+            ctx = EncodeContext(
+                req_id="slow-batch",
+                modality=Modality.IMAGE,
+                preprocess_result=EncoderPreprocessResult(
+                    mm_inputs={"pixel_values": features, "image_grid_thw": grids},
+                    grid_thw=grids,
+                    token_counts=[2, 2],
+                ),
+                get_feature_fn=slow_forward,
+                mm_feature=features,
+                num_items=2,
+                items_per_req=[2],
+                aux_data={},
+                str_mm_hashes=["a", "b"] if use_global_cache else None,
+                use_global_cache=use_global_cache,
+                is_health_check=False,
+            )
+            # runtime.py holds the dispatch lock for the whole batch.
+            async with encoder.encode_dispatch_lock:
+                batch = asyncio.create_task(
+                    encoder._compute_embedding(ctx, keep_on_gpu=False)
+                )
+                await asyncio.to_thread(started.wait, 5)
+                start = time.monotonic()
+                with (
+                    patch.object(http_server, "dp_dispatcher", None),
+                    patch.object(http_server, "encoder", encoder),
+                ):
+                    response = await http_server.health_generate()
+                elapsed = time.monotonic() - start
+                batch_running = not batch.done()
+                embedding = await batch
+            encoder.forward_executor.shutdown()
+            return response, elapsed, batch_running, embedding, features
+
+        return asyncio.run(run())
+
 
 class TestEncoderPreprocessDevice(CustomTestCase):
     def test_images_preprocess_where_colocated_serving_does(self):
@@ -620,6 +699,29 @@ def _build_preprocessor(test, **server_args):
         SimpleNamespace(hf_config=SimpleNamespace(model_type="qwen3_vl")),
         EncoderMediaProcessorConfig(),
     )
+
+
+def _build_encoder(test, **server_args):
+    """An MMEncoder on the CPU around a one-layer model, without a process group."""
+    from transformers import Qwen3VLConfig
+
+    args = _publish_encoder_args(test, **server_args)
+    model_config = SimpleNamespace(
+        hf_config=Qwen3VLConfig(),
+        hidden_size=2,
+        model_path=args.model_path,
+    )
+    with (
+        patch.object(
+            encoder_server.ModelConfig, "from_server_args", return_value=model_config
+        ),
+        patch.object(encoder_server, "load_model", return_value=torch.nn.Linear(2, 2)),
+        patch.object(encoder_server, "init_distributed_environment"),
+        patch.object(encoder_server, "initialize_model_parallel"),
+        patch.object(encoder_server, "initialize_dp_attention_flags"),
+        patch.object(encoder_server, "init_dp_gathered_buffer"),
+    ):
+        return MMEncoder(args)
 
 
 class TestEncoderMediaConfig(CustomTestCase):
