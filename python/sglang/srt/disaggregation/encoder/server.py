@@ -1055,7 +1055,7 @@ class MMEncoder:
             functools.partial(contextvars.copy_context().run, forward),
         )
 
-    def _encode_missing(
+    async def _encode_missing(
         self,
         mm_feature,
         preprocess_result: EncoderPreprocessResult,
@@ -1072,8 +1072,7 @@ class MMEncoder:
         )
 
         forward_start = time.perf_counter()
-        with torch.inference_mode():
-            new_embeddings = _feature_rows(get_feature_fn(mm_items))
+        new_embeddings = await self._forward_on_device(get_feature_fn, mm_items)
         if encoder_metrics_collector is not None:
             encoder_metrics_collector.observe_model_forward(
                 time.perf_counter() - forward_start, modality=modality.name.lower()
@@ -1687,7 +1686,7 @@ class MMEncoder:
 
         new_slices = []
         if missing_indices:
-            new_slices = self._encode_missing(
+            new_slices = await self._encode_missing(
                 ctx.mm_feature,
                 ctx.preprocess_result,
                 missing_indices,
@@ -1715,7 +1714,7 @@ class MMEncoder:
                 f"Req {ctx.req_id}: All ranks running ViT fallback "
                 f"for {len(fallback_indices)} items."
             )
-            fallback_slices = self._encode_missing(
+            fallback_slices = await self._encode_missing(
                 ctx.mm_feature,
                 ctx.preprocess_result,
                 fallback_indices,
