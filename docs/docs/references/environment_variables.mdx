@@ -526,7 +526,7 @@ MPS and does not read them.
 | `SGLANG_ENCODER_MAX_BATCH_SIZE` | Maximum encoder batch size. | `8` |
 | `SGLANG_ENCODER_PIPELINE_DEPTH` | Batches an EPD encoder keeps in flight, so the next batch loads and preprocesses while the last one is on the GPU. TP ranks run the batches in the same order; with the global embedding cache, only preprocessing overlaps. | `3` |
 | `SGLANG_ENCODER_PREPROC_WORKERS` | Number of encoder preprocessing workers. | `8` |
-| `SGLANG_ENCODER_IMAGE_PROCESSOR_USE_GPU` | Run the EPD encoder's image processor on the GPU. When unset, the encoder preprocesses where colocated serving does (the GPU for a fast Hugging Face image processor; DeepSeek-V4.1 decodes and resizes JPEGs on the GPU when nvImageCodec is installed), so both produce the same embeddings. For DeepSeek-V4.1 it also applies to colocated serving: `1` resizes every image on the GPU, `0` keeps the CPU path. | unset |
+| `SGLANG_ENCODER_IMAGE_PROCESSOR_USE_GPU` | Run the EPD encoder's image processor on the GPU. When unset, the encoder preprocesses where colocated serving does (the GPU for a fast Hugging Face image processor and for DeepSeek-V4.1), so both produce the same embeddings. For DeepSeek-V4.1 it also applies to colocated serving: `0` keeps the CPU path, whose patches the GPU path matches bit for bit. | unset |
 | `SGLANG_ENCODER_BOOTSTRAP_HEALTH_CHECK_INTERVAL` | EncoderBootstrapServer health-check interval (seconds). `0` disables it. | `10.0` |
 | `SGLANG_ENCODER_BOOTSTRAP_HEALTH_CHECK_TIMEOUT` | EncoderBootstrapServer health-check timeout (seconds). | `2.0` |
 | `SGLANG_EMBEDDING_POOL_SIZE_MB` | Persistent receiver-side GPU embedding pool size (MB) for Mooncake EPD transport. `0` disables (per-request register/deregister). | `4096` |
