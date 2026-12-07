@@ -251,15 +251,14 @@ from sglang.srt.models.deepseek_v41_vit import (
     pack_images,
 )
 from sglang.srt.multimodal.deepseek_v41_image_processing import (
-    GPU_IMAGE_DECODE,
     GPU_PLAN_KEY,
     PACKED_PATCHES_KEY,
+    gpu_image_decode_mode,
     gpu_preprocessing_mode,
     image_token_types,
     materialize_image_gpu,
     num_image_tokens,
     prepare_image_gpu,
-    preprocess_on_gpu,
     select_cpu_patchify,
     unpack_patches,
 )
@@ -5459,11 +5458,11 @@ class DeepseekV4ForCausalLM(
             EncoderMediaProcessorConfig,
         )
 
-        on_device = gpu_preprocessing_mode() != "cpu"
+        mode = gpu_preprocessing_mode()
         return EncoderMediaProcessorConfig(
-            image_decode_mode=GPU_IMAGE_DECODE if on_device else False,
+            image_decode_mode=gpu_image_decode_mode(mode),
             preprocess_off_event_loop=True,
-            preprocess_on_device=on_device,
+            preprocess_on_device=mode == "gpu",
         )
 
     def preprocess_mm_for_encoder(
@@ -5481,7 +5480,7 @@ class DeepseekV4ForCausalLM(
         mode = gpu_preprocessing_mode() if use_gpu_preprocessing else "cpu"
         items, grids = [], []
         for image in images:
-            if preprocess_on_gpu(image, mode):
+            if mode == "gpu":
                 feature, plan, lh, lw = prepare_image_gpu(image, self.config)
                 metadata = {
                     "n_vit_h": plan["height"] // plan["patch_size"],

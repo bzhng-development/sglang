@@ -11,14 +11,13 @@ from sglang.srt.managers.req_types import MultimodalDataItem, MultimodalProcesso
 from sglang.srt.models.deepseek_v4 import DeepseekV4ForCausalLM
 from sglang.srt.multimodal.cache import resolve_multimodal_item_hash
 from sglang.srt.multimodal.deepseek_v41_image_processing import (
-    GPU_IMAGE_DECODE,
     GPU_PLAN_KEY,
     PACKED_PATCHES_KEY,
+    gpu_image_decode_mode,
     gpu_preprocessing_mode,
     image_token_types,
     num_image_tokens,
     prepare_image_gpu,
-    preprocess_on_gpu,
     select_cpu_patchify,
     unpack_patches,
 )
@@ -110,9 +109,7 @@ class DeepseekV41ImageProcessor(MediaArtifactCacheMixin, BaseMultimodalProcessor
             get_mm().image_processor_backend
         )
         # Image loading is a classmethod, so the decode mode is a class attribute.
-        type(self).gpu_image_decode = (
-            GPU_IMAGE_DECODE if self.gpu_preprocessing != "cpu" else False
-        )
+        type(self).gpu_image_decode = gpu_image_decode_mode(self.gpu_preprocessing)
         super().__init__(hf_config, server_args, _processor, *args, **kwargs)
         self.image_token_id = hf_config.image_token_id
         self.mm_tokens = MultimodalSpecialTokens(
@@ -173,7 +170,7 @@ class DeepseekV41ImageProcessor(MediaArtifactCacheMixin, BaseMultimodalProcessor
 
     def _patchify_image(self, image):
         plan = None
-        if preprocess_on_gpu(image, self.gpu_preprocessing):
+        if self.gpu_preprocessing == "gpu":
             patches, plan, lh, lw = prepare_image_gpu(image, self.hf_config)
             h = plan["height"] // plan["patch_size"]
             w = plan["width"] // plan["patch_size"]
@@ -251,7 +248,7 @@ class DeepseekV41ImageProcessor(MediaArtifactCacheMixin, BaseMultimodalProcessor
 
     def _patchify(self, image):
         """Return ``(feature, plan, n_vit_h, n_vit_w, n_llm_h, n_llm_w)``."""
-        if preprocess_on_gpu(image, self.gpu_preprocessing):
+        if self.gpu_preprocessing == "gpu":
             pixels, plan, lh, lw = prepare_image_gpu(image, self.hf_config)
             p = plan["patch_size"]
             return pixels, plan, plan["height"] // p, plan["width"] // p, lh, lw
