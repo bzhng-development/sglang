@@ -1,5 +1,6 @@
 import asyncio
 import concurrent.futures
+import tempfile
 import threading
 import unittest
 from types import SimpleNamespace
@@ -45,6 +46,7 @@ from sglang.srt.managers.io_struct import ProfileReq, ProfileReqType
 from sglang.srt.mem_cache.multimodal_cache import MultiModalStaticCache
 from sglang.srt.multimodal.encoder_preprocessing import EncoderMediaProcessorConfig
 from sglang.srt.multimodal.modality import Modality
+from sglang.srt.runtime_context import get_mm
 from sglang.srt.utils.media_wire import MediaDecoder, encode_media
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -591,6 +593,46 @@ class TestEncoderPreprocessDevice(CustomTestCase):
         )
         with envs.SGLANG_ENCODER_IMAGE_PROCESSOR_USE_GPU.override(False):
             self.assertFalse(preprocess_images_on_device(None, Mock(), on_device))
+
+
+def _publish_encoder_args(test, **server_args):
+    """CPU server args, published; their tokenizer directory holds no HF processors."""
+    from sglang.srt.runtime_context import publish, reset_context
+    from sglang.srt.server_args import ServerArgs
+
+    checkpoint = tempfile.TemporaryDirectory()
+    test.addCleanup(checkpoint.cleanup)
+    reset_context()
+    test.addCleanup(reset_context)
+    args = ServerArgs(
+        model_path="dummy", tokenizer_path=checkpoint.name, device="cpu", **server_args
+    )
+    publish(args, role="encoder")
+    return args
+
+
+def _build_preprocessor(test, **server_args):
+    return EncoderPreprocessor(
+        _publish_encoder_args(test, **server_args),
+        SimpleNamespace(hf_config=SimpleNamespace(model_type="qwen3_vl")),
+        EncoderMediaProcessorConfig(),
+    )
+
+
+class TestEncoderMediaConfig(CustomTestCase):
+    def test_mm_process_config_reaches_the_encoder_as_in_colocated_serving(self):
+        """--mm-process-config's image / video / audio settings reach the encoder's
+        processors as they reach colocated serving's, and the published config
+        is left as the user gave it."""
+        config = {"image": {"max_pixels": 200704}, "video": {"nframes": 8}}
+        preprocessor = _build_preprocessor(self, mm_process_config=config)
+        self.assertEqual(preprocessor.vision_config["image"]["max_pixels"], 200704)
+        self.assertEqual(preprocessor.vision_config["video"]["nframes"], 8)
+        self.assertNotIn("fps", preprocessor.vision_config["video"])
+        self.assertEqual(
+            get_mm().mm_process_config,
+            {"image": {"max_pixels": 200704}, "video": {"nframes": 8}},
+        )
 
 
 def _image_request(req_id):
