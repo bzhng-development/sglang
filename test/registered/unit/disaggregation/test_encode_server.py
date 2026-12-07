@@ -1,5 +1,6 @@
 import asyncio
 import concurrent.futures
+import functools
 import tempfile
 import threading
 import time
@@ -36,10 +37,12 @@ from sglang.srt.disaggregation.encoder.runtime import (
     validate_encode_request,
 )
 from sglang.srt.disaggregation.encoder.server import (
+    DispatchTurns,
     EncodeContext,
     EncoderMetaRegistry,
     MMEncoder,
     MMError,
+    _DispatchTurn,
     meta_registry,
 )
 from sglang.srt.distributed.device_communicators.mooncake_transfer_engine import (
@@ -855,15 +858,20 @@ class TestEncoderSchedulerPipeline(CustomTestCase):
         async def run():
             started, finish = [], asyncio.Event()
 
-            async def batch_encode(requests, modality):
-                started.append([r["req_id"] for r in requests])
+            async def batch_encode(requests, modality, dispatch_seq=None):
+                started.append(([r["req_id"] for r in requests], dispatch_seq))
                 await finish.wait()
                 return [(0, 0, 0, None, None)] * len(requests)
 
+            turns = DispatchTurns() if send_sockets else None
             encoder = SimpleNamespace(
                 encode_dispatch_lock=asyncio.Lock(),
                 batch_encode=batch_encode,
                 release_request=AsyncMock(),
+                issue_dispatch_seq=functools.partial(
+                    MMEncoder.issue_dispatch_seq,
+                    SimpleNamespace(dispatch_turns=turns),
+                ),
             )
             scheduler = EncoderScheduler(
                 encoder,
@@ -872,7 +880,7 @@ class TestEncoderSchedulerPipeline(CustomTestCase):
                 pipeline_depth=pipeline_depth,
             )
             scheduler.start()
-            with patch.object(encoder_runtime, "sock_send"):
+            with patch.object(encoder_runtime, "sock_send") as sock_send:
                 submits = [
                     asyncio.create_task(scheduler.submit(_image_request(f"r{i}")))
                     for i in range(3)
@@ -883,28 +891,60 @@ class TestEncoderSchedulerPipeline(CustomTestCase):
                 finish.set()
                 results = await asyncio.gather(*submits)
             await scheduler.stop()
-            return scheduler.pipeline_depth, overlapped, results
+            sent = [
+                call.args[1].get("dispatch_seq") for call in sock_send.call_args_list
+            ]
+            return scheduler.pipeline_depth, overlapped, results, sent
 
         return asyncio.run(run())
 
     def test_a_single_rank_encoder_overlaps_batches(self):
-        depth, overlapped, results = self._run([], pipeline_depth=2)
+        depth, overlapped, results, _ = self._run([], pipeline_depth=2)
         self.assertEqual(depth, 2)
         # Two batches in flight; the third waits for a slot.
-        self.assertEqual(overlapped, [["r0"], ["r1"]])
+        self.assertEqual(overlapped, [(["r0"], None), (["r1"], None)])
         self.assertEqual(len(results), 3)
 
-    def test_tp_followers_keep_batches_in_order(self):
-        """TP followers replay batches one at a time, so rank 0 does too."""
-        depth, overlapped, results = self._run([Mock()], pipeline_depth=2)
-        self.assertEqual(depth, 1)
-        self.assertEqual(overlapped, [["r0"]])
+    def test_tp_followers_get_rank_0_dispatch_order(self):
+        """With TP followers batches overlap too; each follower message carries
+        the dispatch number rank 0 runs the batch under, so every rank issues
+        the batches' collectives in the same order."""
+        depth, overlapped, results, sent = self._run([Mock()], pipeline_depth=2)
+        self.assertEqual(depth, 2)
+        self.assertEqual(overlapped, [(["r0"], 0), (["r1"], 1)])
+        self.assertEqual(sent, [0, 1, 2])
         self.assertEqual(len(results), 3)
 
     def test_depth_one_keeps_batches_in_order(self):
-        depth, overlapped, _ = self._run([], pipeline_depth=1)
+        depth, overlapped, _, _ = self._run([], pipeline_depth=1)
         self.assertEqual(depth, 1)
-        self.assertEqual(overlapped, [["r0"]])
+        self.assertEqual(overlapped, [(["r0"], None)])
+
+
+class TestDispatchTurns(CustomTestCase):
+    def test_batches_enter_their_collectives_in_dispatch_order(self):
+        """A batch that finishes preprocessing first still waits until every
+        earlier dispatch left its collective section, including one that failed
+        before entering, so TP ranks issue collectives in the same order."""
+
+        async def run():
+            turns, order = DispatchTurns(), []
+
+            async def batch(seq, ready_after, fails=False):
+                turn = _DispatchTurn(turns, seq)
+                for _ in range(ready_after):
+                    await asyncio.sleep(0)
+                if not fails:
+                    await turn.enter()
+                    order.append(seq)
+                await turn.leave()
+
+            await asyncio.gather(
+                batch(0, 6), batch(1, 0), batch(2, 3, fails=True), batch(3, 1)
+            )
+            return order
+
+        self.assertEqual(asyncio.run(run()), [0, 1, 3])
 
 
 class TestEncoderLoadBalancing(CustomTestCase):
