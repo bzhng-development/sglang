@@ -543,18 +543,28 @@ _EXACT_CLASSES = {
 }
 
 
+def exact_gpu_image_processor(image_processor):
+    """A shallow copy of an HF image processor that runs the exact CUDA path.
+
+    Only the exact HF classes qualify: a subclass, or remote code under
+    ``transformers_modules``, may change resize or patchify.
+    """
+    exact_class = _EXACT_CLASSES.get(type(image_processor))
+    if exact_class is None:
+        return image_processor
+    image_processor = copy.copy(image_processor)
+    image_processor.__class__ = exact_class
+    return image_processor
+
+
 def with_exact_gpu_image_preprocess(processor):
     """A shallow copy of an HF processor whose image processor runs the exact CUDA path.
 
-    Only the exact HF classes qualify: a subclass, or remote code under
-    ``transformers_modules``, may change resize or patchify. The shared
-    processor keeps its class, which other consumers match by name.
+    The shared processor keeps its class, which other consumers match by name.
     """
-    exact_class = _EXACT_CLASSES.get(type(processor.image_processor))
-    if exact_class is None:
+    image_processor = exact_gpu_image_processor(processor.image_processor)
+    if image_processor is processor.image_processor:
         return processor
-    image_processor = copy.copy(processor.image_processor)
-    image_processor.__class__ = exact_class
     processor = copy.copy(processor)
     processor.image_processor = image_processor
     return processor

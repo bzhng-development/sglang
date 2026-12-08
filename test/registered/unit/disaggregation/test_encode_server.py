@@ -668,6 +668,62 @@ class TestEncoderPreprocessDevice(CustomTestCase):
             with envs.SGLANG_ENCODER_IMAGE_PROCESSOR_USE_GPU.override(False):
                 self.assertFalse(preprocess_images_on_device(processor, None))
 
+    def test_qwen_and_glm_images_take_the_bit_exact_gpu_path_of_colocated_serving(
+        self,
+    ):
+        """Colocated Qwen-VL and GLM-V serving resize images with the bit-exact GPU
+        kernel; the encoder does too, so EPD and colocated embeddings stay equal."""
+        from transformers import Glm4vImageProcessor, Qwen2VLImageProcessor
+
+        from sglang.srt.multimodal.exact_gpu_image_preprocess import (
+            ExactGpuGlm4vImageProcessor,
+            ExactGpuQwen2VLImageProcessor,
+        )
+        from sglang.srt.runtime_context import publish, reset_context
+        from sglang.srt.server_args import ServerArgs
+
+        reset_context()
+        self.addCleanup(reset_context)
+        publish(ServerArgs(model_path="dummy"), role="encoder")
+        for arch, hf_class, expected_class in (
+            (
+                "Qwen3_5ForConditionalGeneration",
+                Qwen2VLImageProcessor,
+                ExactGpuQwen2VLImageProcessor,
+            ),
+            (
+                "Glm4vForConditionalGeneration",
+                Glm4vImageProcessor,
+                ExactGpuGlm4vImageProcessor,
+            ),
+            ("LlavaForConditionalGeneration", Qwen2VLImageProcessor, None),
+        ):
+
+            def load(preprocessor, server_args, hf_class=hf_class):
+                preprocessor.image_processor = hf_class()
+                preprocessor.video_processor = preprocessor.audio_processor = None
+
+            config = SimpleNamespace(architectures=[arch], model_type="test")
+            with (
+                self.subTest(arch=arch),
+                patch.object(EncoderPreprocessor, "_load_mm_processor", load),
+                patch.object(
+                    encoder_preprocessor.current_platform,
+                    "is_cuda_alike",
+                    return_value=True,
+                ),
+            ):
+                preprocessor = EncoderPreprocessor(
+                    server_args=None,
+                    model_config=SimpleNamespace(hf_config=config),
+                    encoder_media_processor_config=EncoderMediaProcessorConfig(),
+                )
+                self.assertIs(
+                    type(preprocessor.image_processor), expected_class or hf_class
+                )
+                preprocessor.preproc_executor.shutdown()
+                preprocessor.io_executor.shutdown()
+
     def test_a_model_hook_preprocesses_where_its_model_says(self):
         """A model with its own preprocessing hook declares where colocated
         serving runs it; the environment variable still overrides."""
