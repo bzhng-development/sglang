@@ -169,18 +169,6 @@ TORCH_LIBRARY_FRAGMENT(sgl_kernel, m) {
       "expert_offsets, Tensor workspace) -> ()");
   m.impl("fp8_blockwise_scaled_grouped_mm", torch::kCUDA, &fp8_blockwise_scaled_grouped_mm);
 
-  m.def(
-      "prepare_moe_input(Tensor topk_ids, Tensor expert_offsets, Tensor? blockscale_offsets, Tensor problem_sizes1,"
-      " Tensor problem_sizes2, Tensor input_permutation, Tensor output_permutation, int num_experts, int n, int k) -> "
-      "()");
-  m.impl("prepare_moe_input", torch::kCUDA, &prepare_moe_input);
-
-  m.def("shuffle_rows(Tensor input, Tensor dst2src_map, Tensor output) -> ()");
-  m.impl("shuffle_rows", torch::kCUDA, &shuffle_rows);
-
-  m.def("apply_shuffle_mul_sum(Tensor input, Tensor output, Tensor permutation, Tensor? factors) -> ()");
-  m.impl("apply_shuffle_mul_sum", torch::kCUDA, &apply_shuffle_mul_sum);
-
   // DeepSeek-V4 fused indexer rope + hadamard + quant
   m.def(
       "dsv4_fused_q_indexer_rope_hadamard_quant(Tensor q_input, Tensor! q_fp8, Tensor weight, "

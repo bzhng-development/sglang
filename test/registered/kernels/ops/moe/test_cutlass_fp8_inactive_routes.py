@@ -1007,30 +1007,34 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
                 problem_sizes2,
             )
 
-        from sgl_kernel import prepare_moe_input as legacy_prepare_moe_input
+        def prepare_valid_reference(
+            ids, offsets, sizes1, sizes2, a_map, c_map, num_experts, n, k
+        ):
+            routes = ids.flatten().long()
+            counts = torch.bincount(routes, minlength=num_experts)
+            offsets[0] = 0
+            offsets[1:].copy_(counts.cumsum(0))
+            sizes1[:, 0].copy_(counts)
+            sizes2[:, 0].copy_(counts)
+            sizes1[:, 1], sizes1[:, 2] = 2 * n, k
+            sizes2[:, 1], sizes2[:, 2] = k, n
+            order = torch.argsort(routes, stable=True)
+            a_map.copy_(order // ids.size(1))
+            c_map[order] = torch.arange(
+                routes.numel(), device=ids.device, dtype=c_map.dtype
+            )
 
         valid_inputs = inputs.nan_to_num()
         valid_ids = ids.clamp_min(0)
         valid_weights = torch.full_like(weights, 1 / ids.size(1))
-        # Both producers define every map entry when all routes are valid.
-        # Keep the same native entry and GEMM arguments so only map production
-        # changes; compare raw output bits rather than a numerical tolerance.
         with patch.object(
-            cutlass_moe, "cutlass_prepare_moe_input", legacy_prepare_moe_input
+            cutlass_moe, "cutlass_prepare_moe_input", prepare_valid_reference
         ):
-            legacy_valid = run(valid_inputs, valid_ids, valid_weights)
-            legacy_repeat = run(valid_inputs, valid_ids, valid_weights)
-        torch.testing.assert_close(
-            legacy_valid.view(torch.int16),
-            legacy_repeat.view(torch.int16),
-            rtol=0,
-            atol=0,
-            msg="Legacy native provider is nondeterministic; exact producer parity is unresolved",
-        )
+            expected_valid = run(valid_inputs, valid_ids, valid_weights)
         actual_valid = run(valid_inputs, valid_ids, valid_weights)
         torch.testing.assert_close(
             actual_valid.view(torch.int16),
-            legacy_valid.view(torch.int16),
+            expected_valid.view(torch.int16),
             rtol=0,
             atol=0,
         )

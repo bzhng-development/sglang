@@ -49,7 +49,6 @@ else:
         sgl_per_token_group_quant_fp8,
         sgl_per_token_group_quant_int8,
         sgl_per_token_quant_fp8,
-        shuffle_rows,
     )
     from sgl_kernel.grammar import apply_token_bitmask_inplace_cuda
     from sgl_kernel.infllm_v2 import (
@@ -73,16 +72,19 @@ else:
     from sgl_kernel.memory import weak_ref_tensor
     from sgl_kernel.moe import (
         apply_gguf_moe_weights,
-        apply_shuffle_mul_sum,
         fp8_blockwise_scaled_grouped_mm,
         fused_qk_norm_rope,
         moe_align_block_size,
         moe_sum,
         moe_sum_reduce,
-        prepare_moe_input,
         topk_sigmoid,
         topk_softmax,
     )
+    # The SAIL extension still registers these legacy MoE routing operators.
+    if hasattr(torch.ops.sgl_kernel, "prepare_moe_input"):
+        from sgl_kernel.gemm import shuffle_rows
+        from sgl_kernel.moe import apply_shuffle_mul_sum, prepare_moe_input
+
     from sgl_kernel.quantization import (
         ggml_dequantize,
         ggml_moe_a8,

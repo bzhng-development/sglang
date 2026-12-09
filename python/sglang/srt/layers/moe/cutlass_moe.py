@@ -50,7 +50,7 @@ def cutlass_fused_experts_fp8(
     This function implements a Mixture of Experts (MoE) layer with a SwiGLU/SiLU
     activation, leveraging custom kernels likely derived from CUTLASS principles
     for grouped matrix multiplication (`fp8_blockwise_scaled_grouped_mm`) and
-    data preparation (`prepare_moe_input`, `silu_and_mul`).
+    data preparation (`cutlass_prepare_moe_input`, `silu_and_mul`).
 
     It handles per-token routing, quantizes input activations to FP8 with
     per-token scales, performs the expert computations using FP8 GEMMs with
