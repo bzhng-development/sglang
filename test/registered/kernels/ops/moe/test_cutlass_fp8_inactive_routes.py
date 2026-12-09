@@ -914,13 +914,6 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
     def test_native_fp8_padding_survives_graph_replay(self):
         if torch.cuda.get_device_capability()[0] not in (9, 10, 12):
             self.skipTest("CUTLASS block FP8 requires SM90, SM100 or SM120")
-        for mxfp8 in (False, True):
-            if mxfp8 and torch.cuda.get_device_capability()[0] != 10:
-                continue
-            with self.subTest(mxfp8=mxfp8):
-                self._check_native(mxfp8)
-
-    def _check_native(self, mxfp8):
         experts, tokens, hidden, intermediate = 2, 16, 256, 256
         generator = torch.Generator(device="cuda").manual_seed(945)
         inputs = (
@@ -968,26 +961,12 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
             .to(torch.float8_e4m3fn)
             .transpose(1, 2)
         )
-        if mxfp8:
-            scale1 = torch.full(
-                (experts, hidden // 32, 2 * intermediate),
-                127,
-                device="cuda",
-                dtype=torch.uint8,
-            )
-            scale2 = torch.full(
-                (experts, intermediate // 32, hidden),
-                127,
-                device="cuda",
-                dtype=torch.uint8,
-            )
-        else:
-            scale1 = torch.ones(
-                (experts, 2 * intermediate // 128, hidden // 128), device="cuda"
-            ).transpose(1, 2)
-            scale2 = torch.ones(
-                (experts, hidden // 128, intermediate // 128), device="cuda"
-            ).transpose(1, 2)
+        scale1 = torch.ones(
+            (experts, 2 * intermediate // 128, hidden // 128), device="cuda"
+        ).transpose(1, 2)
+        scale2 = torch.ones(
+            (experts, hidden // 128, intermediate // 128), device="cuda"
+        ).transpose(1, 2)
 
         # Per-expert strides in elements, and the pointer / problem-size scratch the
         # grouped GEMMs fill in.
@@ -1026,8 +1005,6 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
                 expert_offsets,
                 problem_sizes1,
                 problem_sizes2,
-                use_mxfp8=mxfp8,
-                enable_es=(mxfp8, mxfp8),
             )
 
         from sgl_kernel import prepare_moe_input as legacy_prepare_moe_input

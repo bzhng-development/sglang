@@ -42,11 +42,6 @@ else:
         rotary_embedding,
         silu_and_mul,
     )
-    from sgl_kernel.expert_specialization import (
-        es_fp8_blockwise_scaled_grouped_mm,
-        es_sm100_mxfp8_blockscaled_grouped_mm,
-        es_sm100_mxfp8_blockscaled_grouped_quant,
-    )
     from sgl_kernel.gemm import (
         fp8_scaled_mm,
         int8_scaled_mm,
@@ -156,9 +151,6 @@ else:
         "concat_mla_k",
         "copy_to_gpu_no_ce",
         "dsv4_fused_q_indexer_rope_hadamard_quant",
-        "es_fp8_blockwise_scaled_grouped_mm",
-        "es_sm100_mxfp8_blockscaled_grouped_mm",
-        "es_sm100_mxfp8_blockscaled_grouped_quant",
         "fast_topk",
         "fast_topk_transform_fused",
         "fast_topk_transform_ragged_fused",
