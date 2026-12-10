@@ -1,7 +1,10 @@
 import pytest
+import sgl_kernel
 import torch
-from sgl_kernel import fused_qk_norm_rope as sgl_fused_qk_norm_rope
 
+from sglang.kernels.ops.attention.fused_qknorm_rope import (
+    fused_qk_norm_rope as jit_fused_qk_norm_rope,
+)
 from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.server_args import (
@@ -62,9 +65,9 @@ def torch_ref_rms_norm_rope(
     v_size = num_heads_v * head_dim
 
     # Verify dimensions match
-    assert hidden_size == q_size + k_size + v_size, (
-        f"Hidden size {hidden_size} doesn't match Q+K+V dimensions {q_size + k_size + v_size}"
-    )
+    assert (
+        hidden_size == q_size + k_size + v_size
+    ), f"Hidden size {hidden_size} doesn't match Q+K+V dimensions {q_size + k_size + v_size}"
 
     # Split the tensor into Q, K, V parts
     q = qkv[:, :q_size]
@@ -123,7 +126,7 @@ dtypes = [torch.bfloat16]
 partial_rotary_factor_list = [1.0, 0.5]
 
 
-@pytest.mark.skipif(not _is_cuda, reason="Skipping CUDA/ROCm only tests.")
+@pytest.mark.skipif(not _is_cuda, reason="requires CUDA or SAIL")
 @pytest.mark.parametrize("head_dim", head_dims)
 @pytest.mark.parametrize("num_heads_group", num_heads_groups)
 @pytest.mark.parametrize("num_tokens", num_tokens_list)
@@ -175,7 +178,10 @@ def test_fused_qk_norm_rope(
 
     factor, low, high, attention_factor = 1.0, 0, 0, 1.0
     # Run the custom fusedQKNormRope operation
-    sgl_fused_qk_norm_rope(
+    fused_qk_norm_rope = getattr(
+        sgl_kernel, "fused_qk_norm_rope", jit_fused_qk_norm_rope
+    )
+    fused_qk_norm_rope(
         qkv,
         num_heads_q,
         num_heads_k,

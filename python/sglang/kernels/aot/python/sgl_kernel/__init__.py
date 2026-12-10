@@ -32,7 +32,6 @@ else:
         concat_mla_absorb_q,
         concat_mla_k,
         copy_to_gpu_no_ce,
-        dsv4_fused_q_indexer_rope_hadamard_quant,
         fused_add_rmsnorm,
         gelu_and_mul,
         gelu_tanh_and_mul,
@@ -73,13 +72,18 @@ else:
     from sgl_kernel.moe import (
         apply_gguf_moe_weights,
         fp8_blockwise_scaled_grouped_mm,
-        fused_qk_norm_rope,
         moe_align_block_size,
         moe_sum,
         moe_sum_reduce,
         topk_sigmoid,
         topk_softmax,
     )
+
+    if hasattr(torch.ops.sgl_kernel, "dsv4_fused_q_indexer_rope_hadamard_quant"):
+        from sgl_kernel.elementwise import dsv4_fused_q_indexer_rope_hadamard_quant
+    if hasattr(torch.ops.sgl_kernel, "fused_qk_norm_rope"):
+        from sgl_kernel.moe import fused_qk_norm_rope
+
     # The SAIL extension still registers these legacy MoE routing operators.
     if hasattr(torch.ops.sgl_kernel, "prepare_moe_input"):
         from sgl_kernel.gemm import shuffle_rows
