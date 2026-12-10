@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from sglang.kernels.jit.utils import cache_once, load_jit, make_cpp_args
+from sglang.srt.utils.custom_op import register_custom_op
 
 if TYPE_CHECKING:
     from tvm_ffi.module import Module
@@ -16,14 +17,20 @@ def _jit_moe_align_module(
     write_inactive_prefix_count: bool = False,
     map_invalid_experts_to_sentinel: bool = False,
     pad_expert_ids: bool = False,
+    ignore_invalid_expert: bool = False,
 ) -> Module:
     if map_invalid_experts_to_sentinel and dtype not in (torch.int32, torch.int64):
         raise ValueError("Checked alignment requires int32 or int64 expert IDs")
+    if ignore_invalid_expert and map_invalid_experts_to_sentinel:
+        raise ValueError(
+            "Cannot both discard invalid experts and map them to the sentinel"
+        )
     args = make_cpp_args(
         dtype,
         write_inactive_prefix_count,
         map_invalid_experts_to_sentinel,
         pad_expert_ids,
+        ignore_invalid_expert,
     )
     return load_jit(
         "moe_align_block_size",
@@ -35,6 +42,15 @@ def _jit_moe_align_module(
     )
 
 
+@register_custom_op(
+    op_name="jit_moe_align_block_size",
+    mutates_args=[
+        "sorted_token_ids",
+        "expert_ids",
+        "num_tokens_post_pad",
+        "cumsum_buffer",
+    ],
+)
 def moe_align_block_size(
     topk_ids: torch.Tensor,
     num_experts: int,
@@ -48,11 +64,13 @@ def moe_align_block_size(
     write_inactive_prefix_count: bool = False,
     map_invalid_experts_to_sentinel: bool = False,
     pad_expert_ids: bool = False,
+    ignore_invalid_expert: bool = False,
 ) -> None:
     """Align +1-offset buckets, optionally publishing a padded-token/block pair.
 
     ``write_inactive_prefix_count`` requires an aligned int32[2] count output.
     ``pad_expert_ids`` fills unused expert-map capacity with -1.
+    With ignore_invalid_expert, negative IDs are dropped before padding. Otherwise
     IDs must be in ``[-1, num_experts - 2]`` unless
     ``map_invalid_experts_to_sentinel`` maps other signed IDs into bucket zero.
     """
@@ -61,6 +79,7 @@ def moe_align_block_size(
         write_inactive_prefix_count,
         map_invalid_experts_to_sentinel,
         pad_expert_ids,
+        ignore_invalid_expert,
     )
     module.moe_align_block_size(
         topk_ids,

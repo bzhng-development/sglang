@@ -210,7 +210,6 @@ set(SOURCES
     "csrc/attention/merge_attn_states.cu"
     "csrc/common_extension.cc"
     "csrc/elementwise/activation.cu"
-    "csrc/elementwise/concat_mla.cu"
     "csrc/elementwise/copy.cu"
     "csrc/elementwise/fused_add_rms_norm_kernel.cu"
     "csrc/elementwise/pos_enc.cu"
@@ -218,9 +217,6 @@ set(SOURCES
 
     "csrc/gemm/fp8_gemm_kernel.cu"
     "csrc/gemm/int8_gemm_kernel.cu"
-    "csrc/gemm/per_token_group_quant_8bit.cu"
-    "csrc/gemm/per_token_group_quant_8bit_v2.cu"
-    "csrc/grammar/apply_token_bitmask_inplace_cuda.cu"
 
     "csrc/infllm_v2/max_pooling.cu"
 
@@ -228,20 +224,14 @@ set(SOURCES
     "csrc/mamba/causal_conv1d.cu"
     "csrc/memory/weak_ref_tensor.cpp"
 
-    "csrc/moe/cutlass_moe/w4a8/scaled_mm_entry.cu"
-    "csrc/moe/cutlass_moe/w4a8/w4a8_moe_data.cu"
     "csrc/moe/cutlass_moe/w4a8/w4a8_grouped_mm_c3x.cu"
-    "csrc/moe/moe_align_kernel.cu"
     "csrc/moe/moe_sum.cu"
     "csrc/moe/moe_sum_reduce.cu"
-    "csrc/moe/moe_topk_softmax_kernels.cu"
-    "csrc/moe/moe_topk_sigmoid_kernels.cu"
     "csrc/moe/fp8_blockwise_moe_kernel.cu"
 
     "csrc/quantization/gguf/gguf_kernel.cu"
 
     "${repo-flashinfer_SOURCE_DIR}/csrc/norm.cu"
-    "${repo-flashinfer_SOURCE_DIR}/csrc/renorm.cu"
 )
 
 set(INCLUDES

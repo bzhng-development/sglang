@@ -88,7 +88,11 @@ def moe_align_block_size(
                 "Inactive-prefix counts require CUDA alignment with at most 8191 experts and the +1 bucket convention"
             )
     # ===== TO BE REFACTORED ====
-    if _SGLANG_EXPERIMENTAL_LORA_OPTI and not pad_expert_ids:
+    if (
+        _SGLANG_EXPERIMENTAL_LORA_OPTI
+        and not pad_expert_ids
+        and not ignore_invalid_expert
+    ):
         from sglang.srt.lora.trtllm_lora_temp.environ import lora_envs
 
         if lora_envs.SGLANG_OPT_USE_JIT_KERNEL_MOE_ALIGN.get() and num_experts <= 8191:
@@ -185,6 +189,7 @@ def moe_align_block_size(
             True,
             write_inactive_prefix_count=return_inactive_prefix_count,
             pad_expert_ids=pad_expert_ids,
+            ignore_invalid_expert=ignore_invalid_expert,
         )
     # ===== END TO BE REFACTORED ====
     else:

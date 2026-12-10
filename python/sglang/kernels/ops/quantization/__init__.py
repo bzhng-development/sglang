@@ -46,6 +46,7 @@ for _name in (
             op=f"quantization.{_name}",
             backend=KernelBackend.AOT,
             target=f"sgl_kernel:{_name}",
+            capabilities=frozenset({CapabilityRequirement.MUSA}),
         )
     )
 del _name

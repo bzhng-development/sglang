@@ -159,10 +159,8 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
         torch.cuda.synchronize()
         self.assertEqual(torch.cuda.max_memory_allocated(), allocated)
 
-    def test_prepare_transposed_shapes_match_native_w4a8(self):
+    def test_prepare_transposed_w4a8_shapes(self):
         """W4A8 metadata and complete maps survive live/inactive graph transitions."""
-        from sgl_kernel import get_cutlass_w4a8_moe_mm_data
-
         experts, n, k = 17, 96, 160
         patterns = (
             [[0, 16], [1, 0], [16, 1], [0, 16]],
@@ -179,9 +177,6 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
         sizes2 = torch.full_like(sizes1, -999)
         a_map = torch.full((ids.numel(),), -999, device="cuda", dtype=torch.int32)
         c_map = torch.full_like(a_map, -999)
-        native_offsets = offsets.clone()
-        native_sizes1 = sizes1.clone()
-        native_sizes2 = sizes2.clone()
 
         def prepare():
             cutlass_prepare_moe_input(
@@ -207,23 +202,29 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
                 for value in (offsets, sizes1, sizes2, a_map, c_map):
                     value.fill_(-999)
                 graph.replay()
-                # The installed native producer supplies the integer W4A8 ABI oracle.
-                # It does not read or write a_map/c_map, and does not define their order.
-                get_cutlass_w4a8_moe_mm_data(
-                    ids,
-                    native_offsets,
-                    native_sizes1,
-                    native_sizes2,
-                    a_map,
-                    c_map,
-                    experts,
-                    n,
-                    k,
+                counts = (
+                    (ids.flatten()[:, None] == torch.arange(experts, device=ids.device))
+                    .sum(0)
+                    .int()
+                )
+                expected_offsets = torch.cat(
+                    [counts.new_zeros(1), counts.cumsum(0).int()]
+                )
+                expected_sizes1 = torch.stack(
+                    [
+                        torch.full_like(counts, 2 * n),
+                        counts,
+                        torch.full_like(counts, k),
+                    ],
+                    1,
+                )
+                expected_sizes2 = torch.stack(
+                    [torch.full_like(counts, k), counts, torch.full_like(counts, n)], 1
                 )
                 for actual, reference in (
-                    (offsets, native_offsets),
-                    (sizes1, native_sizes1),
-                    (sizes2, native_sizes2),
+                    (offsets, expected_offsets),
+                    (sizes1, expected_sizes1),
+                    (sizes2, expected_sizes2),
                 ):
                     torch.testing.assert_close(actual, reference, rtol=0, atol=0)
                 flat = ids.flatten()
@@ -259,9 +260,9 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
         sizes1.fill_(-999)
         sizes2.fill_(-999)
         result = compiled()
-        torch.testing.assert_close(result, native_offsets + 1, rtol=0, atol=0)
-        torch.testing.assert_close(sizes1, native_sizes1, rtol=0, atol=0)
-        torch.testing.assert_close(sizes2, native_sizes2, rtol=0, atol=0)
+        torch.testing.assert_close(result, expected_offsets + 1, rtol=0, atol=0)
+        torch.testing.assert_close(sizes1, expected_sizes1, rtol=0, atol=0)
+        torch.testing.assert_close(sizes2, expected_sizes2, rtol=0, atol=0)
 
         from torch._subclasses.fake_tensor import FakeTensorMode
 

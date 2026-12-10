@@ -66,6 +66,7 @@ register_kernel(
         op="moe.moe_align_block_size",
         backend=KernelBackend.AOT,
         target="sgl_kernel:moe_align_block_size",
+        capabilities=frozenset({CapabilityRequirement.HIP, CapabilityRequirement.MUSA}),
     )
 )
 register_kernel(
@@ -130,9 +131,7 @@ register_kernel(
         op="moe.apply_gguf_moe_weights",
         backend=KernelBackend.AOT,
         target="sglang.kernels.ops.moe.gguf_moe_weights_aot:apply_gguf_moe_weights",
-        capabilities=frozenset(
-            {CapabilityRequirement.CUDA, CapabilityRequirement.MUSA}
-        ),
+        capabilities=frozenset({CapabilityRequirement.MUSA}),
     )
 )
 
@@ -158,7 +157,24 @@ def moe_align_block_size(
     ignore_invalid_expert: bool = False,
 ) -> None:
     """Align and sort expert token ids into block-padded output buffers."""
-    kernel = get_kernel("moe.moe_align_block_size", KernelBackend.AOT)
+    from sglang.srt.platforms import current_platform
+
+    if current_platform.is_cuda():
+        from sglang.kernels.ops.moe.moe_align import moe_align_block_size as kernel
+
+        return kernel(
+            topk_ids.contiguous(),
+            num_experts,
+            block_size,
+            sorted_token_ids,
+            experts_ids,
+            num_tokens_post_pad,
+            cumsum_buffer,
+            pad_sorted_token_ids,
+            ignore_invalid_expert=ignore_invalid_expert,
+        )
+    from sgl_kernel import moe_align_block_size as kernel
+
     if ignore_invalid_expert:
         return kernel(
             topk_ids,

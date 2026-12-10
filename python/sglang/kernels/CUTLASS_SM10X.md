@@ -48,14 +48,26 @@ A compatibility wrapper could keep the public entry point and use Torch for the 
 
 | Candidate | Caller evidence and scope |
 | --- | --- |
-| Legacy AOT top-k softmax and sigmoid | First candidates to retire from the NVIDIA build. Plain CUDA MoE routes both scoring modes through `moe_fused_gate`. The old ops are still exported and used as test/benchmark oracles. Move CUDA comparisons to an independent reference covering correction-bias selection, returned weights and renormalization. Preserve other platform builds and account for direct `sgl_kernel` callers before removing exports. [Production routing](../srt/layers/moe/topk.py#L1312) · [AOT build](aot/CMakeLists.txt) · [Reference tests](../../../test/registered/kernels/ops/moe/test_moe_fused_gate.py) |
-| W4A8 route metadata | The regular CUDA path already uses JIT with `transpose_problem_sizes=True`. Normal DeepEP still calls `get_cutlass_w4a8_moe_mm_data` after reordering routes. Its native formatter writes expert offsets and GEMM problem sizes. Migrate that caller with the same inactive-expert handling and ordering, then reassess the native export and non-CUDA fallback. [Regular path](../srt/layers/moe/cutlass_w4a8_moe.py#L152) · [DeepEP path](../srt/layers/moe/cutlass_w4a8_moe.py#L377) · [Native formatter](aot/csrc/moe/cutlass_moe/w4a8/w4a8_moe_data.cu) |
-| Other live kernels | MoE block alignment explicitly requests AOT. CUDA GGUF uses `moe_sum`, Marlin uses `moe_sum_reduce`, and the selectable DSA backend still calls native fast-top-k transforms. These need a caller migration before removal. [Block alignment](../srt/layers/moe/moe_runner/triton_utils/moe_align_block_size.py) · [DSA selection](../srt/layers/attention/dsa/dsa_topk_backend.py) |
+| Other live kernels | CUDA GGUF uses `moe_sum`, Marlin uses `moe_sum_reduce`, and the selectable DSA backend still calls native fast-top-k transforms. These need a caller migration before removal. [DSA selection](../srt/layers/attention/dsa/dsa_topk_backend.py) |
 
 ## NVIDIA AOT kernels retired in favor of existing CUDA JIT paths
 
-The NVIDIA wheel no longer compiles three copies of production JIT kernels.
+These NVIDIA build removals apply to both common-ops variants.
 
 - DeepSeek-V4 indexer Q RoPE, Hadamard transform and FP8 quantization use [the CUDA JIT path](ops/attention/dsv4/norm_rope.py). ROCm still builds its native port.
 - CUDA and SAIL use [JIT per-token FP8 quantization](ops/quantization/per_token_quant_fp8.py). The kernel wheel no longer exposes the legacy per-token FP8 API. MUSA calls its native kernel directly.
 - Qwen3-MoE and Mellum use the [JIT fused QK RMSNorm and RoPE kernel](ops/attention/fused_qknorm_rope.py). The public NVIDIA AOT operator was removed. SAIL retains its native implementation.
+
+| Additional NVIDIA build removal | Serving path and reason |
+| --- | --- |
+| Grammar token bitmask | CUDA grammar masking uses Triton. The native source still feeds the ROCm, MUSA and SAIL builds. [XGrammar dispatch](../srt/constrained/xgrammar_backend.py) |
+| MLA K and absorb-Q concatenation | CUDA uses the JIT kernels for both operations, including strided tensors. MUSA and SAIL still compile the shared source. [MLA concatenation](ops/attention/concat_mla.py) |
+| Top-k and top-p renormalization | CUDA calls FlashInfer's sampling module directly. Compiling its renormalization source into SGLang duplicated that implementation. [Sampling dispatch](ops/sampling/renorm.py) |
+| MoE top-k sigmoid and softmax | CUDA routes both through Triton. Tests check selected experts, unbiased returned weights and optional renormalization against PyTorch. [Router](ops/moe/moe_fused_gate.py) |
+| Per-token group quantization v1 and v2 | CUDA uses JIT, including v2 for supported FP32 power-of-two scale layouts. The PyTorch comparison also caught that the native and JIT v2 launchers both ignored dense SiLU fusion for FP32 scales. The JIT launcher now honors it. MUSA and SAIL keep their native sources. [Quantization dispatch](ops/quantization/fp8_kernel.py) |
+| MoE block alignment | CUDA uses JIT for the general path. It preserves the caller's choice to keep the inactive bucket or drop negative routes before counting, padding and scattering. The tiny Triton path retains its original eligibility. [Serving wrapper](../srt/layers/moe/moe_runner/triton_utils/moe_align_block_size.py) |
+| GGUF MoE route weighting | CUDA applies the route weights with Triton and then calls native `moe_sum`. Only MUSA needs the native weighting kernel from the shared reduction source. [GGUF execution](../srt/layers/quantization/gguf.py) |
+
+The W4A8 regular CUDA path retains transposed problem sizes. Normal DeepEP now uses the segment offsets its stable reorder already computes. Adjacent offsets give the counts for the existing W4A8 problem-size kernel. This removes a second scan of the route IDs, two unused permutation buffers, the native metadata source and the forwarding translation unit. The dispatcher calls the Hopper GEMM implementation directly. [W4A8 routing](../srt/layers/moe/cutlass_w4a8_moe.py) · [Problem-size kernel](ops/moe/ep_moe_kernels.py)
+
+MiniCPM sparse attention still calls native InfLLMv2 max pooling through its Python wrapper. [MiniCPM sparse attention](../srt/layers/attention/minicpm/sparse_utils.py)
