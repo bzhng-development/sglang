@@ -57,5 +57,5 @@ A compatibility wrapper could keep the public entry point and use Torch for the 
 The NVIDIA wheel no longer compiles three copies of production JIT kernels.
 
 - DeepSeek-V4 indexer Q RoPE, Hadamard transform and FP8 quantization use [the CUDA JIT path](ops/attention/dsv4/norm_rope.py). ROCm still builds its native port.
-- CUDA uses [JIT per-token FP8 quantization](ops/quantization/per_token_quant_fp8.py). The legacy Python and Torch operator names still fill caller-owned output and scale buffers. The kernel-only wheel uses PyTorch for this call when SGLang is absent. MUSA and SAIL still build the native source.
+- CUDA and SAIL use [JIT per-token FP8 quantization](ops/quantization/per_token_quant_fp8.py). The kernel wheel no longer exposes the legacy per-token FP8 API. MUSA calls its native kernel directly.
 - Qwen3-MoE and Mellum use the [JIT fused QK RMSNorm and RoPE kernel](ops/attention/fused_qknorm_rope.py). The public NVIDIA AOT operator was removed. SAIL retains its native implementation.

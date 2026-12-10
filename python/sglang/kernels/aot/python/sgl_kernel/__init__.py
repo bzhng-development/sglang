@@ -47,7 +47,6 @@ else:
         sgl_per_token_group_quant_8bit,
         sgl_per_token_group_quant_fp8,
         sgl_per_token_group_quant_int8,
-        sgl_per_token_quant_fp8,
     )
     from sgl_kernel.grammar import apply_token_bitmask_inplace_cuda
     from sgl_kernel.infllm_v2 import (
@@ -182,7 +181,6 @@ else:
         "sgl_per_token_group_quant_8bit",
         "sgl_per_token_group_quant_fp8",
         "sgl_per_token_group_quant_int8",
-        "sgl_per_token_quant_fp8",
         "shuffle_rows",
         "silu_and_mul",
         "top_k_renorm_prob",

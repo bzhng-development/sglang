@@ -2,7 +2,6 @@ import sys
 
 import pytest
 import torch
-from sgl_kernel import sgl_per_token_quant_fp8
 
 from sglang.kernels.ops.quantization.fp8_kernel import scaled_fp8_quant
 from sglang.kernels.ops.quantization.per_token_quant_fp8 import per_token_quant_fp8
@@ -149,13 +148,12 @@ def test_scaled_fp8_quant_accepts_padded_outputs():
     _assert_bitwise_equal(scale[:1], expected_scale)
 
 
-@pytest.mark.parametrize("quantize", [per_token_quant_fp8, sgl_per_token_quant_fp8])
-def test_per_token_quant_fp8_preserves_padded_tail(quantize):
+def test_per_token_quant_fp8_preserves_padded_tail():
     input = torch.rand((1, 512), dtype=torch.float16, device="cuda")
     output = torch.full((17, 512), 1.0, dtype=torch.float8_e4m3fn, device="cuda")
     scale = torch.full((17, 1), 2.0, dtype=torch.float32, device="cuda")
 
-    quantize(input, output, scale)
+    per_token_quant_fp8(input, output, scale)
     expected_q, expected_s = _run_impl(input, use_jit=False)
     _assert_bitwise_equal(output[:1], expected_q)
     _assert_bitwise_equal(scale[:1], expected_s)

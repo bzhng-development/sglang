@@ -29,7 +29,7 @@ register_kernel(
 
 register_kernel(
     KernelSpec(
-        op="quantization.sgl_per_token_quant_fp8",
+        op="quantization.per_token_quant_fp8",
         backend=KernelBackend.JIT,
         target="sglang.kernels.ops.quantization.per_token_quant_fp8:per_token_quant_fp8",
         capabilities=CUDA_ONLY,
@@ -71,17 +71,6 @@ for _name in ("pack_moe_fp8", "unpack_moe_fp8"):
 del _name
 
 
-def sgl_per_token_quant_fp8(
-    input: torch.Tensor,
-    output_q: torch.Tensor,
-    output_s: torch.Tensor,
-) -> None:
-    """Per-token FP8 quantization, writing into ``output_q`` / ``output_s``."""
-    return get_kernel("quantization.sgl_per_token_quant_fp8", KernelBackend.JIT)(
-        input, output_q, output_s
-    )
-
-
 def sgl_per_token_group_quant_8bit(
     input: torch.Tensor,
     output_q: torch.Tensor,
@@ -112,7 +101,6 @@ def sgl_per_token_group_quant_8bit(
 
 
 __all__ = [
-    "sgl_per_token_quant_fp8",
     "sgl_per_token_group_quant_8bit",
 ]
 
