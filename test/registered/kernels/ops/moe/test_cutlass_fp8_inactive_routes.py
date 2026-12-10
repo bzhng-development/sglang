@@ -44,11 +44,10 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
         sizes2 = torch.full_like(sizes1, -999)
         a_map = torch.full((ids.numel(),), -999, device="cuda", dtype=torch.int32)
         c_map = torch.full_like(a_map, -999)
-        block_offsets = torch.full_like(offsets, -999)
 
-        def prepare(blocks):
+        def prepare():
             cutlass_prepare_moe_input(
-                ids, offsets, sizes1, sizes2, a_map, c_map, experts, n, k, blocks
+                ids, offsets, sizes1, sizes2, a_map, c_map, experts, n, k
             )
 
         def check():
@@ -100,35 +99,20 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
                 destinations = c_map[flat_ids == expert]
                 self.assertTrue(bool((destinations >= offsets[expert]).all()))
                 self.assertTrue(bool((destinations < offsets[expert + 1]).all()))
-            return counts
 
-        for blocks in (None, block_offsets):
-            with self.subTest(blockscale=blocks is not None):
-                prepare(blocks)
-                graph = torch.cuda.CUDAGraph()
-                with torch.cuda.graph(graph):
-                    prepare(blocks)
-                for state in (*states, states[0]):
-                    ids.copy_(state)
-                    a_map.fill_(-999)
-                    c_map.fill_(-999)
-                    offsets.fill_(-999)
-                    sizes1.fill_(-999)
-                    sizes2.fill_(-999)
-                    if blocks is not None:
-                        blocks.fill_(-999)
-                    graph.replay()
-                    counts = check()
-                    if blocks is not None:
-                        expected = torch.cat(
-                            (
-                                counts.new_zeros(1),
-                                (((counts + 127) // 128) * 128).cumsum(0),
-                            )
-                        )
-                        torch.testing.assert_close(
-                            blocks, expected.int(), rtol=0, atol=0
-                        )
+        prepare()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            prepare()
+        for state in (*states, states[0]):
+            ids.copy_(state)
+            a_map.fill_(-999)
+            c_map.fill_(-999)
+            offsets.fill_(-999)
+            sizes1.fill_(-999)
+            sizes2.fill_(-999)
+            graph.replay()
+            check()
 
         for shape in ((0, topk), (tokens, 0)):
             with self.subTest(shape=shape):
@@ -144,10 +128,8 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
                     experts,
                     n,
                     k,
-                    block_offsets,
                 )
                 self.assertEqual(int(offsets.count_nonzero()), 0)
-                self.assertEqual(int(block_offsets.count_nonzero()), 0)
                 self.assertEqual(int(sizes1[:, 0].count_nonzero()), 0)
                 self.assertEqual(int(sizes2[:, 0].count_nonzero()), 0)
 
@@ -912,8 +894,13 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
                         )
 
     def test_native_fp8_padding_survives_graph_replay(self):
-        if torch.cuda.get_device_capability()[0] not in (9, 10, 12):
-            self.skipTest("CUTLASS block FP8 requires SM90, SM100 or SM120")
+        if torch.cuda.get_device_capability() not in (
+            (9, 0),
+            (10, 0),
+            (10, 3),
+            (10, 7),
+        ):
+            self.skipTest("CUTLASS block FP8 requires SM90, SM100, SM103 or SM107")
         experts, tokens, hidden, intermediate = 2, 16, 256, 256
         generator = torch.Generator(device="cuda").manual_seed(945)
         inputs = (
@@ -1030,7 +1017,16 @@ class TestCutlassFp8InactiveRoutes(CustomTestCase):
         with patch.object(
             cutlass_moe, "cutlass_prepare_moe_input", prepare_valid_reference
         ):
-            expected_valid = run(valid_inputs, valid_ids, valid_weights)
+            try:
+                expected_valid = run(valid_inputs, valid_ids, valid_weights)
+            except NotImplementedError as exc:
+                # The wheel's CUDA toolkit determines which SM10x kernels it built.
+                if (
+                    "No implemented fp8_blockwise_scaled_grouped_mm for current compute capability"
+                    in str(exc)
+                ):
+                    self.skipTest(str(exc))
+                raise
         actual_valid = run(valid_inputs, valid_ids, valid_weights)
         torch.testing.assert_close(
             actual_valid.view(torch.int16),
