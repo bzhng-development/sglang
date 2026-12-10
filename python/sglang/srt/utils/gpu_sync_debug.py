@@ -24,7 +24,7 @@ from contextvars import ContextVar
 import torch
 
 from sglang.srt.environ import envs
-from sglang.srt.utils.common import is_cuda_alike
+from sglang.srt.utils.device import is_cuda_alike
 
 SYNC_ERROR_MESSAGE = (
     "GPU<->CPU sync detected - avoid it or wrap with gpu_sync_allowed()"
