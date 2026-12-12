@@ -55,6 +55,7 @@ from sglang.srt.layers.moe.utils import (
     DispatcherOutputDtype,
     RoutingMethodType,
     get_deepep_v2_dispatcher_output_dtype,
+    get_deepep_v2_fp8_scale_format,
     get_mscclpp_ep_layout,
     get_mscclpp_mode,
     has_per_rank_fused_shared_slots,
@@ -320,8 +321,8 @@ def create_moe_dispatcher(
             params_dtype=moe_runner_config.params_dtype,
             use_fp8_dispatch=output_dtype is DispatcherOutputDtype.FP8,
             activation_scale_block_size=(
-                32
-                if isinstance(quant_method, Fp8MoEMethod) and quant_method.use_mxfp8
+                quant_method.activation_scale_block_size
+                if isinstance(quant_method, Fp8MoEMethod)
                 else 128
             ),
         )
@@ -406,7 +407,9 @@ def _validate_deepep_v2_quant_method(quant_method) -> None:
     if not isinstance(quant_method, Fp8MoEMethod):
         reason = f"selected {type(quant_method).__name__}"
     elif quant_method.is_fp4_expert:
-        reason = "selected FP4 experts"
+        # DeepGEMM's FP8 x FP4 grouped GEMM reads packed UE8M0 scales only.
+        if not get_deepep_v2_fp8_scale_format().ue8m0:
+            reason = "selected FP4 experts without UE8M0 DeepGEMM scales"
     elif list(quant_method.weight_block_size or []) != (
         [1, 32] if quant_method.use_mxfp8 else [128, 128]
     ):
@@ -418,9 +421,9 @@ def _validate_deepep_v2_quant_method(quant_method) -> None:
     if reason is not None:
         raise ValueError(
             "--moe-a2a-backend deepep_v2 requires 128x128 blockwise FP8 or 1x32 MXFP8 "
-            "experts with dynamic activation scaling, MXFP4 experts on the DeepGEMM "
-            f"runner, or unquantized BF16 experts, but this layer {reason}. Use a compatible checkpoint or "
-            "--moe-a2a-backend deepep."
+            "experts with dynamic activation scaling, FP4 experts with UE8M0 scales, "
+            "MXFP4 experts on the DeepGEMM runner, or unquantized BF16 experts, but "
+            f"this layer {reason}. Use a compatible checkpoint or --moe-a2a-backend deepep."
         )
 
 
