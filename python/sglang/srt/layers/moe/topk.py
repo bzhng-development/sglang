@@ -1596,7 +1596,10 @@ def biased_topk_impl(
     expert_location_dispatch_info: Optional[ExpertLocationDispatchInfo] = None,
     apply_routed_scaling_factor_on_output: Optional[bool] = False,
 ):
-    assert hidden_states.shape[0] == gating_output.shape[0], "Number of tokens mismatch"
+    torch._check(
+        hidden_states.shape[0] == gating_output.shape[0],
+        lambda: "Number of tokens mismatch",
+    )
 
     if scoring_func == "sigmoid":
         scores = gating_output.sigmoid()
@@ -1793,7 +1796,10 @@ def biased_grouped_topk_impl(
     routed_scaling_factor: Optional[float] = None,
     apply_routed_scaling_factor_on_output: Optional[bool] = False,
 ):
-    assert hidden_states.shape[0] == gating_output.shape[0], "Number of tokens mismatch"
+    torch._check(
+        hidden_states.shape[0] == gating_output.shape[0],
+        lambda: "Number of tokens mismatch",
+    )
 
     scores = gating_output.sigmoid()
     num_token = scores.shape[0]
