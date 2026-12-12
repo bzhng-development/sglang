@@ -259,6 +259,40 @@ class TestTopKRoutingInputs(CustomTestCase):
         torch.testing.assert_close(output.topk_weights[:2, -1], torch.full((2,), 0.125))
         torch.testing.assert_close(output.topk_weights[2:], torch.zeros((2, 2)))
 
+    def test_deepep_v2_routes_image_rows_before_dispatch(self):
+        from sglang.srt.models import deepseek_v2
+
+        def gate(hidden_states, forward_batch):
+            return self.logits
+
+        gate.e_score_correction_bias = torch.zeros(4)
+        gate.e_score_correction_bias_vl = torch.tensor([0.0, 0.0, 10.0, 10.0])
+        moe = SimpleNamespace(
+            topk=self._router(),
+            gate=gate,
+            is_hash=False,
+            layer_id=0,
+            config=SimpleNamespace(image_token_id=99),
+            _fuse_shared_experts_inside_sbo=False,
+            num_fused_shared_experts=0,
+            alt_stream=None,
+            _forward_shared_experts=lambda hidden: None,
+            experts=lambda hidden_states, topk_output: topk_output.topk_ids,
+            routed_scaling_factor_fused_in_topk=True,
+            routed_scaling_factor=1.0,
+        )
+        batch = _batch(2)
+        with (
+            patch.object(deepseek_v2, "get_moe_a2a_backend") as backend,
+            patch("sglang.srt.multimodal.dsv41.vl_routing.is_cuda", return_value=False),
+            forward_context(ForwardContext(attn_backend=object()), forward_batch=batch),
+        ):
+            backend.return_value.is_deepep_v2.return_value = True
+            routed = deepseek_v2.DeepseekV2MoE.forward_deepep(
+                moe, self.hidden, batch, input_ids_global=torch.tensor([1, 99, 1, 99])
+            )
+        self.assertEqual(routed.tolist(), [[2, 0], [3, 1], [-1, -1], [-1, -1]])
+
     def test_draft_without_input_ids_retains_prepared_live_width(self):
         """Deferred draft IDs must not turn a live draft's padding bound into zero."""
         batch = _batch(0)
