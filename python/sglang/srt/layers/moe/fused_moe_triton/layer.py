@@ -368,17 +368,22 @@ def _validate_deepep_v2_quant_method(quant_method) -> None:
     reason = None
     if not isinstance(quant_method, Fp8MoEMethod):
         reason = f"selected {type(quant_method).__name__}"
+    elif config.activation_scheme != "dynamic":
+        reason = f"has activation_scheme={config.activation_scheme!r}"
     elif quant_method.is_fp4_expert:
         # DeepGEMM's FP8 x FP4 grouped GEMM reads packed UE8M0 scales only.
-        if not get_deepep_v2_fp8_scale_format().ue8m0:
+        if (
+            not quant_method.weight_block_size
+            or quant_method.weight_block_size[1] not in (32, 128)
+        ):
+            reason = f"has weight_block_size={quant_method.weight_block_size}"
+        elif not get_deepep_v2_fp8_scale_format().ue8m0:
             reason = "selected FP4 experts without UE8M0 DeepGEMM scales"
     elif list(quant_method.weight_block_size or []) != (
         [1, 32] if quant_method.use_mxfp8 else [128, 128]
     ):
         quant_format = "MXFP8 " if quant_method.use_mxfp8 else ""
         reason = f"has {quant_format}weight_block_size={quant_method.weight_block_size}"
-    elif config.activation_scheme != "dynamic":
-        reason = f"has activation_scheme={config.activation_scheme!r}"
 
     if reason is not None:
         raise ValueError(

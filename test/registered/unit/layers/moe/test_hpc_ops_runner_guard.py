@@ -96,7 +96,8 @@ def test_deepep_v2_quant_contract_accepts_blockwise_fp8(
         ({"activation_scheme": "static"}, "activation_scheme"),
         ({"weight_block_size": None}, "weight_block_size"),
         ({"weight_block_size": (128, 128), "use_mxfp8": True}, "MXFP8"),
-        ({"is_fp4_expert": True}, "FP4 experts"),
+        ({"is_fp4_expert": True, "activation_scheme": "static"}, "activation_scheme"),
+        ({"is_fp4_expert": True, "weight_block_size": (64, 64)}, "weight_block_size"),
     ],
 )
 def test_deepep_v2_quant_contract_rejects_incompatible_fp8(
@@ -109,6 +110,24 @@ def test_deepep_v2_quant_contract_rejects_incompatible_fp8(
     _moe_flags.a2a_backend = MoeA2ABackend.DEEPEP_V2
     with pytest.raises(ValueError, match=expected):
         _validate_deepep_v2_quant_method(_fp8_method(**overrides))
+
+
+@pytest.mark.parametrize("block_size", [(32, 32), (128, 128)])
+def test_deepep_v2_fp4_requires_packed_scales(_moe_flags, block_size):
+    from unittest.mock import patch
+
+    from sglang.srt.layers import deep_gemm_wrapper
+    from sglang.srt.layers.moe.fused_moe_triton.layer import (
+        _validate_deepep_v2_quant_method,
+    )
+
+    _moe_flags.a2a_backend = MoeA2ABackend.DEEPEP_V2
+    experts = _fp8_method(is_fp4_expert=True, weight_block_size=block_size)
+    with patch.object(deep_gemm_wrapper, "DEEPGEMM_SCALE_UE8M0", False):
+        with pytest.raises(ValueError, match="FP4 experts without UE8M0"):
+            _validate_deepep_v2_quant_method(experts)
+    with patch.object(deep_gemm_wrapper, "DEEPGEMM_SCALE_UE8M0", True):
+        _validate_deepep_v2_quant_method(experts)
 
 
 def test_deepep_v2_quant_contract_accepts_unquantized_bf16(_moe_flags):
