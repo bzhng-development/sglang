@@ -575,7 +575,7 @@ def handle_a2a_moe(server_args: Any):
 
     if a2a_backend == "deepep_v2":
         validate_deepep_v2_model_architecture(server_args)
-        # ElasticBuffer requires CUMEM, but not NVLS or its preallocation.
+        # EPBuffer requires CUMEM, but not NVLS or its preallocation.
         os.environ.setdefault("NCCL_CUMEM_ENABLE", "1")
         # Respect model-level runner declarations before resolving auto.
         resolved_runner = resolved_view(server_args).moe_runner_backend
@@ -623,9 +623,9 @@ def handle_a2a_moe(server_args: Any):
         )
         logger.warning(
             "DeepEP v2 MoE is using deepep_v2_mode=%s. This controls "
-            "ElasticBuffer direct/hybrid mode and is independent from "
+            "EPBuffer direct/hybrid mode and is independent from "
             "--deepep-mode normal/low_latency. DeepEP v2 MoE enables the "
-            "decode CUDA graph on the masked decode path (any comm mode) "
+            "decode CUDA graph with expanded dispatch "
             "and disables shared expert fusion. "
             "SGLANG_DEEPEP_V2_NUM_MAX_DISPATCH_TOKENS_PER_RANK is a "
             "per-rank communication buffer capacity, not a model limit; "

@@ -79,7 +79,7 @@ def prepare_moe_topk(*, model, model_config: ModelConfig) -> None:
 
 
 def prebuild_deepep_v2_buffer(*, model) -> None:
-    """Build the deepep_v2 ElasticBuffer at deployment time.
+    """Build the deepep_v2 EPBuffer at deployment time.
 
     No-op unless the a2a backend is deepep_v2. The buffer is process-wide and
     shared by every MoE layer, so the first deepep_v2 dispatcher builds it. The
@@ -99,7 +99,7 @@ def prebuild_deepep_v2_buffer(*, model) -> None:
         ):
             module.dispatcher.prebuild()
             log_info_on_rank0(
-                logger, "Prebuilt the DeepEP-V2 ElasticBuffer at startup."
+                logger, "Prebuilt the DeepEP-V2 EPBuffer at startup."
             )
             return
 

@@ -1040,7 +1040,7 @@ class ExecMoe(msgspec.Struct):
     ] = False
     deepep_v2_mode: A[
         Literal["direct", "hybrid"],
-        "DeepEP v2 ElasticBuffer communication topology, fixed at server init: "
+        "DeepEP v2 EPBuffer communication topology, fixed at server init: "
         "`direct` (single-node NVLink) or `hybrid` (multi-node scale-out). "
         "Layout/grouped-GEMM and the decode CUDA graph are chosen per batch by "
         "inference phase, independent of this knob; not equivalent to DeepEP v1 "

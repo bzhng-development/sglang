@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.srt.environ import envs
 from sglang.srt.layers.moe.token_dispatcher import deepep_v2
 from sglang.srt.layers.moe.utils import (
     DeepEPv2Fp8ScaleFormat,
@@ -60,8 +59,15 @@ class _FakeBuffer:
                 x = x.repeat_interleave(TOPK, dim=0)
             topk_idx = None
             topk_weights = topk_weights.flatten()
-        event = SimpleNamespace(event=None, current_stream_wait=lambda: None)
-        return x, topk_idx, topk_weights, _FakeHandle(num_recv), event
+        self.args = kwargs
+        return SimpleNamespace(
+            current_stream_wait=lambda: (
+                x,
+                topk_idx,
+                topk_weights,
+                _FakeHandle(num_recv),
+            )
+        )
 
 
 def _fake_quant(hidden_states, block_size, **kwargs):
@@ -82,7 +88,7 @@ class _DeepEPv2WireDtypeBase(CustomTestCase):
         _FakeBuffer.last = None
         self._patches = [
             patch.object(deepep_v2, "use_deepep_v2", True),
-            patch.object(deepep_v2, "ElasticBuffer", _FakeBuffer, create=True),
+            patch.object(deepep_v2, "EPBuffer", _FakeBuffer, create=True),
             patch.object(deepep_v2, "sglang_per_token_group_quant_fp8", _fake_quant),
             patch.object(deepep_v2.dist, "get_world_size", return_value=4),
             patch.object(deepep_v2.dist, "get_rank", return_value=0),
@@ -137,30 +143,14 @@ class TestDeepEPv2WireDtype(_DeepEPv2WireDtypeBase):
                 )
                 self.assertEqual(out.activation_scale_block_size, 32)
                 self.assertEqual(out.hidden_states_scale.shape[-1], HIDDEN // 32)
-                # Prefill expands but stays non-masked; only decode is masked.
-                self.assertTrue(out.is_expanded)
-                self.assertEqual(out.use_masked_gemm, not is_extend)
+                self.assertEqual(out.hidden_states.shape[0], 8 * TOPK)
+                self.assertEqual(_FakeBuffer.last.args["do_cpu_sync"], is_extend)
+                self.assertTrue(_FakeBuffer.last.args["defer_epilogue"])
 
-    def test_prefill_expand_default_follows_scale_format(self):
-        # Unset, prefill expands only without UE8M0 scales; an explicit value wins.
-        cases = [
-            (False, None, True),
-            (True, None, False),
-            (True, True, True),
-            (False, False, False),
-        ]
-        for ue8m0, setting, want_expanded in cases:
-            scale_format = DeepEPv2Fp8ScaleFormat(tma_aligned=ue8m0, ue8m0=ue8m0)
-            with (
-                self.subTest(ue8m0=ue8m0, setting=setting),
-                envs.SGLANG_DEEPEP_V2_ENABLE_PREFILL_EXPAND.override(setting),
-                patch.object(
-                    deepep_v2, "get_deepep_v2_fp8_scale_format", lambda: scale_format
-                ),
-            ):
-                _, out = self._dispatch(use_fp8_dispatch=False)
-                self.assertEqual(out.is_expanded, want_expanded)
-                self.assertFalse(out.use_masked_gemm)
+    def test_bf16_dispatch_preserves_expanded_rows(self):
+        x, out = self._dispatch(use_fp8_dispatch=False)
+        self.assertIsNone(out.hidden_states_scale)
+        torch.testing.assert_close(out.hidden_states, x.repeat_interleave(TOPK, dim=0))
 
 
 class TestDeepEPv2DispatcherOutputDtype(CustomTestCase):

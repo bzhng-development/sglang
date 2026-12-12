@@ -24,7 +24,6 @@ from sglang.srt.layers.moe.utils import (
 )
 from sglang.srt.runtime_context import (
     get_exec,
-    get_parallel,
     get_resources,
 )
 
@@ -39,7 +38,14 @@ sglang_per_token_group_quant_fp8 = None
 
 
 try:
-    from deep_ep import ElasticBuffer
+    import deep_ep
+    from packaging.version import Version
+
+    if Version(deep_ep.__version__) < Version("2.6.0"):
+        raise ImportError(
+            f"Found deep_ep {deep_ep.__version__}, need upstream DeepEP >= 2.6.0"
+        )
+    from deep_ep import EPBuffer
 
     use_deepep_v2 = True
 except Exception as exc:  # deep_ep's import-time host checks; see deepep.py
@@ -58,15 +64,9 @@ if use_deepep_v2:
 class DeepEPv2DispatchOutput(NamedTuple):
     hidden_states: torch.Tensor
     hidden_states_scale: Optional[torch.Tensor]
-    topk_ids: Optional[torch.Tensor]  # Receiver-local expert IDs, or -1.
     topk_weights: torch.Tensor
-    psum_num_recv_tokens_per_expert: Optional[torch.Tensor] = None
-    is_expanded: bool = False
-    use_masked_gemm: bool = False
-    expected_m: int = 0
-    masked_max_m: int = 0
-    total_expanded: int = 0
-    expert_alignment: int = 128
+    psum_num_recv_tokens_per_expert: torch.Tensor
+    expert_alignment: int = _EXPERT_ALIGNMENT
     activation_scale_block_size: int = _SCALE_BLOCK_SIZE
 
     @property
@@ -95,7 +95,7 @@ def _raise_deepep_v2_import_error() -> None:
         else ""
     )
     raise ImportError(
-        "DeepEP v2 (ElasticBuffer) is not available. Install DeepEP v2 from "
+        "DeepEP v2 (EPBuffer) is not available. Install upstream DeepEP >= 2.6.0 from "
         "https://github.com/deepseek-ai/DeepEP." + detail
     )
 
@@ -141,7 +141,7 @@ def _quantize_for_deepep_v2_dispatch(
 
 
 class DeepEPv2Buffer:
-    """Facade for the process-wide ElasticBuffer stored in runtime resources."""
+    """Facade for the process-wide EPBuffer stored in runtime resources."""
 
     _STATE_KEY = "deepep_v2_ep_state"
 
@@ -165,13 +165,13 @@ class DeepEPv2Buffer:
         num_max_dispatch_tokens_per_rank: int,
         use_fp8_dispatch: bool,
         allow_hybrid_mode: Optional[bool] = None,
-    ) -> ElasticBuffer:
+    ) -> EPBuffer:
         _ensure_deepep_v2_available()
 
         if allow_hybrid_mode is None:
             allow_hybrid_mode = _get_allow_hybrid_mode()
         state = cls._state()
-        # A key change rebuilds ElasticBuffer collectively on every rank.
+        # A key change rebuilds EPBuffer collectively on every rank.
         key = (
             group,
             hidden_size,
@@ -189,7 +189,7 @@ class DeepEPv2Buffer:
 
         # Communicator reuse requires a device-bound process group.
         os.environ.setdefault("EP_REUSE_NCCL_COMM", "0")
-        buffer = ElasticBuffer(
+        buffer = EPBuffer(
             group,
             num_max_tokens_per_rank=num_max_dispatch_tokens_per_rank,
             hidden=hidden_size,
@@ -203,7 +203,7 @@ class DeepEPv2Buffer:
         state.buffer = buffer
         state.key = key
         logger.info(
-            "Initialized DeepEP v2 ElasticBuffer: world_size=%s hidden_size=%s "
+            "Initialized DeepEP v2 EPBuffer: world_size=%s hidden_size=%s "
             "num_topk=%s max_dispatch_tokens_per_rank=%s use_fp8_dispatch=%s "
             "allow_hybrid_mode=%s num_bytes=%s",
             dist.get_world_size(group),
@@ -229,7 +229,6 @@ class _DeepEPv2Impl:
         group: dist.ProcessGroup,
         router_topk: int,
         num_experts: int,
-        num_local_experts: int,
         hidden_size: int,
         scale_format: DeepEPv2Fp8ScaleFormat,
         num_max_dispatch_tokens_per_rank: int,
@@ -239,7 +238,6 @@ class _DeepEPv2Impl:
         self.group = group
         self.router_topk = router_topk
         self.num_experts = num_experts
-        self.num_local_experts = num_local_experts
         self.hidden_size = hidden_size
         self.scale_format = scale_format
         self.activation_scale_block_size = activation_scale_block_size
@@ -247,17 +245,11 @@ class _DeepEPv2Impl:
         self.use_fp8_dispatch = use_fp8_dispatch
         self._handle = None
         self._pad_empty_combine = False
-        prefill_expand = envs.SGLANG_DEEPEP_V2_ENABLE_PREFILL_EXPAND.get()
-        if prefill_expand is None:
-            # Unset: expanded prefill is validated end to end only without
-            # UE8M0 scales (Hopper), so Blackwell keeps the non-expanded path.
-            prefill_expand = not scale_format.ue8m0
-        self._prefill_expand_enabled = prefill_expand
 
     def _destroy_handle(self) -> None:
         self._handle = None
 
-    def _get_buffer(self) -> ElasticBuffer:
+    def _get_buffer(self) -> EPBuffer:
         return DeepEPv2Buffer.get_buffer(
             self.group,
             self.hidden_size,
@@ -267,7 +259,7 @@ class _DeepEPv2Impl:
         )
 
     def prebuild_buffer(self) -> None:
-        """Build the ElasticBuffer now instead of lazily on the first dispatch.
+        """Build the EPBuffer now instead of lazily on the first dispatch.
 
         Avoids the ~2GB alloc + cross-rank NCCL barrier stalling the first request
         when decode CUDA-graph capture did not already build it. Needs only
@@ -301,33 +293,6 @@ class _DeepEPv2Impl:
                 f"got {topk_ids.shape[1]}"
             )
 
-    def _masked_token_capacity(self, local_tokens: int, ep_group_size: int) -> int:
-        capacity = self.num_max_dispatch_tokens_per_rank * ep_group_size
-        parallel = get_parallel()
-        # Without attention DP/CP, sources in the TP group share a batch:
-        # inputs are replicated or tensor_split shards differing by at most
-        # one row. Other topologies may have larger remote batches.
-        if (
-            parallel.attn_dp_size != 1
-            or parallel.attn_cp_size != 1
-            or parallel.tp_size != ep_group_size
-            or parallel.tp_group is None
-            or self.group is not parallel.tp_group.device_group
-        ):
-            return capacity
-
-        # A token selects an expert at most once. Even if every source routes
-        # every token to one expert, its count cannot exceed the source total.
-        # Round up for the masked GEMM layout; never enlarge the original slab.
-        # Include the possible extra row on each other tensor_split shard.
-        source_total = max(1, local_tokens * ep_group_size + ep_group_size - 1)
-        aligned_total = (
-            (source_total + _EXPERT_ALIGNMENT - 1)
-            // _EXPERT_ALIGNMENT
-            * _EXPERT_ALIGNMENT
-        )
-        return min(capacity, aligned_total)
-
     def dispatch(
         self, hidden_states: torch.Tensor, topk_output: TopKOutput
     ) -> DeepEPv2DispatchOutput:
@@ -338,14 +303,15 @@ class _DeepEPv2Impl:
             )
         _ensure_deepep_v2_available()
         topk_weights = topk_output.topk_weights
-        topk_ids = topk_output.topk_ids.to(torch.int64)
+        # EPHandle retains the original routes until combine. The router can reuse its storage.
+        topk_ids = topk_output.topk_ids.to(
+            torch.int64, copy=True, memory_format=torch.contiguous_format
+        )
         self._validate_common(hidden_states, topk_ids)
-        is_decode = not get_is_extend_in_batch()
-        use_masked = is_decode
-        use_expand_layout = is_decode or self._prefill_expand_enabled
+        do_cpu_sync = get_is_extend_in_batch()
 
         # CPU-synced dispatch needs a dummy token to notify from an idle rank.
-        self._pad_empty_combine = (not use_masked) and hidden_states.shape[0] == 0
+        self._pad_empty_combine = do_cpu_sync and hidden_states.shape[0] == 0
         if self._pad_empty_combine:
             hidden_states = hidden_states.new_zeros((1, hidden_states.shape[-1]))
             # Dummy routes need distinct expert ids; zero weights null the result.
@@ -354,109 +320,41 @@ class _DeepEPv2Impl:
             ).unsqueeze(0)
             topk_weights = topk_weights.new_zeros((1, topk_weights.shape[-1]))
 
-        if not self.use_fp8_dispatch:
-            dispatch_x = hidden_states
-            use_tma_aligned_col_major_sf = False
-        elif use_expand_layout:
-            _ensure_fp8_quant_available()
-            _ue8m0 = self.scale_format.ue8m0
-            dispatch_x = sglang_per_token_group_quant_fp8(
-                hidden_states,
-                self.activation_scale_block_size,
-                column_major_scales=_ue8m0,
-                scale_tma_aligned=_ue8m0,
-                scale_ue8m0=_ue8m0,
-            )
-            use_tma_aligned_col_major_sf = _ue8m0
-        else:
+        dispatch_x = hidden_states
+        if self.use_fp8_dispatch:
             dispatch_x = _quantize_for_deepep_v2_dispatch(
                 hidden_states, self.scale_format, self.activation_scale_block_size
             )
-            use_tma_aligned_col_major_sf = self.scale_format.tma_aligned
 
-        # This collective argument must not depend on a rank-local batch.
-        num_max_tokens = self.num_max_dispatch_tokens_per_rank
-        # Masked dispatch stays asynchronous for CUDA graph capture.
-        do_cpu_sync_val = True
-        if use_masked:
-            do_cpu_sync_val = False
-
-        buffer = self._get_buffer()
-        recv_x, recv_topk_idx, recv_topk_weights, handle, event = buffer.dispatch(
+        event = self._get_buffer().dispatch(
             dispatch_x,
             topk_idx=topk_ids,
             topk_weights=topk_weights,
             num_experts=self.num_experts,
-            num_max_tokens_per_rank=num_max_tokens,
+            num_max_tokens_per_rank=self.num_max_dispatch_tokens_per_rank,
             expert_alignment=_EXPERT_ALIGNMENT,
             num_sms=envs.SGLANG_DEEPEP_V2_NUM_SMS.get(),
-            use_tma_aligned_col_major_sf=use_tma_aligned_col_major_sf,
-            do_cpu_sync=do_cpu_sync_val,
-            do_expand=use_expand_layout,
+            use_tma_aligned_col_major_sf=self.use_fp8_dispatch
+            and self.scale_format.tma_aligned,
+            do_cpu_sync=do_cpu_sync,
+            do_expand=True,
+            async_with_compute_stream=True,
+            defer_epilogue=True,
         )
-        local_tokens = hidden_states.shape[0]
-        if event.event is not None:
-            event.current_stream_wait()
-
-        if isinstance(recv_x, tuple):
-            recv_hidden_states, recv_hidden_states_scale = recv_x
-        else:
-            recv_hidden_states = recv_x
-            recv_hidden_states_scale = None
-
-        if use_expand_layout:
-            # Expanded combine uses handle metadata instead of recv_topk_idx.
-            local_topk_ids = None
-            if recv_topk_weights.shape != (recv_hidden_states.shape[0],):
-                raise ValueError(
-                    "DeepEP v2 expanded activations and router weights must "
-                    "have the same receive capacity"
-                )
-        else:
-            num_recv_tokens = int(
-                handle.psum_num_recv_tokens_per_scaleup_rank[-1].item()
+        recv_x, _, recv_topk_weights, handle = event.current_stream_wait()
+        values, scales = recv_x if isinstance(recv_x, tuple) else (recv_x, None)
+        if recv_topk_weights.shape != (values.shape[0],):
+            raise ValueError(
+                "DeepEP expanded rows and router weights must have equal capacity"
             )
-            recv_topk_idx = recv_topk_idx[:num_recv_tokens]
-            recv_topk_weights = recv_topk_weights[:num_recv_tokens]
-            recv_hidden_states = recv_hidden_states[:num_recv_tokens]
-            if recv_hidden_states_scale is not None:
-                recv_hidden_states_scale = recv_hidden_states_scale[:num_recv_tokens]
-
-            # ElasticBuffer already converts global router IDs to receiver-local
-            # expert IDs; applying this rank's offset again would discard routes.
-            local_topk_ids = recv_topk_idx
-
-        expected_m = 0
-        masked_max_m = 0
-        total_expanded = 0
-        if use_masked:
-            recv_capacity = recv_hidden_states.shape[0]
-            # expected_m is only a schedule hint; masked_m is the actual bound.
-            ep_group_size = max(1, self.num_experts // self.num_local_experts)
-            expected_m = max(
-                1,
-                (local_tokens * ep_group_size * self.router_topk + self.num_experts)
-                // self.num_experts,
-            )
-            # Only the GEMM slab shrinks; ElasticBuffer and collective dispatch
-            # keep their configured capacity and existing handle geometry.
-            masked_max_m = self._masked_token_capacity(local_tokens, ep_group_size)
-            total_expanded = recv_capacity
 
         # Publish ownership only after the returned metadata is validated.
         self._handle = handle
         return DeepEPv2DispatchOutput(
-            recv_hidden_states,
-            recv_hidden_states_scale,
-            local_topk_ids,
+            values,
+            scales,
             recv_topk_weights,
             handle.psum_num_recv_tokens_per_expert,
-            use_expand_layout,
-            use_masked,
-            expected_m,
-            masked_max_m,
-            total_expanded,
-            _EXPERT_ALIGNMENT,
             activation_scale_block_size=self.activation_scale_block_size,
         )
 
@@ -472,13 +370,14 @@ class _DeepEPv2Impl:
                     "DeepEP v2 combine requires model route finalization first"
                 )
             buffer = self._get_buffer()
-            combined_x, _, event = buffer.combine(
+            event = buffer.combine(
                 combine_input.hidden_states,
                 handle=self._handle,
                 topk_weights=combine_input.topk_weights,
+                async_with_compute_stream=True,
+                defer_epilogue=True,
             )
-            if event.event is not None:
-                event.current_stream_wait()
+            combined_x, _ = event.current_stream_wait()
             if self._pad_empty_combine:
                 combined_x = combined_x[:0]
             return combined_x
@@ -514,7 +413,6 @@ class DeepEPv2Dispatcher(BaseDispatcher):
             group=group,
             router_topk=router_topk,
             num_experts=num_experts,
-            num_local_experts=num_local_experts,
             hidden_size=hidden_size,
             scale_format=scale_format,
             num_max_dispatch_tokens_per_rank=self.num_max_dispatch_tokens_per_rank,
@@ -539,5 +437,5 @@ class DeepEPv2Dispatcher(BaseDispatcher):
         return DeepEPv2Buffer._state().buffer is None
 
     def prebuild(self) -> None:
-        """Build the ElasticBuffer eagerly at deployment time (no forward needed)."""
+        """Build the EPBuffer eagerly at deployment time (no forward needed)."""
         self._impl.prebuild_buffer()

@@ -406,7 +406,7 @@ class DeepGemmMoeQuantInfo(MoeQuantInfo):
             )
             return (self.block_shape[0], activation_block_size), weight_recipe
         if self.is_fp4_experts:
-            return (1, 128), (1, 32)
+            return (1, activation_block_size or 128), (1, 32)
         if down and self.w2_block_shape is not None:
             gran_k = self.w2_block_shape[1]
             return (1, activation_block_size or gran_k), (1, gran_k)
@@ -512,6 +512,9 @@ class DeepGemmRunnerCore(MoeRunnerCore):
         if quant_info.w2_block_shape is not None:
             scale_block_size = quant_info.w2_block_shape[1]
 
+        if running_state.get("deepep_v2_expanded") and quant_info.is_fp4_experts:
+            scale_block_size = runner_input.activation_scale_block_size
+
         if all_tokens == 0:
             if trace_deepep_v2_contig:
                 logger.warning("DeepEP v2 expanded contig runner empty return")
@@ -546,6 +549,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w13_weight_fp8,
             gateup_output,
             m_indices,
+            use_psum_layout=running_state.get("deepep_v2_expanded", False),
             recipe_a=recipe_a,
             recipe_b=recipe_b,
         )
@@ -556,7 +560,34 @@ class DeepGemmRunnerCore(MoeRunnerCore):
         dispose_tensor(hidden_states)
         dispose_tensor(hidden_states_scale)
 
-        if not self.config.is_gated:
+        if (
+            running_state.get("deepep_v2_expanded")
+            and self.config.activation == "silu"
+            and self.config.is_gated
+            and self.config.gemm1_alpha is None
+            and self.config.gemm1_clamp_limit is None
+            and not self.config.silu_mul_keep_fp32
+            and deep_gemm_wrapper.DEEPGEMM_SCALE_UE8M0
+            and scale_block_size == 32
+        ):
+            from tile_kernels.quant import swiglu_forward_and_per_token_cast
+
+            down_input_fp8, down_input_scale = swiglu_forward_and_per_token_cast(
+                gateup_output,
+                fmt="e4m3",
+                num_per_channels=scale_block_size,
+                psum_num_tokens_per_expert=m_indices,
+                topk_weights=(
+                    None if self.config.no_combine else running_state["topk_weights"]
+                ),
+                clamp_value=self.swiglu_limit,
+                round_sf=True,
+                use_packed_ue8m0=True,
+                use_tma_aligned_col_major_sf=True,
+            )
+            running_state["deepep_v2_weight_prefused"] = not self.config.no_combine
+            del gateup_output
+        elif not self.config.is_gated:
             from sglang.kernels.ops.quantization import fp8_kernel as _fk
 
             relu2(gateup_output, gateup_output, fast_math=False)
@@ -758,6 +789,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w2_weight_fp8,
             down_output,
             m_indices,
+            use_psum_layout=running_state.get("deepep_v2_expanded", False),
             recipe_a=recipe_a_down,
             recipe_b=recipe_b_down,
         )
@@ -797,6 +829,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w13_weight,
             gateup_output,
             m_indices,
+            use_psum_layout=running_state.get("deepep_v2_expanded", False),
         )
 
         dispose_tensor(hidden_states)
@@ -855,6 +888,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w2_weight,
             down_output,
             m_indices,
+            use_psum_layout=running_state.get("deepep_v2_expanded", False),
         )
 
         return down_output
@@ -886,23 +920,6 @@ class DeepGemmRunnerCore(MoeRunnerCore):
         w2_scale = quant_info.w2_scale
 
         hidden_states_device = running_state["hidden_states_device"]
-        trace_deepep_v2_masked = envs.SGLANG_DEEPEP_V2_TRACE_MASKED.get()
-        if trace_deepep_v2_masked:
-            logger.warning(
-                "DeepEP v2 masked runner enter: hidden=%s hidden_stride=%s "
-                "scale=%s scale_stride=%s masked_m=%s expected_m=%s",
-                tuple(hidden_states.shape),
-                hidden_states.stride(),
-                (
-                    None
-                    if hidden_states_scale is None
-                    else tuple(hidden_states_scale.shape)
-                ),
-                None if hidden_states_scale is None else hidden_states_scale.stride(),
-                masked_m.detach().cpu().tolist(),
-                expected_m,
-            )
-
         use_mxfp8 = quant_info.use_mxfp8
         scale_block_size = quant_info.block_shape[1] if quant_info.block_shape else 128
         if quant_info.w2_block_shape is not None:
@@ -954,9 +971,6 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             recipe_a=recipe_a,
             recipe_b=recipe_b,
         )
-        if trace_deepep_v2_masked:
-            torch.cuda.synchronize()
-            logger.warning("DeepEP v2 masked runner gateup GEMM returned")
         dispose_tensor(hidden_states)
         dispose_tensor(hidden_states_scale)
 
@@ -1007,9 +1021,6 @@ class DeepGemmRunnerCore(MoeRunnerCore):
                 num_real_tokens=num_real_tokens,
                 silu_mul_keep_fp32=self.config.silu_mul_keep_fp32,
             )
-        if trace_deepep_v2_masked:
-            torch.cuda.synchronize()
-            logger.warning("DeepEP v2 masked runner activation returned")
         del gateup_output
 
         # GroupGemm-1
@@ -1066,9 +1077,6 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             recipe_b=recipe_b_down,
             **gemm_overlap_args_dict,
         )
-        if trace_deepep_v2_masked:
-            torch.cuda.synchronize()
-            logger.warning("DeepEP v2 masked runner down GEMM returned")
         meta_overlap_args = running_state.get("meta_overlap_args", None)
         # Returns (block_m, threshold) only with down-gemm overlap, else None;
         # meta_overlap_args may be set without overlap, so guard the unpack.
@@ -1921,144 +1929,23 @@ def pre_permute_deepep_v2_to_deep_gemm(
     runner_config: MoeRunnerConfig,
     running_state: dict,
 ) -> DeepGemmRunnerInput:
-    from sglang.kernels.ops.moe.ep_moe_kernels import (
-        ep_scatter_from_psum,
-        fill_m_indices_from_psum,
+    x = dispatch_output.hidden_states
+    if dispatch_output.hidden_states_scale is None and x.dtype != torch.bfloat16:
+        raise RuntimeError("DeepEP v2 requires BF16 or scaled FP8 activations")
+    running_state.update(
+        all_tokens=x.shape[0],
+        hidden_states_shape=x.shape,
+        hidden_states_device=x.device,
+        hidden_states_dtype=x.dtype,
+        topk_weights=dispatch_output.topk_weights,
+        deepep_v2_expanded=True,
+        contiguous_layout_alignment=dispatch_output.expert_alignment,
     )
-
-    hidden_states = dispatch_output.hidden_states
-    hidden_states_scale = dispatch_output.hidden_states_scale
-    topk_ids = dispatch_output.topk_ids
-    topk_weights = dispatch_output.topk_weights
-    psum_num_recv_tokens_per_expert = dispatch_output.psum_num_recv_tokens_per_expert
-    is_expanded = dispatch_output.is_expanded
-    deepep_v2_use_masked = dispatch_output.use_masked_gemm
-    deepep_v2_expected_m = dispatch_output.expected_m
-    deepep_v2_masked_max_m = dispatch_output.masked_max_m
-    deepep_v2_total_expanded = dispatch_output.total_expanded
-    deepep_v2_expert_alignment = dispatch_output.expert_alignment
-    is_fp8 = hidden_states_scale is not None
-    if not is_fp8 and hidden_states.dtype != torch.bfloat16:
-        raise RuntimeError(
-            "DeepEP v2 -> DeepGEMM requires either FP8 dispatch output with "
-            "activation scales or BF16 dispatch output, but the dispatch "
-            f"output carried {hidden_states.dtype} without scales."
-        )
-    assert runner_config.activation in ("silu", "relu2")
-
-    if is_expanded:
-        if psum_num_recv_tokens_per_expert is None:
-            raise RuntimeError(
-                "DeepEP v2 requires the native expert prefix sums from the "
-                "ElasticBuffer dispatch handle."
-            )
-        all_tokens = hidden_states.shape[0]
-        running_state["all_tokens"] = all_tokens
-        running_state["hidden_states_shape"] = hidden_states.shape
-        running_state["hidden_states_device"] = hidden_states.device
-        running_state["hidden_states_dtype"] = hidden_states.dtype
-        running_state["topk_ids"] = None
-        running_state["topk_weights"] = topk_weights
-        running_state["deepep_v2_expanded"] = True
-
-        if deepep_v2_use_masked:
-            # masked_m bounds each expert independently of buffer capacity.
-            from sglang.kernels.ops.moe.ep_moe_kernels import expand_to_masked_slab
-
-            num_local_experts = psum_num_recv_tokens_per_expert.shape[0]
-            input_tensor, input_tensor_scale, masked_m = expand_to_masked_slab(
-                hidden_states,
-                hidden_states_scale,
-                psum_num_recv_tokens_per_expert,
-                num_local_experts,
-                deepep_v2_masked_max_m,
-                deepep_v2_expert_alignment,
-            )
-            running_state["deepep_v2_masked"] = True
-            running_state["deepep_v2_psum"] = psum_num_recv_tokens_per_expert
-            running_state["deepep_v2_total_expanded"] = deepep_v2_total_expanded
-            running_state["deepep_v2_expert_alignment"] = deepep_v2_expert_alignment
-            return DeepGemmRunnerInput(
-                hidden_states=input_tensor,
-                hidden_states_scale=input_tensor_scale,
-                use_masked_gemm=True,
-                masked_m=masked_m,
-                expected_m=deepep_v2_expected_m,
-                activation_scale_block_size=(
-                    dispatch_output.activation_scale_block_size
-                ),
-            )
-
-        num_local_experts = psum_num_recv_tokens_per_expert.shape[0]
-        m_indices = fill_m_indices_from_psum(
-            psum_num_recv_tokens_per_expert,
-            num_local_experts,
-            all_tokens,
-            deepep_v2_expert_alignment,
-        )
-        return DeepGemmRunnerInput(
-            hidden_states=hidden_states,
-            hidden_states_scale=hidden_states_scale,
-            use_masked_gemm=False,
-            m_indices=m_indices,
-            activation_scale_block_size=dispatch_output.activation_scale_block_size,
-        )
-
-    all_tokens = int(psum_num_recv_tokens_per_expert[-1].item())
-    K = hidden_states.shape[1]
-    scale_block_size = dispatch_output.activation_scale_block_size
-    running_state["all_tokens"] = all_tokens
-    running_state["hidden_states_shape"] = hidden_states.shape
-    running_state["hidden_states_device"] = hidden_states.device
-    running_state["hidden_states_dtype"] = hidden_states.dtype
-    running_state["topk_ids"] = topk_ids
-    running_state["topk_weights"] = topk_weights
-
-    input_tensor = torch.empty(
-        (all_tokens, K), device=hidden_states.device, dtype=hidden_states.dtype
-    )
-    if not is_fp8:
-        input_tensor_scale = None
-    elif deep_gemm_wrapper.DEEPGEMM_SCALE_UE8M0:
-        # Packed UE8M0 scales require zero padding lanes.
-        input_tensor_scale = torch.zeros(
-            (ceil_div(K // scale_block_size, 4), all_tokens),
-            device=hidden_states.device,
-            dtype=torch.int,
-        ).transpose(0, 1)
-    else:
-        input_tensor_scale = torch.empty(
-            (all_tokens, K // scale_block_size),
-            device=hidden_states.device,
-            dtype=torch.float32,
-        )
-    m_indices = torch.empty(all_tokens, device=hidden_states.device, dtype=torch.int32)
-    output_index = torch.empty_like(topk_ids)
-    # Contiguous psum already includes the 128-row expert alignment.
-    expert_start_loc = torch.empty_like(psum_num_recv_tokens_per_expert)
-    ep_scatter_from_psum(
-        hidden_states,
-        hidden_states_scale,
-        topk_ids,
-        psum_num_recv_tokens_per_expert,
-        expert_start_loc,
-        input_tensor,
-        input_tensor_scale,
-        m_indices,
-        output_index,
-        scale_ue8m0=deep_gemm_wrapper.DEEPGEMM_SCALE_UE8M0,
-        quant_block_size=scale_block_size,
-    )
-    dispose_tensor(hidden_states)
-    if hidden_states_scale is not None:
-        dispose_tensor(hidden_states_scale)
-    running_state["output_index"] = output_index
-
     return DeepGemmRunnerInput(
-        hidden_states=input_tensor,
-        hidden_states_scale=input_tensor_scale,
+        hidden_states=x,
+        hidden_states_scale=dispatch_output.hidden_states_scale,
         use_masked_gemm=False,
-        m_indices=m_indices,
+        m_indices=dispatch_output.psum_num_recv_tokens_per_expert,
         activation_scale_block_size=dispatch_output.activation_scale_block_size,
     )
 
@@ -2070,82 +1957,13 @@ def post_permute_deep_gemm_to_deepep_v2(
     runner_config: MoeRunnerConfig,
     running_state: dict,
 ) -> DeepEPv2CombineInput:
-    from sglang.kernels.ops.moe.ep_moe_kernels import ep_gather
     from sglang.srt.layers.moe.token_dispatcher.base import RoutewiseLayout
     from sglang.srt.layers.moe.token_dispatcher.deepep_v2 import DeepEPv2CombineInput
 
-    return_unweighted_routes = runner_config.no_combine
-    if running_state.get("deepep_v2_expanded", False):
-        hidden_states = runner_output.hidden_states
-        topk_weights = running_state["topk_weights"]
-        if running_state.get("deepep_v2_masked", False):
-            # A routewise finalizer must run before router weighting. Preserve
-            # one raw row per route and carry its 1-D weight to that finalizer.
-            from sglang.kernels.ops.moe.ep_moe_kernels import masked_slab_to_expand
-
-            output_capacity = running_state["deepep_v2_total_expanded"]
-            if topk_weights.ndim != 1 or topk_weights.shape[0] < output_capacity:
-                raise ValueError(
-                    "DeepEP v2 expanded output exceeds router-weight capacity"
-                )
-            hidden_states = masked_slab_to_expand(
-                hidden_states,
-                running_state["deepep_v2_psum"],
-                output_capacity,
-                running_state["deepep_v2_expert_alignment"],
-                topk_weights=None if return_unweighted_routes else topk_weights,
-            )
-            if not return_unweighted_routes:
-                return DeepEPv2CombineInput(hidden_states, None)
-            # Match the communication-capacity weights to the output slab.
-            return DeepEPv2CombineInput(
-                hidden_states=hidden_states,
-                topk_weights=topk_weights[: hidden_states.shape[0]],
-                routewise_layout=RoutewiseLayout.EXPANDED,
-            )
-        if return_unweighted_routes:
-            return DeepEPv2CombineInput(
-                hidden_states, topk_weights, RoutewiseLayout.EXPANDED
-            )
-        if topk_weights is not None and not running_state.get(
-            "deepep_v2_weight_prefused", False
-        ):
-            # Expanded combine does not consume top-k weights;
-            # skip when fold-into-scale already applied them before down_proj.
-            # In-place with fp32 weights rounds once; casting the weights to
-            # bf16 first costs measurable accuracy.
-            hidden_states.mul_(topk_weights.unsqueeze(-1))
-        return DeepEPv2CombineInput(hidden_states, None)
-
-    hidden_states = runner_output.hidden_states
-    topk_ids = running_state["topk_ids"]
-    topk_weights = running_state["topk_weights"]
-    output_index = running_state["output_index"]
-    if return_unweighted_routes:
-        # Restore the route dimension required by a routewise finalizer.
-        # output_index maps each received token/expert slot back to the compact
-        # expert-sorted DeepGEMM output; -1 denotes a non-local route.
-        valid = output_index >= 0
-        if hidden_states.shape[0] == 0:
-            route_out = hidden_states.new_zeros(
-                (*output_index.shape, hidden_states.shape[-1])
-            )
-        else:
-            safe_output_index = output_index.clamp_min(0).to(torch.int64)
-            route_out = hidden_states[safe_output_index]
-            route_out.masked_fill_(~valid.unsqueeze(-1), 0)
-        return DeepEPv2CombineInput(
-            hidden_states=route_out,
-            topk_weights=topk_weights,
-            routewise_layout=RoutewiseLayout.TOKEN_TOPK,
-        )
-    gather_out = torch.empty(
-        running_state["hidden_states_shape"],
-        device=running_state["hidden_states_device"],
-        dtype=torch.bfloat16,
-    )
-    ep_gather(hidden_states, topk_ids, topk_weights, output_index, gather_out)
-    return DeepEPv2CombineInput(
-        hidden_states=gather_out,
-        topk_weights=topk_weights,
-    )
+    rows = runner_output.hidden_states
+    weights = running_state["topk_weights"]
+    if runner_config.no_combine:
+        return DeepEPv2CombineInput(rows, weights, RoutewiseLayout.EXPANDED)
+    if not running_state.get("deepep_v2_weight_prefused", False):
+        rows.mul_(weights.unsqueeze(-1))
+    return DeepEPv2CombineInput(rows, None)

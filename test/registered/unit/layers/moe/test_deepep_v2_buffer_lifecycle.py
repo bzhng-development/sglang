@@ -1,7 +1,6 @@
-"""CPU-only tests for the DeepEP v2 ElasticBuffer ownership facade."""
+"""CPU-only tests for the DeepEP v2 EPBuffer ownership facade."""
 
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import torch
@@ -34,7 +33,7 @@ class TestDeepEPv2BufferLifecycle(CustomTestCase):
         _FakeBuffer.instances = []
         self._patches = [
             patch.object(deepep_v2, "use_deepep_v2", True),
-            patch.object(deepep_v2, "ElasticBuffer", _FakeBuffer, create=True),
+            patch.object(deepep_v2, "EPBuffer", _FakeBuffer, create=True),
             patch.object(deepep_v2.dist, "get_world_size", return_value=8),
         ]
         for item in self._patches:
@@ -93,7 +92,7 @@ class TestDeepEPv2BufferLifecycle(CustomTestCase):
             def __init__(self, *args, **kwargs):
                 raise RuntimeError("construct failed")
 
-        with patch.object(deepep_v2, "ElasticBuffer", _FailingBuffer):
+        with patch.object(deepep_v2, "EPBuffer", _FailingBuffer):
             with self.assertRaisesRegex(RuntimeError, "construct failed"):
                 self._get()
 
@@ -122,37 +121,3 @@ class TestDeepEPv2BufferLifecycle(CustomTestCase):
         impl._validate_common(torch.empty(4, 128), torch.zeros(4, 2))
         with self.assertRaisesRegex(ValueError, "per-rank buffer capacity"):
             impl._validate_common(torch.empty(5, 128), torch.zeros(5, 2))
-
-    def test_masked_capacity_covers_source_rows_and_graph_padding(self):
-        impl = object.__new__(deepep_v2._DeepEPv2Impl)
-        impl.group = _FakeGroup()
-        impl.num_max_dispatch_tokens_per_rank = 1152
-        parallel = SimpleNamespace(
-            attn_dp_size=1,
-            attn_cp_size=1,
-            tp_size=4,
-            tp_group=SimpleNamespace(device_group=impl.group),
-        )
-        with patch.object(deepep_v2, "get_parallel", return_value=parallel):
-            for rows, expected in ((0, 128), (160, 768), (264, 1152), (1152, 4608)):
-                with self.subTest(rows=rows):
-                    capacity = impl._masked_token_capacity(rows, 4)
-                    self.assertEqual(capacity, expected)
-                    self.assertGreaterEqual(capacity, min(4608, rows * 4 + 3))
-
-            # Rank-local rows cannot bound other sources in these topologies.
-            for overrides in (
-                dict(attn_dp_size=2),
-                dict(attn_cp_size=2),
-                dict(tp_size=8),
-                dict(tp_group=None),
-                dict(tp_group=SimpleNamespace(device_group=_FakeGroup())),
-            ):
-                with self.subTest(overrides=overrides):
-                    topology = SimpleNamespace(**(vars(parallel) | overrides))
-                    with patch.object(deepep_v2, "get_parallel", return_value=topology):
-                        self.assertEqual(impl._masked_token_capacity(160, 4), 4608)
-
-
-if __name__ == "__main__":
-    unittest.main()

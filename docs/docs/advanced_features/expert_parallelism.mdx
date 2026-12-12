@@ -74,6 +74,26 @@ DeepEP and Mooncake backends support two modes for token dispatch: `normal` mode
 
 Currently, DeepEP, Mooncake, NIXL-EP, `ascend_fuseep`, `pplx` and MORI only support cases where `ep_size = tp_size`. For hybrid EP and TP (i.e., `ep_size < tp_size`), only the `none` backend (All-Reduce or All-Gather-based dispatching) is supported. Note that `pplx` additionally requires DP attention with at least 2 attention DP groups (i.e., `--attn-dp-size` > 1, so `tp_size / attention_tp_size > 1`); otherwise pplx-kernels' AllToAll cannot be constructed.
 
+### Upstream DeepEP with DeepGEMM
+
+Use `--moe-a2a-backend deepep_v2 --moe-runner-backend deep_gemm` with
+[upstream DeepEP](https://github.com/deepseek-ai/DeepEP/tree/091d508) 2.6.0 or newer.
+The default SGLang wheel provides the legacy `deepep` backend. Both distributions
+install `deep_ep`, so use separate Python environments for these backends.
+
+For SM100 and SM103, build upstream DeepEP with its pinned DeepJIT submodule
+and CUDA 13.1 or newer. Torch and DeepEP must load the same NCCL library
+(2.32.3 or newer). For MXFP8 SwiGLU, install TileLang 0.1.15 and
+[TileKernels](https://github.com/deepseek-ai/TileKernels/tree/370fc7fcc09a6f7ea04679ee65c9a9f3b50f4a18).
+Check that `from deep_ep import EPBuffer` succeeds in the serving interpreter.
+
+Select `--deepep-v2-mode direct` on a single NVLink node and
+`--deepep-v2-mode hybrid` across nodes. Set
+`SGLANG_DEEPEP_V2_NUM_MAX_DISPATCH_TOKENS_PER_RANK` to cover the largest
+per-rank prefill chunk and decode graph. Each rank must use the same capacity.
+Prefill and decode both dispatch expanded rows. DeepGEMM consumes the expert
+prefix sums directly. Decode keeps receive counts on the GPU for graph capture.
+
 ### Backends for MoE Computation
 
 <table style={{width: "100%", borderCollapse: "collapse", tableLayout: "fixed"}}>
