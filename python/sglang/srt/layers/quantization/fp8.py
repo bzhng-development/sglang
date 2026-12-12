@@ -1854,6 +1854,14 @@ class Fp8MoEMethod(FusedMoEMethodBase):
         self.w2_weight_block_size: Optional[List[int]] = None
         self.is_fp4_expert = self.quant_config.is_fp4_experts
         self.dequant_fp4_to_fp8 = self.quant_config.dequant_fp4_to_fp8
+        # K elements per dispatched activation scale. FP4 experts follow the
+        # checkpoint's FP8 block K: 32 (MXFP8) on DeepSeek-V4.1, 128 on V4.
+        if self.use_mxfp8:
+            self.activation_scale_block_size = 32
+        elif self.is_fp4_expert and self.weight_block_size is not None:
+            self.activation_scale_block_size = self.weight_block_size[1]
+        else:
+            self.activation_scale_block_size = 128
         self.with_bias = False
         # The MxFP4 wrapper methods borrow this instance for weight loading;
         # they never call create_moe_runner, so moe_runner_config is unset.

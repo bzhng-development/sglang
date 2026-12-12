@@ -577,6 +577,9 @@ def handle_a2a_moe(server_args: Any):
         validate_deepep_v2_model_architecture(server_args)
         # EPBuffer requires CUMEM, but not NVLS or its preallocation.
         os.environ.setdefault("NCCL_CUMEM_ENABLE", "1")
+        if cfg.deepep_v2_mode == "direct":
+            # Upstream otherwise requires an RDMA-capable NIC even for NVLink-only groups.
+            os.environ.setdefault("EP_DISABLE_GIN", "1")
         # Respect model-level runner declarations before resolving auto.
         resolved_runner = resolved_view(server_args).moe_runner_backend
         if resolved_runner == "auto":

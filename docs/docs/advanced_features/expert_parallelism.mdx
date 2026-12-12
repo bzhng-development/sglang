@@ -88,8 +88,9 @@ and CUDA 13.1 or newer. Torch and DeepEP must load the same NCCL library
 Check that `from deep_ep import EPBuffer` succeeds in the serving interpreter.
 
 Select `--deepep-v2-mode direct` on a single NVLink node and
-`--deepep-v2-mode hybrid` across nodes. Set
-`SGLANG_DEEPEP_V2_NUM_MAX_DISPATCH_TOKENS_PER_RANK` to cover the largest
+`--deepep-v2-mode hybrid` across nodes. Direct mode defaults
+to `EP_DISABLE_GIN=1` for NVLink-only operation. Hybrid mode requires NCCL GIN.
+Set `SGLANG_DEEPEP_V2_NUM_MAX_DISPATCH_TOKENS_PER_RANK` to cover the largest
 per-rank prefill chunk and decode graph. Each rank must use the same capacity.
 Prefill and decode both dispatch expanded rows. DeepGEMM consumes the expert
 prefix sums directly. Decode keeps receive counts on the GPU for graph capture.
