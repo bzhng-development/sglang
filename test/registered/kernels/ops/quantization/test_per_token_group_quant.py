@@ -1280,7 +1280,9 @@ def test_deepgemm_runner_core_contiguous_fused_dispatch(monkeypatch):
     captured = {}
     current = {"n": 1024, "scale": 1.0}
 
-    def fake_gemm(a, b, out, m_indices, recipe_a=None, recipe_b=None):
+    def fake_gemm(
+        a, b, out, m_indices, *, use_psum_layout=False, recipe_a=None, recipe_b=None
+    ):
         if out.shape == (1, current["n"]):
             torch.manual_seed(0)
             out.copy_(torch.randn_like(out) * current["scale"])

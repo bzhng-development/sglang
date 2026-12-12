@@ -59,8 +59,15 @@ class _FakeBuffer:
                 x = x.repeat_interleave(TOPK, dim=0)
             topk_idx = None
             topk_weights = topk_weights.flatten()
-        event = SimpleNamespace(event=None, current_stream_wait=lambda: None)
-        return x, topk_idx, topk_weights, _FakeHandle(num_recv), event
+        self.args = kwargs
+        return SimpleNamespace(
+            current_stream_wait=lambda: (
+                x,
+                topk_idx,
+                topk_weights,
+                _FakeHandle(num_recv),
+            )
+        )
 
 
 def _fake_quant(hidden_states, block_size, **kwargs):
@@ -81,7 +88,7 @@ class _DeepEPv2WireDtypeBase(CustomTestCase):
         _FakeBuffer.last = None
         self._patches = [
             patch.object(deepep_v2, "use_deepep_v2", True),
-            patch.object(deepep_v2, "ElasticBuffer", _FakeBuffer, create=True),
+            patch.object(deepep_v2, "EPBuffer", _FakeBuffer, create=True),
             patch.object(deepep_v2, "sglang_per_token_group_quant_fp8", _fake_quant),
             patch.object(deepep_v2.dist, "get_world_size", return_value=4),
             patch.object(deepep_v2.dist, "get_rank", return_value=0),
@@ -136,28 +143,14 @@ class TestDeepEPv2WireDtype(_DeepEPv2WireDtypeBase):
                 )
                 self.assertEqual(out.activation_scale_block_size, 32)
                 self.assertEqual(out.hidden_states_scale.shape[-1], HIDDEN // 32)
-                # Prefill expands but stays non-masked; only decode is masked.
-                self.assertTrue(out.is_expanded)
-                self.assertEqual(out.use_masked_gemm, not is_extend)
+                self.assertEqual(out.hidden_states.shape[0], 8 * TOPK)
+                self.assertEqual(_FakeBuffer.last.args["do_cpu_sync"], is_extend)
+                self.assertTrue(_FakeBuffer.last.args["defer_epilogue"])
 
-    def test_expand_layout_follows_scale_format_and_phase(self):
-        for ue8m0, is_extend, expanded in (
-            (False, True, True),
-            (True, True, False),
-            (False, False, True),
-            (True, False, True),
-        ):
-            scale_format = DeepEPv2Fp8ScaleFormat(tma_aligned=ue8m0, ue8m0=ue8m0)
-            with patch.object(
-                deepep_v2, "get_deepep_v2_fp8_scale_format", return_value=scale_format
-            ):
-                for fp8 in (False, True):
-                    with self.subTest(ue8m0=ue8m0, is_extend=is_extend, fp8=fp8):
-                        _, out = self._dispatch(
-                            use_fp8_dispatch=fp8, is_extend_in_batch=is_extend
-                        )
-                        self.assertEqual(out.is_expanded, expanded)
-                        self.assertEqual(out.use_masked_gemm, not is_extend)
+    def test_bf16_dispatch_preserves_expanded_rows(self):
+        x, out = self._dispatch(use_fp8_dispatch=False)
+        self.assertIsNone(out.hidden_states_scale)
+        torch.testing.assert_close(out.hidden_states, x.repeat_interleave(TOPK, dim=0))
 
 
 class TestDeepEPv2DispatcherOutputDtype(CustomTestCase):

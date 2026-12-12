@@ -145,6 +145,8 @@ def grouped_gemm_nt_f8f8bf16_contig(
     m_indices: torch.Tensor,
     recipe_a: Optional[Tuple[int, int]] = None,
     recipe_b: Optional[Tuple[int, int]] = None,
+    *,
+    use_psum_layout: bool = False,
 ):
     m, k = lhs[0].shape
     num_groups, n, _ = rhs[0].shape
@@ -156,7 +158,7 @@ def grouped_gemm_nt_f8f8bf16_contig(
     _sanity_check_input(lhs)
     _sanity_check_input(rhs)
 
-    fp4_kwargs = {}
+    fp4_kwargs = {"use_psum_layout": True} if use_psum_layout else {}
     if recipe_a is not None:
         fp4_kwargs["recipe_a"] = recipe_a
     if recipe_b is not None:
@@ -169,14 +171,20 @@ def grouped_gemm_nt_f8f8bf16_contig(
 
 
 def grouped_gemm_nt_bf16_contig(
-    a: torch.Tensor, b: torch.Tensor, d: torch.Tensor, m_indices: torch.Tensor
+    a: torch.Tensor,
+    b: torch.Tensor,
+    d: torch.Tensor,
+    m_indices: torch.Tensor,
+    *,
+    use_psum_layout: bool = False,
 ):
     m, k = a.shape
     num_groups, n, _ = b.shape
     kernel_type = compile_utils.DeepGemmKernelType.GROUPED_GEMM_NT_BF16_CONTIG
 
     with compile_utils.deep_gemm_execution_hook(m, n, k, num_groups, kernel_type):
-        deep_gemm.m_grouped_bf16_gemm_nt_contiguous(a, b, d, m_indices)
+        kwargs = {"use_psum_layout": True} if use_psum_layout else {}
+        deep_gemm.m_grouped_bf16_gemm_nt_contiguous(a, b, d, m_indices, **kwargs)
 
 
 def get_contiguous_layout_alignment(expected_m: int, num_groups: int) -> int:
