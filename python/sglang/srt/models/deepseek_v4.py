@@ -5216,6 +5216,8 @@ def _v41_vision_a2a_supported() -> bool:
     backend = get_moe_a2a_backend()
     if backend.is_none():
         return True
+    if backend.is_deepep_v2():
+        return _is_cuda
     if not backend.is_megamoe():
         return False
     # aiter MegaMoEv2 routes vision tokens on ROCm, but not under prefill CP;
@@ -5294,7 +5296,7 @@ class DeepseekV4ForCausalLM(
                 raise ValueError(
                     "V4.1 vision supports TP/EP/DP and prefill CP without PP; "
                     "MoE A2A requires MegaMoE (CUDA, or aiter MegaMoEv2 on ROCm "
-                    "without CP)"
+                    "without CP) or CUDA DeepEP v2"
                 )
 
             args = SimpleNamespace(**vars(config), dim=config.hidden_size)

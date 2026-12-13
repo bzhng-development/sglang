@@ -54,10 +54,10 @@ class TestDeepseekV4SharedExpertFusionPolicy(CustomTestCase):
             num_nextn_predict_layers=1,
         )
 
-    def test_v41_vision_admits_megamoe_with_dp_attention(self):
+    def test_v41_vision_a2a_with_dp_attention(self):
         """A vision-capable checkpoint must initialize for text or image serving
-        with DP attention and prefill CP, using no A2A or CUDA MegaMoE. PP and
-        unsupported A2A paths must fail before constructing the tower.
+        with DP attention and prefill CP, using no A2A, CUDA MegaMoE or CUDA DeepEP v2.
+        PP and unsupported A2A paths must fail before constructing the tower.
         """
         self._publish(enforce=False)
         config = DeepSeekV4Config(
@@ -80,6 +80,9 @@ class TestDeepseekV4SharedExpertFusionPolicy(CustomTestCase):
         backbone.end_layer = 0
         cases = (
             (MoeA2ABackend.MEGAMOE, "cuda", 1, 1, True),
+            (MoeA2ABackend.DEEPEP_V2, "cuda", 1, 1, True),
+            (MoeA2ABackend.DEEPEP_V2, "other", 1, 1, False),
+            (MoeA2ABackend.DEEPEP_V2, "cuda", 1, 2, False),
             (MoeA2ABackend.NONE, "cuda", 1, 1, True),
             (MoeA2ABackend.MEGAMOE, "other", 1, 1, False),
             (MoeA2ABackend.DEEPEP, "cuda", 1, 1, False),
