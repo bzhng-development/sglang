@@ -5,41 +5,40 @@ from types import SimpleNamespace
 
 import torch
 
+from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
+from sglang.srt.layers.moe.moe_runner.deep_gemm import (
+    DeepGemmRunnerOutput,
+    post_permute_deep_gemm_to_deepep_v2,
+    pre_permute_deepep_v2_to_deep_gemm,
+)
+from sglang.srt.layers.moe.token_dispatcher.base import (
+    CombineInputChecker,
+    RoutewiseLayout,
+)
+from sglang.srt.layers.moe.token_dispatcher.deepep_v2 import (
+    DeepEPv2CombineInput,
+    DeepEPv2DispatchOutput,
+    _DeepEPv2Impl,
+)
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
 register_cpu_ci(est_time=10, suite="base-a-test-cpu")
 
-DEVICE = "cpu"
-
 
 class TestDeepEPv2Expanded(CustomTestCase):
-    def test_prefix_sums_survive_empty_experts_and_trailing_capacity(self):
-        from sglang.srt.layers.moe.moe_runner.deep_gemm import (
-            pre_permute_deepep_v2_to_deep_gemm,
-        )
-        from sglang.srt.layers.moe.token_dispatcher.deepep_v2 import (
-            DeepEPv2DispatchOutput,
-        )
-
-        ends = torch.tensor([3, 128, 132], dtype=torch.int32)
-        rows = torch.empty(512, 128, dtype=torch.bfloat16)
-        batch = DeepEPv2DispatchOutput(rows, None, torch.ones(512), ends)
+    def test_pre_permute_passes_psum_and_rows_without_masking(self):
+        ends = torch.tensor([2, 4], dtype=torch.int32)
+        rows = torch.empty(4, 16, dtype=torch.bfloat16)
+        batch = DeepEPv2DispatchOutput(rows, None, torch.ones(4), ends)
         result = pre_permute_deepep_v2_to_deep_gemm(batch, None, None, {})
         self.assertIs(result.m_indices, ends)
         self.assertIs(result.hidden_states, rows)
         self.assertFalse(result.use_masked_gemm)
 
     def test_runner_expanded_route_weighting(self):
-        from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
-        from sglang.srt.layers.moe.moe_runner.deep_gemm import (
-            DeepGemmRunnerOutput,
-            post_permute_deep_gemm_to_deepep_v2,
-        )
-        from sglang.srt.layers.moe.token_dispatcher.base import RoutewiseLayout
-
-        rows = torch.tensor([[2.0], [4.0], [8.0]], device=DEVICE)
-        weights = torch.tensor([0.25, 0.5, 0.75], device=DEVICE)
+        rows = torch.tensor([[2.0], [4.0], [8.0]])
+        weights = torch.tensor([0.25, 0.5, 0.75])
         # (no_combine, prefused) -> (expected rows, expected weights, layout)
         cases = [
             (True, False, rows, weights, RoutewiseLayout.EXPANDED),
@@ -49,7 +48,6 @@ class TestDeepEPv2Expanded(CustomTestCase):
         for no_combine, prefused, want_rows, want_w, want_layout in cases:
             with self.subTest(no_combine=no_combine, prefused=prefused):
                 state = {
-                    "deepep_v2_expanded": True,
                     "topk_weights": weights,
                     "deepep_v2_weight_prefused": prefused,
                 }
@@ -70,17 +68,9 @@ class TestDeepEPv2Expanded(CustomTestCase):
         # Production rows are bf16 and DeepEP's expanded weights are fp32. The
         # weighting must round once; casting the weights to bf16 first rounds
         # twice and costs accuracy.
-        from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
-        from sglang.srt.layers.moe.moe_runner.deep_gemm import (
-            DeepGemmRunnerOutput,
-            post_permute_deep_gemm_to_deepep_v2,
-        )
-
-        generator = torch.Generator(device=DEVICE).manual_seed(0)
-        rows = torch.randn(
-            (64, 128), device=DEVICE, dtype=torch.bfloat16, generator=generator
-        )
-        weights = torch.rand(64, device=DEVICE, generator=generator)
+        generator = torch.Generator().manual_seed(0)
+        rows = torch.randn((64, 128), dtype=torch.bfloat16, generator=generator)
+        weights = torch.rand(64, generator=generator)
         want = (rows.float() * weights.unsqueeze(-1)).to(torch.bfloat16)
         weights_cast_first = rows * weights.to(torch.bfloat16).unsqueeze(-1)
         # Otherwise the check below could not tell the two roundings apart.
@@ -91,7 +81,6 @@ class TestDeepEPv2Expanded(CustomTestCase):
             None,
             MoeRunnerConfig(no_combine=False),
             {
-                "deepep_v2_expanded": True,
                 "topk_weights": weights,
                 "deepep_v2_weight_prefused": False,
             },
@@ -105,8 +94,6 @@ class TestDeepEPv2HandleLifecycle(CustomTestCase):
 
     @staticmethod
     def _bare_impl():
-        from sglang.srt.layers.moe.token_dispatcher.deepep_v2 import _DeepEPv2Impl
-
         impl = object.__new__(_DeepEPv2Impl)
         impl._handle = None
         impl._pad_empty_combine = False
@@ -138,14 +125,6 @@ class TestDeepEPv2HandleLifecycle(CustomTestCase):
         self.assertFalse(impl._pad_empty_combine)
 
     def test_unfinalized_routes_are_rejected_and_release_handle(self):
-        from sglang.srt.layers.moe.token_dispatcher.base import (
-            CombineInputChecker,
-            RoutewiseLayout,
-        )
-        from sglang.srt.layers.moe.token_dispatcher.deepep_v2 import (
-            DeepEPv2CombineInput,
-        )
-
         impl = self._bare_impl()
         impl._handle = object()
         output = DeepEPv2CombineInput(

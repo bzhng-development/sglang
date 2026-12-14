@@ -410,10 +410,9 @@ def _validate_deepep_v2_quant_method(quant_method) -> None:
         reason = f"has activation_scheme={config.activation_scheme!r}"
     elif quant_method.is_fp4_expert:
         # DeepGEMM's FP8 x FP4 grouped GEMM reads packed UE8M0 scales only.
-        if (
-            not quant_method.weight_block_size
-            or quant_method.weight_block_size[1] not in (32, 128)
-        ):
+        if not quant_method.weight_block_size or quant_method.weight_block_size[
+            1
+        ] not in (32, 128):
             reason = f"has weight_block_size={quant_method.weight_block_size}"
         elif not get_deepep_v2_fp8_scale_format().ue8m0:
             reason = "selected FP4 experts without UE8M0 DeepGEMM scales"

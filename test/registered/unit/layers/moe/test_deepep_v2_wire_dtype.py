@@ -133,7 +133,7 @@ class _DeepEPv2WireDtypeBase(CustomTestCase):
 
 
 class TestDeepEPv2WireDtype(_DeepEPv2WireDtypeBase):
-    def test_mxfp8_scale_group_survives_both_dispatch_layouts(self):
+    def test_mxfp8_scale_group_survives_extend_and_decode(self):
         for is_extend in (True, False):
             with self.subTest(is_extend=is_extend):
                 _, out = self._dispatch(
