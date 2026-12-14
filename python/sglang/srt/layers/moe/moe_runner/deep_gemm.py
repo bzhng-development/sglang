@@ -481,6 +481,20 @@ class DeepGemmRunnerCore(MoeRunnerCore):
                     )
         return DeepGemmRunnerOutput(hidden_states=hidden_states)
 
+    def _can_use_tile_kernels_mxfp8_swiglu(
+        self, *, use_psum_layout: bool, scale_block_size: int
+    ) -> bool:
+        return (
+            use_psum_layout
+            and self.config.activation == "silu"
+            and self.config.is_gated
+            and self.config.gemm1_alpha is None
+            and self.config.gemm1_clamp_limit is None
+            and not self.config.silu_mul_keep_fp32
+            and deep_gemm_wrapper.DEEPGEMM_SCALE_UE8M0
+            and scale_block_size == 32
+        )
+
     def _run_contiguous_gemm(
         self,
         runner_input: DeepGemmRunnerInput,
@@ -501,9 +515,9 @@ class DeepGemmRunnerCore(MoeRunnerCore):
         hidden_states_device = running_state["hidden_states_device"]
         hidden_states_shape = running_state["hidden_states_shape"]
         m_indices = runner_input.m_indices
+        use_psum_layout = running_state.get("deepep_v2_expanded", False)
         trace_deepep_v2_contig = (
-            envs.SGLANG_DEEPEP_V2_TRACE_CONTIG.get()
-            and running_state.get("deepep_v2_expanded", False)
+            envs.SGLANG_DEEPEP_V2_TRACE_CONTIG.get() and use_psum_layout
         )
 
         N = quant_info.w13_weight.size(1)
@@ -512,7 +526,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
         if quant_info.w2_block_shape is not None:
             scale_block_size = quant_info.w2_block_shape[1]
 
-        if running_state.get("deepep_v2_expanded") and quant_info.is_fp4_experts:
+        if use_psum_layout and quant_info.is_fp4_experts:
             scale_block_size = runner_input.activation_scale_block_size
 
         if all_tokens == 0:
@@ -549,7 +563,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w13_weight_fp8,
             gateup_output,
             m_indices,
-            use_psum_layout=running_state.get("deepep_v2_expanded", False),
+            use_psum_layout=use_psum_layout,
             recipe_a=recipe_a,
             recipe_b=recipe_b,
         )
@@ -560,15 +574,9 @@ class DeepGemmRunnerCore(MoeRunnerCore):
         dispose_tensor(hidden_states)
         dispose_tensor(hidden_states_scale)
 
-        if (
-            running_state.get("deepep_v2_expanded")
-            and self.config.activation == "silu"
-            and self.config.is_gated
-            and self.config.gemm1_alpha is None
-            and self.config.gemm1_clamp_limit is None
-            and not self.config.silu_mul_keep_fp32
-            and deep_gemm_wrapper.DEEPGEMM_SCALE_UE8M0
-            and scale_block_size == 32
+        if self._can_use_tile_kernels_mxfp8_swiglu(
+            use_psum_layout=use_psum_layout,
+            scale_block_size=scale_block_size,
         ):
             from tile_kernels.quant import swiglu_forward_and_per_token_cast
 
@@ -789,7 +797,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w2_weight_fp8,
             down_output,
             m_indices,
-            use_psum_layout=running_state.get("deepep_v2_expanded", False),
+            use_psum_layout=use_psum_layout,
             recipe_a=recipe_a_down,
             recipe_b=recipe_b_down,
         )
@@ -810,6 +818,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
         hidden_states_device = running_state["hidden_states_device"]
         hidden_states_shape = running_state["hidden_states_shape"]
         m_indices = runner_input.m_indices
+        use_psum_layout = running_state.get("deepep_v2_expanded", False)
 
         N = quant_info.w13_weight.size(1)
         K = hidden_states_shape[1]
@@ -829,7 +838,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w13_weight,
             gateup_output,
             m_indices,
-            use_psum_layout=running_state.get("deepep_v2_expanded", False),
+            use_psum_layout=use_psum_layout,
         )
 
         dispose_tensor(hidden_states)
@@ -888,7 +897,7 @@ class DeepGemmRunnerCore(MoeRunnerCore):
             w2_weight,
             down_output,
             m_indices,
-            use_psum_layout=running_state.get("deepep_v2_expanded", False),
+            use_psum_layout=use_psum_layout,
         )
 
         return down_output

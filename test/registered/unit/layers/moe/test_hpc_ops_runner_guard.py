@@ -2,6 +2,7 @@
 
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -114,8 +115,6 @@ def test_deepep_v2_quant_contract_rejects_incompatible_fp8(
 
 @pytest.mark.parametrize("block_size", [(32, 32), (128, 128)])
 def test_deepep_v2_fp4_requires_packed_scales(_moe_flags, block_size):
-    from unittest.mock import patch
-
     from sglang.srt.layers import deep_gemm_wrapper
     from sglang.srt.layers.moe.fused_moe_triton.layer import (
         _validate_deepep_v2_quant_method,

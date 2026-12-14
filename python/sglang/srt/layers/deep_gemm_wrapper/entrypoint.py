@@ -158,16 +158,14 @@ def grouped_gemm_nt_f8f8bf16_contig(
     _sanity_check_input(lhs)
     _sanity_check_input(rhs)
 
-    fp4_kwargs = {"use_psum_layout": True} if use_psum_layout else {}
+    kwargs = {"use_psum_layout": True} if use_psum_layout else {}
     if recipe_a is not None:
-        fp4_kwargs["recipe_a"] = recipe_a
+        kwargs["recipe_a"] = recipe_a
     if recipe_b is not None:
-        fp4_kwargs["recipe_b"] = recipe_b
+        kwargs["recipe_b"] = recipe_b
 
     with compile_utils.deep_gemm_execution_hook(m, n, k, num_groups, kernel_type):
-        deep_gemm.m_grouped_fp8_gemm_nt_contiguous(
-            lhs, rhs, out, m_indices, **fp4_kwargs
-        )
+        deep_gemm.m_grouped_fp8_gemm_nt_contiguous(lhs, rhs, out, m_indices, **kwargs)
 
 
 def grouped_gemm_nt_bf16_contig(

@@ -121,3 +121,7 @@ class TestDeepEPv2BufferLifecycle(CustomTestCase):
         impl._validate_common(torch.empty(4, 128), torch.zeros(4, 2))
         with self.assertRaisesRegex(ValueError, "per-rank buffer capacity"):
             impl._validate_common(torch.empty(5, 128), torch.zeros(5, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

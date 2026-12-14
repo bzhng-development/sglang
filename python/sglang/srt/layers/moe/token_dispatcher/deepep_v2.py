@@ -331,6 +331,7 @@ class _DeepEPv2Impl:
             topk_idx=topk_ids,
             topk_weights=topk_weights,
             num_experts=self.num_experts,
+            # This collective argument must not depend on a rank-local batch.
             num_max_tokens_per_rank=self.num_max_dispatch_tokens_per_rank,
             expert_alignment=_EXPERT_ALIGNMENT,
             num_sms=envs.SGLANG_DEEPEP_V2_NUM_SMS.get(),
