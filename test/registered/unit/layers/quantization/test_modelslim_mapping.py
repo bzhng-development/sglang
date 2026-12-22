@@ -120,6 +120,7 @@ class TestModelSlimMapping(CustomTestCase):
                 wo_a_fp8=False,
                 use_npu_arch35_mxfp8_wo_a=False,
                 num_fused_shared_experts=0,
+                encoder_only=False,
                 post_load_weights=lambda **_: None,
                 _prewarm_mhc_kernels=lambda: None,
             )
