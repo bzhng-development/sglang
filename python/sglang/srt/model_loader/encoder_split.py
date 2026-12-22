@@ -14,6 +14,7 @@ import msgspec
 import torch
 from torch import nn
 
+from sglang.srt.runtime_context import should_skip_vision_tower
 from sglang.srt.utils.log_utils import log_info_on_rank0
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,9 @@ def server_role(config) -> Role:
 
 
 def builds_encoder(config) -> bool:
-    return server_role(config) is not Role.LANGUAGE
+    return server_role(config) is not Role.LANGUAGE and not should_skip_vision_tower(
+        config
+    )
 
 
 def builds_language_model(config) -> bool:
