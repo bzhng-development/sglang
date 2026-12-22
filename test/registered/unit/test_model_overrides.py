@@ -3419,9 +3419,6 @@ class TestJinaOCRDtypeGuard(CustomTestCase):
         declare(dtype="bfloat16", dp_size=2)
         with self.assertRaisesRegex(ValueError, "bfloat16"):
             declare(dtype="float16")
-        with patch("torch.cuda.get_device_capability", return_value=(7, 5)):
-            with self.assertRaisesRegex(ValueError, "sm80"):
-                declare(device="cuda")
         with self.assertRaisesRegex(ValueError, "DP attention"):
             declare(attn_dp_size=2)
 

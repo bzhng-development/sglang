@@ -72,7 +72,6 @@ from sglang.srt.runtime_context import (
     get_serving,
 )
 from sglang.srt.utils import envs, is_cuda_alike, logger
-from sglang.srt.utils.device import get_device_sm, is_cuda
 from sglang.srt.utils.process import kill_itself_when_parent_died
 
 
@@ -244,22 +243,7 @@ def _init_cpu_worker(media_url_policy: tuple) -> None:
 def _pixel_values_transport_dtype(model_dtype: Optional[torch.dtype]):
     # Every served vision tower casts pixel values to its patch-embed dtype,
     # the model dtype, before any arithmetic, so casting earlier is bit-identical.
-    if model_dtype == torch.float16:
-        return model_dtype
-    if model_dtype != torch.bfloat16:
-        return None
-    # Below sm80 the runner builds the model in fp16 whatever the config says
-    # (legacy_gpu_dtype). Which visible GPUs run the tower depends on the
-    # deployment (DP replicas, PP stages, Ray, elastic EP), so any pre-sm80 GPU
-    # keeps fp32, the transport dtype before this cast existed.
-    if is_cuda():
-        legacy = [i for i in range(torch.cuda.device_count()) if get_device_sm(i) < 80]
-        if legacy:
-            logger.info(
-                "Sending fp32 pixel values: visible GPU %s is below sm80.", legacy
-            )
-            return None
-    return model_dtype
+    return model_dtype if model_dtype in (torch.float16, torch.bfloat16) else None
 
 
 class _PoolThreadState(threading.local):
