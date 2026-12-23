@@ -7,34 +7,46 @@ num_heads), RMSNorm encoder norms, bias-free linears, and the
 PatchMergerMLPV2 projector (no pre-norm, post RMSNorm), all of which
 differ from the K2.5 vision code.
 
-Weight names match the checkpoint (mlp.fc0/fc1, mm_projector.proj.0/proj.2,
-mm_projector.post_norm) except each block's wqkv/wo, which load into
-attn.qkv_proj/attn.proj; see KIMI_K3_VISION_RENAMES.
+Weight names match the checkpoint exactly (wqkv/wo, mlp.fc0/fc1,
+mm_projector.proj.0/proj.2, mm_projector.post_norm), so loading needs no
+renames.
 """
 
-import itertools
+import importlib.util
+from dataclasses import dataclass, replace
 from typing import List, Optional, Sequence, Tuple, Union
 
-import msgspec
 import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from sglang.kernels.ops.attention.vision_rope import (
+    apply_fused_qk_complex_rope,
+    can_use_fused_qk_complex_rope,
+    precompile_fused_qk_complex_rope,
+)
 from sglang.srt.environ import envs
 from sglang.srt.layers.attention.vision import (
     FLASHINFER_WORKSPACE_SIZE_BYTES,
-    VisionAttention,
+    QKV_BACKEND_IMPL,
+    STRIDED_QKV_BACKENDS,
     VisionAttentionMetadata,
-    VisionRope,
+    _default_backend,
+    can_measure_vision_backends,
     prepare_flashinfer_cudnn_vision_attention_metadata,
     prepare_vision_attention_metadata,
-    vision_rope_from_cos_sin,
 )
+from sglang.srt.layers.attention.vision_auto import VisionAutoAttention
 from sglang.srt.models.kimi_vl_moonvit import tpool_patch_merger
 from sglang.srt.multimodal.mm_utils import concat_or_single
-from sglang.srt.runtime_context import get_mm
-from sglang.srt.utils import is_hip
+from sglang.srt.runtime_context import get_context, get_exec, get_mm, get_platform
+from sglang.srt.utils import (
+    get_device_capability,
+    is_cuda,
+    is_hip,
+    print_info_once,
+)
 from sglang.srt.utils.aiter import use_aiter
 
 _is_hip = is_hip()
@@ -44,8 +56,13 @@ if _use_aiter:
     from aiter.ops.triton.conv.conv2d import conv2d as aiter_conv2d
 
 GridTHW = Tuple[int, int, int]
-# Checkpoint name -> module name for the shared VisionAttention projections.
-KIMI_K3_VISION_RENAMES = ((".wqkv.", ".attn.qkv_proj."), (".wo.", ".attn.proj."))
+SegmentBounds = Tuple[Tuple[int, int], ...]
+
+# On B300/GB300 (SM103) eager ViT, FA4's per-layer Python dispatch overhead
+# outweighs its GPU kernel win on small images, so keep Triton on small eager
+# workloads while CUDA graph replay uses FA4 unconditionally.
+_SM103_TRITON_MAX_SEQLEN = 1536
+_SM103_FA4_MIN_ATTENTION_WORK = 3_000_000
 
 
 def _resolve_grid_thw_list(
@@ -53,6 +70,139 @@ def _resolve_grid_thw_list(
 ) -> Tuple[GridTHW, ...]:
     values = grid_thws.tolist() if grid_thw_list is None else grid_thw_list
     return tuple((int(t), int(h), int(w)) for t, h, w in values)
+
+
+def _is_fa3_available() -> bool:
+    if envs.SGLANG_USE_SGL_FA3_KERNEL.get():
+        return importlib.util.find_spec("sgl_fa3") is not None
+    try:
+        from sglang.kernels.ops.attention.flash_attention_v3 import _load_fa3_kernels
+
+        _load_fa3_kernels()
+    except Exception:
+        return False
+    return True
+
+
+def _is_fa4_available() -> bool:
+    try:
+        from sglang.kernels.ops.attention.flash_attention_v4 import (
+            is_flash_attention_v4_available,
+        )
+    except ImportError:
+        return False
+    return is_flash_attention_v4_available()
+
+
+def _is_deterministic_or_rl_on_policy() -> bool:
+    if not get_context().is_config_namespace_published("exec"):
+        return False
+    deterministic = get_exec().deterministic
+    return (
+        deterministic.enable_deterministic_inference
+        or deterministic.rl_on_policy_target is not None
+    )
+
+
+def _use_sm103_eager_triton() -> bool:
+    return (
+        is_cuda()
+        and get_device_capability() == (10, 3)
+        and not _is_deterministic_or_rl_on_policy()
+    )
+
+
+def _is_cuda_graph_capturing(x: torch.Tensor) -> bool:
+    return x.is_cuda and torch.cuda.is_current_stream_capturing()
+
+
+def _resolve_attention_backend(
+    head_dim: int,
+) -> Tuple[str, Optional[str], bool]:
+    """Resolve Kimi-K3's vision attention backend using SRT's shared policy.
+
+    Returns ``(backend, auto_incumbent, use_sm103_eager_triton)``:
+    - ``backend == "auto"`` enables :class:`VisionAutoAttention` with
+      ``auto_incumbent`` as its baseline.
+    - ``use_sm103_eager_triton`` keeps Triton on small eager SM103 forwards
+      (including ViT CUDA-graph eager misses) while FA4 handles large batches
+      and CUDA-graph capture/replay, disabled under deterministic/RL-on-policy
+      inference so graph history never changes the kernel.
+    """
+    override_backend = (
+        get_mm().mm_attention_backend
+        if get_context().is_config_namespace_published("mm")
+        else None
+    )
+    if override_backend not in (None, "auto"):
+        if override_backend not in QKV_BACKEND_IMPL:
+            raise ValueError(
+                f"Unsupported Kimi-K3 vision attention backend: {override_backend}"
+            )
+        if override_backend == "fa3" and get_platform().is_blackwell:
+            raise ValueError("The 'fa3' backend is not supported on Blackwell GPUs")
+        return override_backend, None, False
+
+    incumbent = _default_backend(None, head_size=head_dim)
+    if incumbent == "fa3" and is_cuda() and not _is_fa3_available():
+        incumbent = "sdpa"
+    elif incumbent == "fa4" and is_cuda() and not _is_fa4_available():
+        incumbent = "sdpa"
+
+    if override_backend is None:
+        return incumbent, None, _use_sm103_eager_triton()
+    # K3 always shards images across TP ranks via run_dp_sharded_vision_model_on_items
+    # regardless of --mm-enable-dp-encoder, so gate auto on actual sharding.
+    if can_measure_vision_backends(
+        dp_warms_all_ranks=False,
+        always_dp_sharded=True,
+    ):
+        return "auto", incumbent, False
+    return incumbent, None, _use_sm103_eager_triton()
+
+
+def apply_rope(
+    xq: torch.Tensor, xk: torch.Tensor, freqs_cis: torch.Tensor
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    freqs_cis = freqs_cis.unsqueeze(-2)
+    xq_ = torch.view_as_complex(xq.float().view(*xq.shape[:-1], -1, 2))
+    xk_ = torch.view_as_complex(xk.float().view(*xk.shape[:-1], -1, 2))
+    xq_out = torch.view_as_real(xq_ * freqs_cis).flatten(-2)
+    xk_out = torch.view_as_real(xk_ * freqs_cis).flatten(-2)
+    return xq_out.type_as(xq), xk_out.type_as(xk)
+
+
+def sdpa_varlen_attention(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    cu_seqlens: torch.Tensor,
+    *,
+    segment_bounds: Optional[SegmentBounds] = None,
+) -> torch.Tensor:
+    is_single_segment = (
+        len(segment_bounds) == 1
+        if segment_bounds is not None
+        else cu_seqlens.numel() == 2
+    )
+    if is_single_segment:
+        out = F.scaled_dot_product_attention(
+            q.transpose(0, 1).unsqueeze(0),
+            k.transpose(0, 1).unsqueeze(0),
+            v.transpose(0, 1).unsqueeze(0),
+        )
+        return out.squeeze(0).transpose(0, 1).flatten(start_dim=-2)
+    outputs = []
+    if segment_bounds is None:
+        bounds = cu_seqlens.tolist()
+        segment_bounds = tuple(zip(bounds[:-1], bounds[1:]))
+    for start, end in segment_bounds:
+        seg_q = q[start:end].transpose(0, 1).unsqueeze(0)
+        seg_k = k[start:end].transpose(0, 1).unsqueeze(0)
+        seg_v = v[start:end].transpose(0, 1).unsqueeze(0)
+        out = F.scaled_dot_product_attention(seg_q, seg_k, seg_v)
+        outputs.append(out.squeeze(0).transpose(0, 1))
+    return torch.cat(outputs).flatten(start_dim=-2)
 
 
 def get_1d_sincos_pos_embed_from_grid(embed_dim: int, pos: np.ndarray) -> np.ndarray:
@@ -294,13 +444,6 @@ def _make_norm(norm_type: str, dim: int) -> nn.Module:
     raise NotImplementedError(f"Not support norm_type: {norm_type}")
 
 
-class KimiK3VisionForwardMetadata(msgspec.Struct, frozen=True):
-    grid_thw_list: Tuple[GridTHW, ...]
-    rope: VisionRope
-    attention: VisionAttentionMetadata
-    position_embeddings: Optional[torch.Tensor] = None
-
-
 class MoonViTEncoderLayer(nn.Module):
     def __init__(
         self,
@@ -313,66 +456,167 @@ class MoonViTEncoderLayer(nn.Module):
         activation=F.gelu,
         attn_bias: bool = False,
         linear_bias: bool = True,
+        attention_backend: str = "sdpa",
+        auto_incumbent: Optional[str] = None,
+        use_sm103_eager_triton: bool = False,
         attention_workspace: Optional[torch.Tensor] = None,
     ):
         super().__init__()
-        qkv_hidden_size = hidden_dim if qkv_hidden_size is None else qkv_hidden_size
+        self.num_heads = num_heads
+        self.hidden_dim = hidden_dim
+        self.qkv_hidden_size = (
+            hidden_dim if qkv_hidden_size is None else qkv_hidden_size
+        )
+        self.hidden_size_per_attention_head = self.qkv_hidden_size // self.num_heads
+
         self.norm0 = _make_norm(norm_type, hidden_dim)
         self.norm1 = _make_norm(norm_type, hidden_dim)
         self.mlp = MLP2([hidden_dim, mlp_dim, hidden_dim], activation, bias=linear_bias)
-        self.attn = VisionAttention(
-            embed_dim=hidden_dim,
-            num_heads=num_heads,
-            head_dim=qkv_hidden_size // num_heads,
-            projection_size=qkv_hidden_size,
-            use_qkv_parallel=True,
-            qkv_bias=attn_bias,
-            proj_bias=attn_bias,
+        self.wqkv = nn.Linear(hidden_dim, self.qkv_hidden_size * 3, bias=attn_bias)
+        self.wo = nn.Linear(self.qkv_hidden_size, hidden_dim, bias=attn_bias)
+        self.attention_backend = attention_backend
+        self._measures_backends = attention_backend == "auto"
+        # VisionSdpaAttention's flatten_batch=True maskless path also reads strided
+        # 3D QKV views directly, matching VisionAutoAttention without copying V.
+        self._accepts_strided_qkv = (
+            attention_backend in STRIDED_QKV_BACKENDS or attention_backend == "sdpa"
+        )
+        backend_kwargs = dict(
+            head_dim=self.hidden_size_per_attention_head,
+            num_heads=self.num_heads,
+            num_kv_heads=self.num_heads,
             flatten_batch=True,
             use_data_parallel=True,
             workspace_buffer=attention_workspace,
-            rope_is_neox=False,
         )
+        if self._measures_backends:
+            assert auto_incumbent is not None
+            self.qkv_backend: nn.Module = VisionAutoAttention(
+                incumbent=auto_incumbent,
+                **backend_kwargs,
+            )
+        else:
+            self.qkv_backend = QKV_BACKEND_IMPL[attention_backend](**backend_kwargs)
+        self._small_qkv_backend: Optional[nn.Module] = (
+            QKV_BACKEND_IMPL["triton_attn"](**backend_kwargs)
+            if use_sm103_eager_triton
+            else None
+        )
+
+    def _attention(
+        self,
+        x: torch.Tensor,
+        cu_seqlens: torch.Tensor,
+        rope_freqs_cis: torch.Tensor,
+        forward_metadata: VisionAttentionMetadata,
+        use_fused_rope: bool,
+        use_small_backend: bool = False,
+    ) -> torch.Tensor:
+        xqkv = self.wqkv(x)
+        qkv_shape = xqkv.size()[:-1] + (
+            3,
+            self.num_heads,
+            self.hidden_size_per_attention_head,
+        )
+        xqkv = xqkv.view(*qkv_shape)
+        xq, xk, xv = torch.unbind(xqkv, dim=-3)
+
+        if use_fused_rope:
+            xq, xk = apply_fused_qk_complex_rope(xq, xk, rope_freqs_cis)
+        else:
+            xq, xk = apply_rope(xq, xk, rope_freqs_cis)
+
+        if not self._accepts_strided_qkv:
+            xv = xv.contiguous()
+        backend = self.qkv_backend
+        if use_small_backend and self._small_qkv_backend is not None:
+            backend = self._small_qkv_backend
+        elif self._measures_backends:
+            # reuse the bucket decision resolved by earlier layers in this forward
+            backend = backend.decided_for(forward_metadata, cu_seqlens, None) or backend
+        attn_out = backend(
+            xq,
+            xk,
+            xv,
+            cu_seqlens=cu_seqlens,
+            bsz=1,
+            seq_len=xq.shape[0],
+            forward_metadata=forward_metadata,
+        ).flatten(start_dim=-2)
+        return self.wo(attn_out)
 
     def forward(
-        self, hidden_states: torch.Tensor, metadata: KimiK3VisionForwardMetadata
+        self,
+        hidden_states: torch.Tensor,
+        cu_seqlens: torch.Tensor,
+        rope_freqs_cis: torch.Tensor,
+        forward_metadata: VisionAttentionMetadata,
+        use_fused_rope: bool,
+        use_small_backend: bool = False,
     ) -> torch.Tensor:
-        attn = self.attn(
-            self.norm0(hidden_states),
-            rope=metadata.rope,
-            forward_metadata=metadata.attention,
+        residual = hidden_states
+        hidden_states = self.norm0(hidden_states)
+        hidden_states = self._attention(
+            hidden_states,
+            cu_seqlens,
+            rope_freqs_cis,
+            forward_metadata,
+            use_fused_rope,
+            use_small_backend=use_small_backend,
         )
-        hidden_states = hidden_states + attn.squeeze(0)
-        return hidden_states + self.mlp(self.norm1(hidden_states))
+        hidden_states = residual + hidden_states
+
+        residual = hidden_states
+        hidden_states = self.norm1(hidden_states)
+        hidden_states = self.mlp(hidden_states)
+        return residual + hidden_states
 
 
-def _get_mm_attention_backend() -> Optional[str]:
-    try:
-        return get_mm().mm_attention_backend
-    except ValueError:
-        # config not published yet (import-time probes)
-        return None
+@dataclass(frozen=True)
+class KimiK3VisionForwardMetadata:
+    grid_thw_list: Tuple[GridTHW, ...]
+    rope_freqs_cis: torch.Tensor
+    attention: VisionAttentionMetadata
+    use_fused_rope: bool
+    position_embeddings: Optional[torch.Tensor] = None
 
 
 class MoonViT3dEncoder(nn.Module):
     def __init__(self, hidden_dim: int, num_layers: int, block_cfg: dict) -> None:
         super().__init__()
         qkv_hidden_size = block_cfg.get("qkv_hidden_size") or block_cfg["hidden_dim"]
+        head_dim = qkv_hidden_size // block_cfg["num_heads"]
+        attention_backend, auto_incumbent, use_sm103_eager_triton = (
+            _resolve_attention_backend(head_dim)
+        )
         attention_workspace = None
-        if _get_mm_attention_backend() == "flashinfer_cudnn":
+        if attention_backend == "flashinfer_cudnn" and torch.cuda.is_available():
             attention_workspace = torch.empty(
                 FLASHINFER_WORKSPACE_SIZE_BYTES,
                 dtype=torch.uint8,
                 device=torch.device("cuda", torch.cuda.current_device()),
             )
+        self.attention_backend = attention_backend
+        self._use_sm103_eager_triton = use_sm103_eager_triton
+        if use_sm103_eager_triton:
+            print_info_once(
+                f"Using {attention_backend} with SM103 eager Triton fast path "
+                "for small workloads as multimodal attention backend."
+            )
+        else:
+            print_info_once(
+                f"Using {attention_backend} as multimodal attention backend."
+            )
         self.attention_width = qkv_hidden_size
-        self.rope_2d = Rope2DPosEmbRepeated(
-            qkv_hidden_size // block_cfg["num_heads"], 512, 512
-        )
+        self.rope_2d = Rope2DPosEmbRepeated(head_dim, 512, 512)
         self.blocks = nn.ModuleList(
             [
                 MoonViTEncoderLayer(
-                    **block_cfg, attention_workspace=attention_workspace
+                    **block_cfg,
+                    attention_backend=attention_backend,
+                    auto_incumbent=auto_incumbent,
+                    use_sm103_eager_triton=use_sm103_eager_triton,
+                    attention_workspace=attention_workspace,
                 )
                 for _ in range(num_layers)
             ]
@@ -381,24 +625,75 @@ class MoonViT3dEncoder(nn.Module):
             block_cfg.get("norm_type", "layernorm"), hidden_dim
         )
 
+    def precompile_fused_rope(self, dtype: torch.dtype, device: torch.device) -> bool:
+        if not self.blocks:
+            return False
+        return precompile_fused_qk_complex_rope(
+            num_heads=self.blocks[0].num_heads,
+            head_dim=self.blocks[0].hidden_size_per_attention_head,
+            dtype=dtype,
+            device=device,
+        )
+
+    def precompile_attention_backend(
+        self, dtype: torch.dtype, device: torch.device
+    ) -> bool:
+        if self.attention_backend != "fa4" or not self.blocks or device.type != "cuda":
+            return False
+
+        block = self.blocks[0]
+        num_tokens = 256
+        packed_qkv = torch.zeros(
+            (
+                num_tokens,
+                3,
+                block.num_heads,
+                block.hidden_size_per_attention_head,
+            ),
+            dtype=dtype,
+            device=device,
+        )
+        q = packed_qkv[:, 0].contiguous()
+        k = packed_qkv[:, 1].contiguous()
+        v = packed_qkv[:, 2]
+        cu_seqlens = torch.tensor([0, num_tokens], dtype=torch.int32, device=device)
+        metadata = prepare_vision_attention_metadata(
+            cu_seqlens, device=device, actual_seq_lengths_cpu=[num_tokens]
+        )
+        with torch.inference_mode():
+            block.qkv_backend(
+                q,
+                k,
+                v,
+                cu_seqlens=cu_seqlens,
+                bsz=1,
+                seq_len=num_tokens,
+                forward_metadata=metadata,
+            )
+        torch.cuda.synchronize(device)
+        return True
+
     def prepare_forward_metadata(
         self,
         *,
         grid_thws: torch.Tensor,
+        total_tokens: int,
+        dtype: torch.dtype,
         device: torch.device,
         grid_thw_list: Optional[Sequence[Sequence[int]]] = None,
     ) -> KimiK3VisionForwardMetadata:
         shapes = _resolve_grid_thw_list(grid_thws, grid_thw_list)
-        freqs_cis = self.rope_2d.get_freqs_cis(
+        rope_freqs_cis = self.rope_2d.get_freqs_cis(
             grid_thws=grid_thws,
             device=device,
             grid_thw_list=shapes,
         )
-        seq_lens = [t * h * w for t, h, w in shapes]
-        cu_seqlens = torch.tensor(
-            [0, *itertools.accumulate(seq_lens)], dtype=torch.int32, device=device
-        )
-        if self.blocks and self.blocks[0].attn.qkv_backend_name == "flashinfer_cudnn":
+        cumulative_lengths = [0]
+        for t, h, w in shapes:
+            cumulative_lengths.append(cumulative_lengths[-1] + t * h * w)
+        cu_seqlens = torch.tensor(cumulative_lengths, dtype=torch.int32, device=device)
+
+        if self.attention_backend == "flashinfer_cudnn":
             attention = prepare_flashinfer_cudnn_vision_attention_metadata(
                 cu_seqlens,
                 device=device,
@@ -406,12 +701,20 @@ class MoonViT3dEncoder(nn.Module):
             )
         else:
             attention = prepare_vision_attention_metadata(
-                cu_seqlens, device=device, max_seqlen=max(seq_lens)
+                cu_seqlens,
+                device=device,
+                actual_seq_lengths_cpu=cumulative_lengths[1:],
             )
+
         return KimiK3VisionForwardMetadata(
             grid_thw_list=shapes,
-            rope=vision_rope_from_cos_sin(freqs_cis.real, freqs_cis.imag),
+            rope_freqs_cis=rope_freqs_cis,
             attention=attention,
+            use_fused_rope=can_use_fused_qk_complex_rope(
+                dtype=dtype,
+                device=device,
+                freqs_cis=rope_freqs_cis,
+            ),
         )
 
     def forward(
@@ -425,11 +728,35 @@ class MoonViT3dEncoder(nn.Module):
         if forward_metadata is None:
             forward_metadata = self.prepare_forward_metadata(
                 grid_thws=grid_thws,
+                total_tokens=hidden_states.shape[0],
+                dtype=hidden_states.dtype,
                 device=hidden_states.device,
                 grid_thw_list=grid_thw_list,
             )
+        attention = forward_metadata.attention
+        cu_seqlens = attention.cu_seqlens
+        rope_freqs_cis = forward_metadata.rope_freqs_cis
+        use_small_backend = (
+            self._use_sm103_eager_triton
+            and attention.max_seqlen <= _SM103_TRITON_MAX_SEQLEN
+            and hidden_states.shape[0] * attention.max_seqlen
+            < _SM103_FA4_MIN_ATTENTION_WORK
+            and not (
+                envs.SGLANG_VIT_ENABLE_CUDA_GRAPH.get()
+                and _is_cuda_graph_capturing(hidden_states)
+            )
+        )
+
         for block in self.blocks:
-            hidden_states = block(hidden_states, forward_metadata)
+            hidden_states = block(
+                hidden_states,
+                cu_seqlens,
+                rope_freqs_cis,
+                attention,
+                forward_metadata.use_fused_rope,
+                use_small_backend=use_small_backend,
+            )
+
         return self.final_layernorm(hidden_states)
 
 
@@ -499,35 +826,28 @@ class KimiK3VisionTower(nn.Module):
     def device(self) -> torch.device:
         return self.patch_embed.proj.weight.device
 
-    def precompile_attention(self) -> None:
-        """Compile the attention kernels at load rather than on the first image."""
-        grid = (1, 16, 16)
-        metadata = self.encoder.prepare_forward_metadata(
-            grid_thws=torch.tensor([grid]), device=self.device, grid_thw_list=(grid,)
-        )
-        x = torch.zeros(
-            256,
-            self.patch_embed.proj.out_channels,
-            dtype=self.dtype,
-            device=self.device,
-        )
-        with torch.inference_mode():
-            self.encoder.blocks[0].attn(
-                x, rope=metadata.rope, forward_metadata=metadata.attention
-            )
+    def precompile_fused_rope(self) -> bool:
+        return self.encoder.precompile_fused_rope(self.dtype, self.device)
+
+    def precompile_attention_backend(self) -> bool:
+        return self.encoder.precompile_attention_backend(self.dtype, self.device)
 
     def prepare_forward_metadata(
         self,
         grid_thws: torch.Tensor,
         *,
         grid_thw_list: Optional[Sequence[Sequence[int]]] = None,
+        total_tokens: int,
+        dtype: Optional[torch.dtype] = None,
     ) -> KimiK3VisionForwardMetadata:
         metadata = self.encoder.prepare_forward_metadata(
             grid_thws=grid_thws,
+            total_tokens=total_tokens,
+            dtype=self.dtype if dtype is None else dtype,
             device=self.device,
             grid_thw_list=grid_thw_list,
         )
-        return msgspec.structs.replace(
+        return replace(
             metadata,
             position_embeddings=self.patch_embed.pos_emb.position_embeddings(
                 grid_thws, grid_thw_list=metadata.grid_thw_list

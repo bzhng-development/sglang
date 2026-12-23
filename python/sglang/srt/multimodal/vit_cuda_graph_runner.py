@@ -23,7 +23,7 @@ from typing import Dict, Hashable, List, Optional, Tuple
 import torch
 import torch.nn as nn
 
-from sglang.srt.layers.attention.vision import VisionAttention, VisionRope
+from sglang.srt.layers.attention.vision import VisionAttention
 from sglang.srt.runtime_context import get_parallel
 
 
@@ -67,7 +67,6 @@ class ViTCudaGraphRunner:
         self._sin_cos_ws_by_graph: Dict[
             Hashable, Tuple[torch.Tensor, torch.Tensor]
         ] = {}
-        self.rope_ws: Dict[Hashable, VisionRope] = {}
         self.max_position_embeddings = getattr(vit, "max_position_embeddings", None)
 
         # Qwen2.5-VL specific viarable.
@@ -177,7 +176,8 @@ class ViTCudaGraphRunner:
         position_embeddings: Optional[
             Tuple[torch.Tensor, torch.Tensor]
         ] = None,  # (cos, sin), [S, D]
-        rope: Optional[VisionRope] = None,
+        rotary_pos_emb_cos: Optional[torch.Tensor] = None,
+        rotary_pos_emb_sin: Optional[torch.Tensor] = None,
     ):
 
         graph = torch.cuda.CUDAGraph()
@@ -200,7 +200,7 @@ class ViTCudaGraphRunner:
         else:
             warmup_cu_ws = [cu_full, cu_full_kk, max_full_len]
         warmup_layouts = [warmup_cu_ws]
-        if backend in ("fa3", "fa4"):
+        if backend in ("fa2", "fa3", "fa4"):
             warmup_layouts = [[warmup_cu_ws[0], warmup_cu_ws[2]]]
         if backend == "fa4" and self._fullatt_block_indexes:
             # FA4 JIT-compiles each kernel variant on first use, which must not
@@ -210,8 +210,9 @@ class ViTCudaGraphRunner:
         warmup_kwargs = dict(output_ws=self.block_ws[graph_key])
         if position_embeddings is not None:
             warmup_kwargs["position_embeddings"] = position_embeddings
-        elif rope is not None:
-            warmup_kwargs["rope"] = rope
+        elif rotary_pos_emb_cos is not None and rotary_pos_emb_sin is not None:
+            warmup_kwargs["rotary_pos_emb_cos"] = rotary_pos_emb_cos
+            warmup_kwargs["rotary_pos_emb_sin"] = rotary_pos_emb_sin
         with torch.no_grad():
             for layout in warmup_layouts:
                 vit.blocks[0](
@@ -241,7 +242,7 @@ class ViTCudaGraphRunner:
 
                 if backend == "triton_attn":
                     cu_seq_len_ws = [cu_seqlens_now, cu_seqlens_kk_now, max_len]
-                elif backend in ("fa3", "fa4"):
+                elif backend in ("fa2", "fa3", "fa4"):
                     cu_seq_len_ws = [cu_seqlens_now, max_len]
                 else:
                     raise RuntimeError(
@@ -263,13 +264,23 @@ class ViTCudaGraphRunner:
                             position_embeddings=position_embeddings,
                             output_ws=self.block_ws[graph_key],
                         )
-                elif rope is not None:
-                    y = blk(
-                        self.block_input[graph_key] if layer_num == 0 else y,
-                        cu_seqlens=cu_seq_len_ws,
-                        rope=rope,
-                        output_ws=self.block_ws[graph_key],
-                    )
+                elif rotary_pos_emb_cos is not None and rotary_pos_emb_sin is not None:
+                    if layer_num == 0:
+                        y = blk(
+                            self.block_input[graph_key],
+                            cu_seqlens=cu_seq_len_ws,
+                            rotary_pos_emb_cos=rotary_pos_emb_cos,
+                            rotary_pos_emb_sin=rotary_pos_emb_sin,
+                            output_ws=self.block_ws[graph_key],
+                        )
+                    else:
+                        y = blk(
+                            y,
+                            cu_seqlens=cu_seq_len_ws,
+                            rotary_pos_emb_cos=rotary_pos_emb_cos,
+                            rotary_pos_emb_sin=rotary_pos_emb_sin,
+                            output_ws=self.block_ws[graph_key],
+                        )
 
                 # Optional deepstack support (Qwen3-VL)
                 if (
@@ -305,7 +316,8 @@ class ViTCudaGraphRunner:
         position_embeddings: Optional[
             Tuple[torch.Tensor, torch.Tensor]
         ],  # (cos, sin), [S, D]
-        rope: Optional[VisionRope] = None,
+        rotary_pos_emb_cos: Optional[torch.Tensor] = None,
+        rotary_pos_emb_sin: Optional[torch.Tensor] = None,
         attention_layout_key: Optional[Hashable] = None,
     ) -> Hashable:
         vit = self.vit
@@ -367,9 +379,19 @@ class ViTCudaGraphRunner:
             self._create_graph(
                 graph_key=graph_key, position_embeddings=persist_position_embeddings
             )
-        elif rope is not None:
-            self.rope_ws[graph_key] = tuple(t.clone() for t in rope)
-            self._create_graph(graph_key=graph_key, rope=self.rope_ws[graph_key])
+        elif rotary_pos_emb_cos is not None and rotary_pos_emb_sin is not None:
+            head_dim = rotary_pos_emb_cos.shape[1]
+            used_cos_ws, used_sin_ws = self._get_sin_cos_ws(
+                graph_key, seq_len, head_dim
+            )
+            used_cos_ws.copy_(rotary_pos_emb_cos)
+            used_sin_ws.copy_(rotary_pos_emb_sin)
+            self._create_graph(
+                graph_key=graph_key,
+                position_embeddings=None,
+                rotary_pos_emb_cos=used_cos_ws,
+                rotary_pos_emb_sin=used_sin_ws,
+            )
 
         return graph_key
 
@@ -378,7 +400,8 @@ class ViTCudaGraphRunner:
         graph_key: Hashable,
         x_3d: torch.Tensor,
         position_embeddings: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
-        rope: Optional[VisionRope] = None,
+        rotary_pos_emb_cos: Optional[torch.Tensor] = None,
+        rotary_pos_emb_sin: Optional[torch.Tensor] = None,
         output_indices: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
 
@@ -390,9 +413,13 @@ class ViTCudaGraphRunner:
             )
             used_cos_ws.copy_(position_embeddings[0])
             used_sin_ws.copy_(position_embeddings[1])
-        elif rope is not None:
-            for ws, src in zip(self.rope_ws[graph_key], rope):
-                ws.copy_(src)
+        elif rotary_pos_emb_cos is not None and rotary_pos_emb_sin is not None:
+            head_dim = rotary_pos_emb_cos.shape[1]
+            used_cos_ws, used_sin_ws = self._get_sin_cos_ws(
+                graph_key, seq_len, head_dim
+            )
+            used_cos_ws.copy_(rotary_pos_emb_cos)
+            used_sin_ws.copy_(rotary_pos_emb_sin)
 
         # copy input
         self.block_input[graph_key].copy_(x_3d)
@@ -404,9 +431,10 @@ class ViTCudaGraphRunner:
 
         # Optional output reordering (Qwen2.5-VL window permutation inverse)
         if output_indices is not None:
-            out = out.index_select(0, output_indices)
-
-        return out
+            return out.index_select(0, output_indices)
+        # The next replay of this graph rewrites the buffer, and a forward holds
+        # results across encoder calls: other requests, other modalities, the cache.
+        return out.clone()
 
     def run(
         self,
@@ -414,7 +442,8 @@ class ViTCudaGraphRunner:
         cu_seqlens: torch.Tensor,
         cu_window_seqlens: Optional[torch.Tensor],
         position_embeddings: Optional[Tuple[torch.Tensor, torch.Tensor]],
-        rope: Optional[VisionRope] = None,
+        rotary_pos_emb_cos: Optional[torch.Tensor] = None,
+        rotary_pos_emb_sin: Optional[torch.Tensor] = None,
         output_indices: Optional[torch.Tensor] = None,
         attention_layout_key: Optional[Hashable] = None,
     ) -> torch.Tensor:
@@ -433,7 +462,8 @@ class ViTCudaGraphRunner:
                 position_embeddings=position_embeddings,
                 cu_seqlens=cu_seqlens,
                 cu_window_seqlens=cu_window_seqlens,
-                rope=rope,
+                rotary_pos_emb_cos=rotary_pos_emb_cos,
+                rotary_pos_emb_sin=rotary_pos_emb_sin,
                 attention_layout_key=attention_layout_key,
             )
 
@@ -441,6 +471,7 @@ class ViTCudaGraphRunner:
             graph_key=graph_key,
             x_3d=x_3d,
             position_embeddings=position_embeddings,
-            rope=rope,
+            rotary_pos_emb_cos=rotary_pos_emb_cos,
+            rotary_pos_emb_sin=rotary_pos_emb_sin,
             output_indices=output_indices,
         )

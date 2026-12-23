@@ -14,13 +14,14 @@ from sglang.srt.layers.activation import SiluAndMul
 from sglang.srt.layers.attention.vision import (
     VisionAttention,
     VisionAttentionMetadata,
-    VisionRope,
     prepare_vision_attention_metadata,
-    vision_rope_from_cos_sin,
 )
 from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.runtime_context import get_exec
 from sglang.srt.utils import is_cuda, print_info_once
+
+# (cos, sin), each float32 [patches, head_dim // 2]; built once per forward.
+VisionRope = tuple[torch.Tensor, torch.Tensor]
 
 
 def _use_cuda_kernels() -> bool:
@@ -75,7 +76,7 @@ def get_vision_rope(
     ).to(device, non_blocking=True)
     # [patches, (h, w), (cos, sin), dim // 2] -> cos and sin, each [patches, (h, w) * dim // 2]
     cos, sin = table[hw].unflatten(-1, (2, -1)).transpose(1, 2).flatten(2).unbind(1)
-    return vision_rope_from_cos_sin(cos, sin)
+    return cos, sin
 
 
 def max_packed_patches() -> int:
@@ -131,9 +132,18 @@ class Attention(VisionAttention):
         metadata: VisionAttentionMetadata,
         apply_proj: bool = True,
     ) -> torch.Tensor:
+        cos, sin = rope
         return (
             super()
-            .forward(x, rope=rope, forward_metadata=metadata, apply_proj=apply_proj)
+            .forward(
+                x,
+                # Backends that ignore forward_metadata still see each image's bounds.
+                cu_seqlens=metadata.cu_seqlens,
+                rotary_pos_emb_cos=cos,
+                rotary_pos_emb_sin=sin,
+                forward_metadata=metadata,
+                apply_proj=apply_proj,
+            )
             .squeeze(0)
         )
 

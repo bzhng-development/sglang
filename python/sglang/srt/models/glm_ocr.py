@@ -32,9 +32,7 @@ from sglang.srt.layers.attention import vision_utils
 from sglang.srt.layers.attention.vision import (
     VisionAttention,
     VisionAttentionMetadata,
-    VisionRope,
     prepare_vision_attention_metadata,
-    vision_rope_from_cos_sin,
 )
 from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.layers.logits_processor import LogitsProcessor
@@ -55,7 +53,11 @@ from sglang.srt.models.glm4v import (
     Glm4vVisionPatchEmbed,
     glm4v_vision_reduces_over_attn_tp,
 )
-from sglang.srt.runtime_context import get_mm, get_parallel
+from sglang.srt.runtime_context import (
+    get_mm,
+    get_parallel,
+    should_skip_vision_tower,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +116,8 @@ class GlmOcrVisionBlock(nn.Module):
         self,
         x: torch.Tensor,
         cu_seqlens: torch.Tensor,
-        rope: VisionRope,
+        rotary_pos_emb_cos: torch.Tensor,
+        rotary_pos_emb_sin: torch.Tensor,
         forward_metadata: Optional[VisionAttentionMetadata] = None,
     ) -> torch.Tensor:
         S, B, H = x.shape
@@ -127,7 +130,8 @@ class GlmOcrVisionBlock(nn.Module):
         attn = self.attn(
             hidden_states,
             cu_seqlens=cu_seqlens,
-            rope=rope,
+            rotary_pos_emb_cos=rotary_pos_emb_cos,
+            rotary_pos_emb_sin=rotary_pos_emb_sin,
             forward_metadata=forward_metadata,
         )
         attn = rearrange(attn, "b s h -> s b h")
@@ -251,7 +255,8 @@ class GlmOcrVisionModel(Glm4vVisionModel):
             cu_seqlens, device=x.device
         )
 
-        rope = vision_rope_from_cos_sin(rotary_pos_emb_cos, rotary_pos_emb_sin)
+        rotary_pos_emb_cos = torch.cat([rotary_pos_emb_cos, rotary_pos_emb_cos], dim=-1)
+        rotary_pos_emb_sin = torch.cat([rotary_pos_emb_sin, rotary_pos_emb_sin], dim=-1)
 
         # x.shape: (s, b, d) where b=1 for vision processing
         # transformers
@@ -260,7 +265,8 @@ class GlmOcrVisionModel(Glm4vVisionModel):
             x = blk(
                 x,
                 cu_seqlens=cu_seqlens,
-                rope=rope,
+                rotary_pos_emb_cos=rotary_pos_emb_cos,
+                rotary_pos_emb_sin=rotary_pos_emb_sin,
                 forward_metadata=forward_metadata,
             )
 
@@ -286,12 +292,15 @@ class GlmOcrForConditionalGeneration(Glm4vForConditionalGeneration):
         self.pp_group = get_parallel().pp_group
         self.config = config
         self.use_data_parallel = get_mm().mm_enable_dp_encoder
-        self.visual = GlmOcrVisionModel(
-            vision_config=config.vision_config,
-            quant_config=quant_config,
-            prefix=add_prefix("visual", prefix),
-            use_data_parallel=self.use_data_parallel,
-        )
+        if should_skip_vision_tower(config):
+            self.visual = None
+        else:
+            self.visual = GlmOcrVisionModel(
+                vision_config=config.vision_config,
+                quant_config=quant_config,
+                prefix=add_prefix("visual", prefix),
+                use_data_parallel=self.use_data_parallel,
+            )
 
         vision_utils.update_vit_attn_dummy_heads_config(self.config)
 
@@ -370,6 +379,8 @@ class GlmOcrForConditionalGeneration(Glm4vForConditionalGeneration):
 
         for name, loaded_weight in weights:
             if "rotary_emb.inv_freq" in name:
+                continue
+            if "visual" in name and self.visual is None:
                 continue
             if "language_model" in name:
                 name = name.replace(r"model.language_model.", r"model.")
