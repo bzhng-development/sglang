@@ -13,6 +13,7 @@ from sglang.srt.arg_groups.overrides import (
     _page_size_default,
     _pipeline_parallel_overlap_disable,
     _sampling_backend_default,
+    _sm10x_moe_runner_default,
     declare_resolution,
     run_post_process_pass,
 )
@@ -280,6 +281,9 @@ def run_resolution_pipeline(server_args: Any) -> None:
     )
 
     run_hook(handle_model_specific_adjustments, server_args)
+    # After the model hooks, whose choice wins; before the deterministic pass,
+    # which replaces a BF16 TRT-LLM default.
+    run_post_process_pass(server_args, _sm10x_moe_runner_default)
 
     from sglang.srt.kernel_plugins.megakernel import (
         select_oot_megakernel,

@@ -24,24 +24,13 @@ def _glm4_moe_overrides(server_args: Any, hf_config: Any) -> dict:
             if quantization_config is not None
             else None
         )
-        quantization = cfg.quantization
         if (
-            quantization is None
+            cfg.quantization is None
             and not server_args._quantization_explicitly_unset
             and quant_method is not None
+            and quant_method not in LOADER_RESOLVED_QUANT_METHODS
         ):
-            if quant_method not in LOADER_RESOLVED_QUANT_METHODS:
-                overrides["quantization"] = quant_method
-            quantization = quant_method
-        if (
-            quantization in {"modelopt_fp4", None}
-            and cfg.moe_a2a_backend == "none"
-            and cfg.moe_runner_backend == "auto"
-        ):
-            overrides["moe_runner_backend"] = "flashinfer_trtllm"
-            logger.info(
-                "Use flashinfer_trtllm as MoE runner backend on sm100 for Glm4MoeForCausalLM"
-            )
+            overrides["quantization"] = quant_method
     logger.info(
         "Enable TF32 matmul for Glm4MoeForCausalLM model to improve gate gemm performance."
     )

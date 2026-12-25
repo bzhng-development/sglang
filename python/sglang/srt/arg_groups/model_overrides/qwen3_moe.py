@@ -89,10 +89,8 @@ def _qwen3_moe_family_overrides(server_args: Any, hf_config: Any) -> dict:
                     f"{hf_config.architectures[0]} with W4A16_NVFP4 MoE layers"
                 )
         elif (
-            (
-                quantization in ("fp8", "modelopt_fp4", "modelopt_mixed")
-                or quantization is None
-            )
+            # The SM10x default leaves FP8 on Triton under deterministic inference.
+            quantization == "fp8"
             and cfg.moe_a2a_backend == "none"
             and cfg.moe_runner_backend == "auto"
         ):

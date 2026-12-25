@@ -200,6 +200,48 @@ def test_fp8_publishes_only_the_selected_runners_policy(
     )
 
 
+@pytest.mark.parametrize(
+    "fp8_blocks, clamp, explicit, falls_back",
+    [
+        (None, None, False, False),
+        # The BF16 kernel call drops gemm1_clamp_limit.
+        (None, 7.0, False, True),
+        (None, 7.0, True, False),
+        ([128, 128], 7.0, False, False),
+        ([64, 64], None, False, True),
+    ],
+)
+def test_trtllm_default_leaves_unsupported_layers_on_triton(
+    ep2_rank0, fp8_blocks, clamp, explicit, falls_back
+):
+    from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
+    from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+    from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+
+    ep2_rank0.runner_backend = MoeRunnerBackend.FLASHINFER_TRTLLM_ROUTED
+    ep2_rank0.runner_backend_explicit = explicit
+    if fp8_blocks is None:
+        method = UnquantizedFusedMoEMethod(use_flashinfer_trtllm_moe=True)
+    else:
+        method = Fp8MoEMethod(
+            Fp8Config(is_checkpoint_fp8_serialized=True, weight_block_size=fp8_blocks)
+        )
+    with patch.object(method, "create_weights"):
+        layer = FusedMoE(
+            num_experts=NUM_EXPERTS,
+            top_k=2,
+            hidden_size=128,
+            intermediate_size=192,
+            layer_id=0,
+            quant_method=method,
+            gemm1_clamp_limit=clamp,
+        )
+    assert layer.runner_backend.is_triton() == falls_back
+    assert layer.dispatcher.skip_local_expert_mapping != falls_back
+    # Triton keeps the checkpoint width; TRT-LLM pads it to 128.
+    assert layer.intermediate_size_per_partition == (192 if falls_back else 256)
+
+
 def test_modelopt_undeclared_policy_keeps_triton_layout_and_local_ids(ep2_rank0):
     """Publishing another method's default must not enable ModelOpt native repacking."""
     from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE

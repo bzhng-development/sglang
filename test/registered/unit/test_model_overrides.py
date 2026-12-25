@@ -1993,6 +1993,36 @@ class TestGoldenModelOverrides(_IsolatedPublish):
                             arch, ServerArgs(model_path="dummy", **invalid), config
                         )
 
+    def test_sm10x_auto_moe_runner(self):
+        """auto picks fused TRT-LLM when the kernel can route, routed TRT-LLM when
+        it cannot, and stays auto (Triton) when neither runner fits."""
+        moe = {"num_experts": 16, "num_experts_per_tok": 2}
+        fp8 = {**moe, "quantization_config": {"quant_method": "fp8"}}
+        qwen, mixtral = "Qwen3MoeForCausalLM", "MixtralForCausalLM"
+        fused, routed = "flashinfer_trtllm", "flashinfer_trtllm_routed"
+        cases = (
+            (qwen, moe, {}, fused),
+            (qwen, fp8, {}, fused),
+            (qwen, moe, {"ep_num_redundant_experts": 16}, routed),
+            (mixtral, moe, {}, routed),
+            (mixtral, fp8, {}, routed),
+            (mixtral, moe, {"quantization": "modelopt_fp8"}, "auto"),
+            (mixtral, fp8, {"enable_deterministic_inference": True}, "auto"),
+            (mixtral, moe, {"moe_runner_backend": "triton"}, "triton"),
+            (mixtral, moe, {"enable_paged_experts": True}, "auto"),
+            (mixtral, moe, {"moe_a2a_backend": "nixl"}, "auto"),
+            ("GptOssForCausalLM", moe, {"ep_size": 2, "tp_size": 2}, "auto"),
+        )
+        for arch, extra, kwargs, runner in cases:
+            with (
+                self.subTest(arch=arch, extra=extra, kwargs=kwargs),
+                override_platform(
+                    is_cuda=True, is_hip=False, is_sm100=True, device_sm=100
+                ),
+            ):
+                args = self._construct(arch, "qwen3_moe", config_extra=extra, **kwargs)
+                self.assertEqual(self._resolved(args, "moe_runner_backend"), runner)
+
     def test_deterministic_bf16_moe_runner_selection_and_guards(self):
         """Under --enable-deterministic-inference on SM100/103/107, unquantized
         BF16 MoE models resolve auto -> flashinfer_batch_invariant (and disable
@@ -2019,7 +2049,7 @@ class TestGoldenModelOverrides(_IsolatedPublish):
                 side_effect=lambda sm: sm in (100, 103, 107),
             ),
         ):
-            # Model override sets flashinfer_trtllm on SM100 by default; under
+            # auto resolves to flashinfer_trtllm on SM100 by default; under
             # deterministic inference it resolves to flashinfer_batch_invariant.
             default = self._construct(
                 "Qwen3MoeForCausalLM", "qwen3_moe", config_extra=moe_extra
@@ -2038,7 +2068,7 @@ class TestGoldenModelOverrides(_IsolatedPublish):
             )
             self.assertTrue(self._resolved(det, "disable_shared_experts_fusion"))
 
-            # Models without an SM100 trtllm override (e.g. Mixtral) also select
+            # Models that default to flashinfer_trtllm_routed (e.g. Mixtral) also select
             # flashinfer_batch_invariant under deterministic inference.
             mixtral_det = self._construct(
                 "MixtralForCausalLM",
@@ -2084,7 +2114,7 @@ class TestGoldenModelOverrides(_IsolatedPublish):
                 lora_backend="triton",
                 lora_target_modules=["gate_proj", "down_proj"],
             )
-            self.assertEqual(self._resolved(moe_lora, "moe_runner_backend"), "triton")
+            self.assertEqual(self._resolved(moe_lora, "moe_runner_backend"), "auto")
 
             # Opt-out env var restores the triton fallback.
             with envs.SGLANG_ENABLE_DETERMINISTIC_FLASHINFER_BI_KERNELS.override(False):

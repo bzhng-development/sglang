@@ -1557,6 +1557,15 @@ class ModelOptFp8MoEMethod(FusedMoEMethodBase):
             else self.runner.runner_backend
         )
 
+    def trtllm_unsupported_reason(self, layer: torch.nn.Module) -> str | None:
+        if (
+            get_moe_runner_backend().is_flashinfer_trtllm_routed()
+            or layer.moe_runner_config.routing_method_type
+            in (None, RoutingMethodType.Unspecified)
+        ):
+            return "ModelOpt FP8 experts with top-k computed outside the kernel"
+        return None
+
     def get_moe_runner_backend(self, layer):
         return self._moe_runner_backend
 

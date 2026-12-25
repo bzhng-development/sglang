@@ -59,6 +59,7 @@ from sglang.srt.layers.moe.utils import (
     get_mscclpp_mode,
     has_per_rank_fused_shared_slots,
     is_draft_moe_model,
+    is_moe_runner_backend_explicit,
     is_w4a4_mxfp4_megamoe_enabled,
     uses_per_rank_fused_shared_slots,
 )
@@ -642,6 +643,17 @@ class FusedMoE(torch.nn.Module):
                 self.quant_method = make_for_layer(
                     layer=self, base_method=self.quant_method
                 )
+        if self.use_flashinfer_trtllm_moe and not is_moe_runner_backend_explicit(
+            get_moe_runner_backend()
+        ):
+            reason = self.quant_method.trtllm_unsupported_reason(self)
+            if reason is not None:
+                logging.getLogger(__name__).warning_once(
+                    f"{get_moe_runner_backend().value} does not support {reason}; "
+                    "using the triton MoE runner for these layers."
+                )
+                self.use_flashinfer_trtllm_moe = False
+                self.quant_method.use_flashinfer_trtllm_moe = False
         # flashinfer_trtllm pads intermediate_size to a multiple of 128 here, except
         # NVFP4 which aligns it in create_weights
         if (

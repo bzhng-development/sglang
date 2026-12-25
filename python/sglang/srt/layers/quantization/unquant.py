@@ -1911,6 +1911,24 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, BaseFusedOp):
             )
         return None
 
+    def trtllm_unsupported_reason(self, layer: torch.nn.Module) -> str | None:
+        config = layer.moe_runner_config
+        if layer.with_bias:
+            return "expert biases"
+        if config.activation not in ("silu", "relu2"):
+            return f"activation {config.activation!r}"
+        if (config.gemm1_alpha, config.gemm1_beta, config.gemm1_clamp_limit) != (
+            None,
+            None,
+            None,
+        ):
+            return "BF16 experts with gemm1 alpha, beta or clamp"
+        if config.apply_router_weight_on_input:
+            return "router weights applied to the input"
+        if config.hidden_size * 2 % _TRTLLM_BF16_BLOCK_K:
+            return f"hidden size {config.hidden_size}"
+        return None
+
     def _aiter_ck_moe_supported(self, layer) -> bool:
         return self._aiter_ck_moe_unsupported_reason(layer) is None
 

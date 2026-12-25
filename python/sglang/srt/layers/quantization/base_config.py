@@ -162,6 +162,10 @@ class FusedMoEMethodBase(QuantizeMethodBase):
         """
         return self.runner.runner_backend if self.runner is not None else None
 
+    def trtllm_unsupported_reason(self, layer: torch.nn.Module) -> str | None:
+        """Why the TRT-LLM MoE runners cannot serve ``layer``; None if they can."""
+        return None
+
     def get_moe_routing_method_type(
         self, layer: torch.nn.Module, requested_method: RoutingMethodType | None
     ) -> RoutingMethodType | None:

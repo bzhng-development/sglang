@@ -2021,6 +2021,10 @@ class Fp8MoEMethod(FusedMoEMethodBase):
         self._moe_runner_backend = None
         # The configured MoE runner of the layer this method is built for.
         self._configured_runner_backend = get_moe_runner_backend()
+        self.use_flashinfer_trtllm_moe = (
+            self._configured_runner_backend.is_flashinfer_trtllm()
+            or self._configured_runner_backend.is_flashinfer_trtllm_routed()
+        )
         # lora_marlin: the LoRA MoE runner serves the experts W8A16 from Marlin tiles.
         self.use_marlin = (
             self._configured_runner_backend.is_lora_marlin()
@@ -3558,10 +3562,7 @@ class Fp8MoEMethod(FusedMoEMethodBase):
                 self.process_weights_hip_scale_padding(layer)
 
             # Align FP8 weights to FlashInfer per-tensor kernel layout if enabled
-            if (
-                get_moe_runner_backend().is_flashinfer_trtllm()
-                or get_moe_runner_backend().is_flashinfer_trtllm_routed()
-            ):
+            if self.use_flashinfer_trtllm_moe:
                 from sglang.srt.layers.moe.moe_runner.flashinfer_trtllm import (
                     align_fp8_moe_weights_for_flashinfer_trtllm,
                 )
@@ -3570,10 +3571,7 @@ class Fp8MoEMethod(FusedMoEMethodBase):
 
         # The runner backend is global, so it is also true for a borrowed delegate,
         # which has no moe_runner_config and whose kernel ignores these params.
-        if (
-            get_moe_runner_backend().is_flashinfer_trtllm()
-            or get_moe_runner_backend().is_flashinfer_trtllm_routed()
-        ) and self._owns_moe_runner:
+        if self.use_flashinfer_trtllm_moe and self._owns_moe_runner:
             self._prepare_flashinfer_trtllm_activation_params(layer)
 
         if get_moe_runner_backend().is_hpc_ops():
@@ -3938,7 +3936,39 @@ class Fp8MoEMethod(FusedMoEMethodBase):
             # These runners have no fp8 MoE path but can be pinned globally for FP4
             # experts, so run this layer's fp8 experts on triton.
             moe_runner_backend = MoeRunnerBackend.TRITON
+        if (
+            moe_runner_backend.is_flashinfer_trtllm()
+            or moe_runner_backend.is_flashinfer_trtllm_routed()
+        ) and not self.use_flashinfer_trtllm_moe:
+            moe_runner_backend = MoeRunnerBackend.TRITON
         return moe_runner_backend
+
+    def trtllm_unsupported_reason(self, layer: Module) -> str | None:
+        if self.use_mxfp8 or self.is_fp4_expert:
+            return None
+        config = layer.moe_runner_config
+        if layer.with_bias:
+            return "expert biases"
+        if config.activation not in ("silu", "relu2"):
+            return f"activation {config.activation!r}"
+        if not self.block_quant:
+            if self.quant_config.activation_scheme != "static":
+                return "per-tensor FP8 without static activation scales"
+            return None
+        if self.weight_block_size != [128, 128]:
+            return f"FP8 weight blocks of {self.weight_block_size}"
+        if config.apply_router_weight_on_input:
+            return "router weights applied to the input"
+        if _tp_refined_moe_block_sizes(
+            weight_block_size=self.weight_block_size,
+            intermediate_size_per_partition=layer.intermediate_size_per_partition,
+            moe_tp_size=layer.moe_tp_size,
+            hidden_size=config.hidden_size,
+            runner_backend=MoeRunnerBackend.TRITON,
+            activation=config.activation,
+        ):
+            return "a TP shard that splits FP8 weight blocks"
+        return None
 
     def create_moe_runner(
         self, layer: torch.nn.Module, moe_runner_config: MoeRunnerConfig

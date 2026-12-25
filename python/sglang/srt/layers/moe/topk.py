@@ -3448,6 +3448,8 @@ def select_experts(
             and topk_config.runner_backend.is_flashinfer_trtllm_routed()
             and scoring_func == "softmax"
             and correction_bias is None
+            # Without renormalize the weights must be full-softmax probabilities.
+            and renormalize
         ):
             # flashinfer_trtllm_routed uses raw-logits topk
             topk_weights, topk_ids = fused_topk_softmax_torch_raw_logits(

@@ -1160,22 +1160,16 @@ def _deepseek_moe_quant_resolution(view: Any) -> dict:
             # LongCat top-k spans the zero-expert logits, which trtllm-gen's
             # fused routing cannot see.
             and not model_arch.startswith("LongcatFlash")
+            # _sm10x_moe_runner_default leaves FP8 on Triton under deterministic
+            # inference and does not cover INT4.
             and (
-                quantization
-                in ["fp8", "modelopt_fp8", "modelopt_fp4", "modelopt_mixed"]
-                or is_kimi_k2_k25_thinking_int4
-                or quantization is None
+                quantization in ["fp8", "modelopt_fp8"] or is_kimi_k2_k25_thinking_int4
             )
         ):
             overrides["moe_runner_backend"] = "flashinfer_trtllm"
-            if is_kimi_k2_k25_thinking_int4:
-                logger.info(
-                    "Use flashinfer_trtllm as MoE runner backend on Blackwell for Kimi K2 / K2.5 thinking int4"
-                )
-            else:
-                logger.info(
-                    "Use flashinfer_trtllm as MoE runner backend on sm100 for DeepseekV3ForCausalLM"
-                )
+            logger.info(
+                f"Use flashinfer_trtllm as MoE runner backend on sm100 for {model_arch}"
+            )
         if (
             model_arch in ["LongcatFlashForCausalLM", "LongcatFlashForCausalLMNextN"]
             and view.fp8_gemm_runner_backend == "auto"
@@ -1545,6 +1539,130 @@ def _is_unquantized_bf16_moe_model(view: Any) -> bool:
     return model_config.dtype == torch.bfloat16
 
 
+# Routers the flashinfer_trtllm kernel can run itself (_can_bypass_trtllm_routing).
+# Other models use flashinfer_trtllm_routed.
+_TRTLLM_FUSED_ROUTING_ARCHS = (
+    _DEEPSEEK_FAMILY_ARCHS - {"LongcatFlashForCausalLM", "LongcatFlashForCausalLMNextN"}
+) | {
+    "BailingMoEForCausalLM",
+    "BailingMoeForCausalLM",
+    "BailingMoeV2ForCausalLM",
+    "Cohere2MoeForCausalLM",
+    "Cohere2VisionForConditionalGeneration",
+    "Glm4MoeForCausalLM",
+    "Glm4vMoeForConditionalGeneration",
+    "IQuestQ1ForCausalLM",
+    "InternS2MobiusForConditionalGeneration",
+    "InternS2PreviewForConditionalGeneration",
+    "MiMoV2FlashForCausalLM",
+    "MiMoV2ForCausalLM",
+    "MiniCPM5ForCausalLM",
+    "NemotronHForCausalLM",
+    "NemotronHPuzzleForCausalLM",
+    "NemotronH_Nano_Omni_Reasoning_V3",
+    "NemotronH_Omni_Reasoning_V3",
+    "Qwen3MoeForCausalLM",
+    "Qwen3NextForCausalLM",
+    "Qwen3VLMoeForConditionalGeneration",
+    "Qwen3_5ForCausalLM",
+    "Qwen3_5ForConditionalGeneration",
+    "Qwen3_5MoeForCausalLM",
+    "Qwen3_5MoeForConditionalGeneration",
+    "Qwen4ExpForConditionalGeneration",
+    "SDARMoeForCausalLM",
+}
+
+# Models whose experts need another runner, or that restrict runners themselves.
+_TRTLLM_MOE_UNSUPPORTED_ARCHS = frozenset(
+    {
+        "BailingMoeV3ForCausalLM",
+        "BailingMoeV3VLForConditionalGeneration",
+        "BeamForCausalLM",
+        "BeamForTokenClassification",
+        "DeepseekV4ForCausalLM",
+        "DiffusionGemmaForBlockDiffusion",
+        "ErgoForCausalLM",
+        "Ernie5_5_MoeForCausalLM",
+        "Gemma4ForCausalLM",
+        "Gemma4ForConditionalGeneration",
+        "Gemma4UnifiedForConditionalGeneration",
+        "GptOssForCausalLM",
+        "Grok1ForCausalLM",
+        "Grok1ModelForCausalLM",
+        "InklingForConditionalGeneration",
+        "InklingForConditionalGenerationMTP",
+        *INKLING2_ARCHS,
+        "KimiK3ForConditionalGeneration",
+        "KimiK3LinearForCausalLM",
+        "LLaDA2MoeModelLM",
+        "Llama4ForCausalLM",
+        "Llama4ForConditionalGeneration",
+        "LongcatFlashForCausalLM",
+        "LongcatFlashForCausalLMNextN",
+        "MiniMaxM3SparseForCausalLM",
+        "MiniMaxM3SparseForConditionalGeneration",
+        "MuseSparkForConditionalGeneration",
+        "MuseSparkTextForCausalLM",
+        "Nemotron4ForConditionalGeneration",
+        "ZayaForCausalLM",
+    }
+)
+
+
+@register_post_process
+def _sm10x_moe_runner_default(view: Any) -> dict:
+    """Resolve auto to a TRT-LLM MoE runner on SM100 / SM103 / SM107.
+
+    Models neither runner supports stay on auto, which FusedMoE runs on Triton.
+    """
+    from sglang.srt.arg_groups.lora_hook import _has_routed_experts
+    from sglang.srt.connector import ConnectorType
+    from sglang.srt.utils.common import parse_connector_type
+
+    if (
+        not get_platform().is_sm100
+        or view.moe_runner_backend != "auto"
+        or view.moe_a2a_backend != "none"
+        or view.enable_waterfill
+        or view.enable_paged_experts
+        or view.kt_weight_path is not None
+        or parse_connector_type(view.model_path) == ConnectorType.INSTANCE
+    ):
+        return {}
+    model_config = model_config_of(view)
+    arch = model_config.hf_config.architectures[0]
+    quantization = _effective_moe_quantization(view)
+    if (
+        arch in _TRTLLM_MOE_UNSUPPORTED_ARCHS
+        or not _has_routed_experts(model_config)
+        or model_config.is_fp4_experts
+        or (quantization is None and not _is_unquantized_bf16_moe_model(view))
+        # The deterministic pass replaces a BF16 choice; NVFP4 has no Triton kernel.
+        or (
+            quantization in ("fp8", "modelopt_fp8")
+            and (view.enable_deterministic_inference or view.rl_on_policy_target)
+        )
+        or _lora_targets_moe_experts(view)
+    ):
+        return {}
+
+    remaps_experts = (
+        view.enable_eplb
+        or view.ep_num_redundant_experts > 0
+        or view.init_expert_location != "trivial"
+    )
+    if arch in _TRTLLM_FUSED_ROUTING_ARCHS and not remaps_experts:
+        runner = "flashinfer_trtllm"
+        supported = (None, "fp8", "modelopt_fp4", "modelopt_fp8", "modelopt_mixed")
+    else:
+        runner = "flashinfer_trtllm_routed"
+        supported = (None, "fp8", "modelopt_fp4", "modelopt_mixed")
+    if quantization not in supported:
+        return {}
+    logger.info(f"Use {runner} as MoE runner backend on SM10x for {arch}")
+    return {"moe_runner_backend": runner}
+
+
 @register_post_process
 def _deterministic_moe_runner_backend(view: Any) -> dict:
     if not view.enable_deterministic_inference:
@@ -1563,6 +1681,7 @@ def _deterministic_moe_runner_backend(view: Any) -> dict:
     if record_of(view).moe_runner_backend != "auto" or view.moe_runner_backend not in (
         "auto",
         "flashinfer_trtllm",
+        "flashinfer_trtllm_routed",
     ):
         return {}
 
@@ -1584,7 +1703,7 @@ def _deterministic_moe_runner_backend(view: Any) -> dict:
         )
         return {"moe_runner_backend": "flashinfer_batch_invariant"}
 
-    if effective_quant is None and view.moe_runner_backend == "flashinfer_trtllm":
+    if effective_quant is None and view.moe_runner_backend != "auto":
         logger.warning(
             "MoE runner backend is set to triton for BF16 MoE because "
             "deterministic inference is enabled."
