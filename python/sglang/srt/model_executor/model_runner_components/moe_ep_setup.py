@@ -98,9 +98,7 @@ def prebuild_deepep_v2_buffer(*, model) -> None:
             module.dispatcher, DeepEPv2Dispatcher
         ):
             module.dispatcher.prebuild()
-            log_info_on_rank0(
-                logger, "Prebuilt the DeepEP-V2 EPBuffer at startup."
-            )
+            log_info_on_rank0(logger, "Prebuilt the DeepEP-V2 EPBuffer at startup.")
             return
 
 
