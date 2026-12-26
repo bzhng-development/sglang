@@ -3358,9 +3358,7 @@ class DeepseekV4AttnBackend(
                     forward_batch.out_cache_loc
                 ).to(torch.int32)
             )
-        self.forward_metadata.q_pad_pool = self.__dict__.setdefault(
-            "_bcg_q_pad_pool", {}
-        )
+        self.forward_metadata.q_pad_pool = self._prefill_graph_q_pad_pool()
         self._activate_request_window()
         with_tail = (
             self.enable_decoder_swa_bounded_replay
@@ -3380,6 +3378,9 @@ class DeepseekV4AttnBackend(
                     forward_batch.out_cache_loc.shape[0], ratio
                 )
         return self.forward_metadata
+
+    def _prefill_graph_q_pad_pool(self) -> Dict[Tuple, List[torch.Tensor]]:
+        return self.__dict__.setdefault("_bcg_q_pad_pool", {})
 
     def _prefill_graph_translates_swa_loc(self, metadata: DSV4Metadata) -> bool:
         return (
@@ -3496,6 +3497,8 @@ class DeepseekV4AttnBackend(
         rows = self._prefill_graph_tail_block_rows(forward_batch)
         held = self._bcg_tail_metadata.get(rows)
         if held is None:
+            # The tail layers run after the full ones, so they share the buffer.
+            fresh.q_pad_pool = self._prefill_graph_q_pad_pool()
             self._bcg_tail_metadata[rows] = fresh
             return fresh
         held.refresh_for_breakable_cuda_graph_replay_(fresh)
