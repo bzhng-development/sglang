@@ -14,6 +14,7 @@ from sglang.srt.managers.schedule_policies import planner as planner_mod
 from sglang.srt.managers.schedule_policies.bounded_lpm import BoundedLpmAdmission
 from sglang.srt.managers.schedule_policies.planner import (
     FORCED_SKIP_MAX_IN_A_ROW,
+    WAITING_QUEUE_PREFIX_MATCH_MAX,
     SchedulePlanner,
 )
 from sglang.srt.managers.schedule_policies.policy import SchedulePolicy
@@ -666,6 +667,31 @@ class TestShortestPrefillFirstWithPriority(CustomTestCase):
         self.assertEqual([r.rid for r in order], ["high", "low"])
         self.assertEqual([low.prefix_len, high.prefix_len], [0, 0])
         self.assertEqual([low.last_node, high.last_node], last_nodes)
+
+
+class TestLpmLongQueue(_ServerArgsTestCase):
+    def test_head_is_sorted_by_cached_prefix_and_tail_keeps_arrival_order(self):
+        prompt = list(range(64))
+        tree_cache = RadixCache.create_simulated()
+        tree_cache.insert(InsertParams(key=RadixKey(token_ids=array("q", prompt))))
+        window = WAITING_QUEUE_PREFIX_MATCH_MAX
+        queue = [
+            _make_req(f"cold{i}", "", [1_000 + i] * 64) for i in range(window + 20)
+        ]
+        hot_in_head = _make_req("hot_head", "", prompt + [1])
+        hot_in_tail = _make_req("hot_tail", "", prompt + [2])
+        queue[window - 1] = hot_in_head
+        queue[-1] = hot_in_tail
+        arrival = [r.rid for r in queue]
+
+        planner = _make_planner("lpm", tree_cache=tree_cache, bounded_lpm_enabled=False)
+        order = [r.rid for r in planner.calc_priority(queue)]
+
+        self.assertEqual(order[0], "hot_head")
+        self.assertEqual(order[1:window], arrival[: window - 1])
+        self.assertEqual(order[window:], arrival[window:])
+        self.assertGreater(hot_in_head.num_matched_prefix_tokens, 0)
+        self.assertEqual(hot_in_tail.num_matched_prefix_tokens, 0)
 
 
 class TestLpmWithPriority(_ServerArgsTestCase):
