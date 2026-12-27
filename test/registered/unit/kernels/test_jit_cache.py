@@ -7,6 +7,7 @@ directory, a moved clone still hits — are checked without a GPU or a compiler.
 
 from __future__ import annotations
 
+import gc
 import importlib.util
 import os
 import pathlib
@@ -22,7 +23,7 @@ from sglang.kernels.jit.utils.arch import CompileArch
 from sglang.kernels.jit.utils.compile import cache, ninja, toolchain
 from sglang.kernels.jit.utils.compile.paths import KERNEL_PATH
 from sglang.kernels.jit.utils.compile.sail_flags import filter_hgcc_flags
-from sglang.kernels.jit.utils.compile.spec import BuildSpec
+from sglang.kernels.jit.utils.compile.spec import BuildSpec, resolve_sources
 from sglang.srt.utils import is_xpu
 from sglang.test.ci.ci_register import register_cpu_ci
 
@@ -674,6 +675,17 @@ def test_dsa_paged_mqa_cache_tracks_kernel_source(tmp_path, monkeypatch):
     assert cache_path(tmp_path / "b") == original
     assert cache_path(tmp_path / "c", kernel_source="v2") != original
     assert cache_path(tmp_path / "d", runner_suffix="\n# new runner") != original
+
+
+def test_resolve_sources_survives_a_concurrent_heap_scan():
+    held = []
+
+    def files():
+        yield "/a.cuh"
+        held.append(gc.get_objects())
+        yield "/b.cuh"
+
+    assert resolve_sources(files()) == ("/a.cuh", "/b.cuh")
 
 
 if __name__ == "__main__":
