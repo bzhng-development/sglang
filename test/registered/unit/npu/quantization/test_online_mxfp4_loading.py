@@ -7,7 +7,6 @@ from unittest.mock import Mock, patch
 
 import torch
 
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     NPUMXFP4W4A8LinearMethod,
 )

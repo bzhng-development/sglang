@@ -22,7 +22,7 @@ from sglang.srt.environ import envs
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend, get_moe_runner_backend
 from sglang.srt.layers.parameter import GroupQuantScaleParameter, ModelWeightParameter
-from sglang.srt.layers.quantization.base_config import LinearMethodBase
+from sglang.srt.layers.quantization.base import LinearMethodBase
 from sglang.srt.utils import get_device_sm, is_sail
 
 _is_sail = is_sail()
@@ -51,6 +51,7 @@ def resolve_mixed_mxfp4_method(config, layer, prefix):
     from sglang.srt.layers.quantization.compressed_tensors.utils import (
         should_ignore_layer,
     )
+    from sglang.srt.layers.quantization.matching import is_layer_skipped
     from sglang.srt.layers.quantization.mxfp4 import (
         Mxfp4DynamicQuantMoEMethod,
         Mxfp4MoEMethod,
@@ -59,7 +60,6 @@ def resolve_mixed_mxfp4_method(config, layer, prefix):
         UnquantizedFusedMoEMethod,
         UnquantizedLinearMethod,
     )
-    from sglang.srt.layers.quantization.utils import is_layer_skipped
 
     if not isinstance(layer, (LinearBase, FusedMoE)):
         return None

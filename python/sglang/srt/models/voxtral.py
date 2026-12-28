@@ -22,7 +22,7 @@ from sglang.srt.layers.linear import (
     QKVParallelLinear,
     RowParallelLinear,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.managers.mm_utils import (
     general_mm_embed_routine,
     pad_mm_tokens,
@@ -114,10 +114,7 @@ class VoxtralWhisperEncoderLayer(nn.Module):
             quant_config=quant_config,
         )
         self.self_attn_layer_norm = nn.LayerNorm(embed_dim)
-        self.activation_fn = get_act_fn(
-            getattr(config, "activation_function", "gelu"),
-            quant_config=quant_config,
-        )
+        self.activation_fn = get_act_fn(getattr(config, "activation_function", "gelu"))
         self.fc1 = ColumnParallelLinear(embed_dim, config.encoder_ffn_dim)
         self.fc2 = RowParallelLinear(config.encoder_ffn_dim, embed_dim)
         self.final_layer_norm = nn.LayerNorm(embed_dim)

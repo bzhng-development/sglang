@@ -9,8 +9,6 @@ from sglang.test.ci.ci_register import register_npu_ci
 
 register_npu_ci(est_time=1, suite="extra-a-test-npu")
 
-# Initialize the quantization registry as in model-config loading.
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.moe.activation import (
     NPUSwigluMxfp8Quant,
 )

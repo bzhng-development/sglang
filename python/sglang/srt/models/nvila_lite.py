@@ -16,7 +16,7 @@ from transformers.models.siglip import SiglipVisionConfig, SiglipVisionModel
 import sglang.srt.layers.utils as utils
 import sglang.srt.managers.mm_utils as mm_utils
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.managers.mm_utils import pad_mm_tokens
 from sglang.srt.managers.req_types import MultimodalDataItem, MultimodalInputs
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch

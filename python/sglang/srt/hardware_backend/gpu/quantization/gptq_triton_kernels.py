@@ -19,7 +19,7 @@ from sglang.kernels.ops.quantization.gptq_triton import (
 from sglang.srt.layers.quantization.utils import replace_parameter
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
 
 SUPPORTED_GROUP_SIZES = {-1, 32, 64, 128, 256}
 

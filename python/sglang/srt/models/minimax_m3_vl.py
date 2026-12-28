@@ -13,7 +13,7 @@ from sglang.srt.layers.moe.utils import (
     get_moe_a2a_backend,
     get_num_fused_shared_experts,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.vision import resolve_vision_quant_config
 from sglang.srt.layers.utils import PPMissingLayer
 from sglang.srt.layers.utils.common import add_prefix, get_layer_id

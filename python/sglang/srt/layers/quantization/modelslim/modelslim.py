@@ -14,7 +14,7 @@ from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
 )
 from sglang.srt.layers.moe.moe_runner import MoeRunner, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, get_moe_runner_backend
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
@@ -610,7 +610,7 @@ class ModelSlimConfig(QuantizationConfig):
         Raises:
             ValueError: A nested mapping group other than "model" is present.
         """
-        from sglang.srt.layers.quantization.utils import _FALLBACK_FUSED_SHARDS
+        from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
 
         mapping = self.packed_modules_mapping
 
@@ -628,7 +628,7 @@ class ModelSlimConfig(QuantizationConfig):
 
         for candidates in (
             mapping,
-            _FALLBACK_FUSED_SHARDS,
+            FALLBACK_FUSED_SHARDS,
             self._HARDCODED_PACKED_MODULES,
         ):
             if name not in candidates:
@@ -1109,9 +1109,6 @@ class ModelSlimConfig(QuantizationConfig):
 
         assert is_skipped is not None
         return is_skipped
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 class ModelSlimKVCacheMethod(QuantizeMethodBase):

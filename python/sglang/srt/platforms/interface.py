@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     import torch
 
     from sglang.srt.layers.moe.expert_executor import MoeExpertExecutorContext
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
     from sglang.srt.managers.io_struct import ProfileReq
     from sglang.srt.model_executor.runner_backend.base_breakable_graph_backend import (
         BaseBreakableGraphBackend,

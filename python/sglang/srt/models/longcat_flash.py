@@ -78,7 +78,7 @@ from sglang.srt.layers.moe.utils import (
     get_moe_ascend_ops_config,
 )
 from sglang.srt.layers.n_gram_embedding import NgramEmbedding
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.fp8_utils import (
     block_quant_dequant,
     block_quant_to_tensor_quant,

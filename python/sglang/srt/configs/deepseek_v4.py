@@ -5,7 +5,7 @@ from typing import Dict, List, Optional
 
 from transformers import PretrainedConfig
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 
 logger = logging.getLogger(__name__)
 

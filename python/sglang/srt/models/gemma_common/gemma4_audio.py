@@ -39,7 +39,7 @@ from sglang.srt.layers.clippable_linear import (
 )
 from sglang.srt.layers.layernorm import Gemma4RMSNorm
 from sglang.srt.layers.linear import RowParallelLinear
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils.common import add_prefix, set_weight_attrs
 from sglang.srt.layers.utils.layer_list import make_layers
 from sglang.srt.models.gemma_common.audio_attention import (

@@ -17,7 +17,7 @@ from sglang.srt.hardware_backend.npu.quantization.moe_utils import (
     create_ascend_moe_runner,
     process_npu_fp4_expert_weights,
 )
-from sglang.srt.layers.quantization.base_config import FusedMoEMethodBase
+from sglang.srt.layers.quantization.base import FusedMoEMethodBase
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:

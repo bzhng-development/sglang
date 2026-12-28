@@ -4,8 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp4Config
-from sglang.srt.layers.quantization.utils import is_layer_skipped
 from sglang.srt.models import kimi_k3
 from sglang.srt.models.kimi_k3 import (
     KimiK3ForConditionalGeneration,

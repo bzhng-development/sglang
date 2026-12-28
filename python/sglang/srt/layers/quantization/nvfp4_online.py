@@ -15,12 +15,13 @@ import torch
 from sglang.srt.environ import envs
 from sglang.srt.layers.moe import get_moe_runner_backend
 from sglang.srt.layers.parameter import ModelWeightParameter
-from sglang.srt.layers.quantization.base_config import LinearMethodBase
+from sglang.srt.layers.quantization.base import LinearMethodBase
 from sglang.srt.layers.quantization.fp4_utils import get_fp4_gemm_runner_backend
 from sglang.srt.layers.quantization.fp8_utils import (
     block_quant_dequant,
     inverse_transform_scale_ue8m0,
 )
+from sglang.srt.layers.quantization.matching import is_layer_skipped, module_path_match
 from sglang.srt.layers.quantization.modelopt_quant import (
     FP4_GEMM_ALIGNMENT,
     ModelOptFp4Config,
@@ -29,11 +30,7 @@ from sglang.srt.layers.quantization.modelopt_quant import (
     fp4_gemm,
 )
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import (
-    _module_path_match,
-    is_layer_skipped,
-    per_tensor_dequantize,
-)
+from sglang.srt.layers.quantization.utils import per_tensor_dequantize
 from sglang.srt.layers.utils.common import copy_or_rebind_param
 from sglang.srt.utils.common import temp_set_env
 
@@ -149,7 +146,7 @@ class NvFp4OnlineConfig(ModelOptQuantConfig):
 
     def _is_fp4_ignored(self, prefix: str) -> bool:
         return any(
-            _module_path_match(ignored, prefix) for ignored in self.fp4_ignored_layers
+            module_path_match(ignored, prefix) for ignored in self.fp4_ignored_layers
         ) or is_layer_skipped(
             prefix, self.fp4_ignored_layers, self.packed_modules_mapping
         )

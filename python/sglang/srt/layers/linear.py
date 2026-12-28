@@ -48,7 +48,7 @@ from sglang.srt.utils import is_cpu, is_hip, is_npu
 
 if TYPE_CHECKING:
     from sglang.srt.distributed.parallel_state import GroupCoordinator
-    from sglang.srt.layers.quantization.base_config import (
+    from sglang.srt.layers.quantization.base import (
         QuantizationConfig,
         QuantizeMethodBase,
     )

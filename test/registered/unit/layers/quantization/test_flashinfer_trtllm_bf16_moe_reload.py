@@ -19,6 +19,9 @@ from unittest.mock import patch
 
 import torch
 
+# The reload path imports this lazily. patch.dict(sys.modules) would drop it again
+# and its next import would register the MoE converters twice.
+import sglang.srt.lora.layers  # noqa: F401
 from sglang.srt.configs.load_config import LoadConfig
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod

@@ -7,10 +7,10 @@ import inspect
 
 import torch
 
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     QuantizationConfig as SRTQuantizationConfig,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     QuantizeMethodBase as SRTQuantizeMethodBase,
 )
 
@@ -40,9 +40,6 @@ class QuantizationConfig(SRTQuantizationConfig):
     supports_quantized_cpu_load: bool = False
     quantize_weights_on_load: bool = False
     supports_streaming_cpu_offload: bool = True
-
-    def get_scaled_act_names(self) -> list[str]:
-        return []
 
     def supports_input_partition(
         self, prefix: str, input_size_per_partition: int

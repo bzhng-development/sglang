@@ -20,7 +20,7 @@ import torch
 from torch import nn
 
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.rocm_muse_spark.fused_post_expert_norm_weighted_sum_trtllm import (
     FusedPostExpertNormWeightedSumTRTLLM,
 )

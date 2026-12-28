@@ -13,15 +13,15 @@ from torch.nn import Module
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
 from sglang.srt.layers.moe.moe_runner.triton import TritonMoeQuantInfo
 from sglang.srt.layers.parameter import BlockQuantScaleParameter, ModelWeightParameter
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
 )
 from sglang.srt.layers.quantization.int8_utils import apply_w8a8_block_int8_linear
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import is_layer_skipped
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:
@@ -114,9 +114,6 @@ class BlockInt8Config(QuantizationConfig):
         elif isinstance(layer, FusedMoE):
             return BlockInt8MoEMethod(self)
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 class BlockInt8LinearMethod(LinearMethodBase):

@@ -10,7 +10,7 @@ import torch
 from huggingface_hub import snapshot_download
 
 from sglang.srt.configs.model_config import ModelConfig
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )

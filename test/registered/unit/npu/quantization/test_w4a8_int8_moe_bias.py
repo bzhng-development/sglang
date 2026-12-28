@@ -8,9 +8,6 @@ from sglang.test.ci.ci_register import register_npu_ci
 
 register_npu_ci(est_time=1, suite="extra-a-test-npu")
 
-# Initialize the quantization package before the NPU backend to avoid its
-# base_config / linear_method_npu circular import on a cold interpreter.
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
     NPUW4A8Int8MoEMethod,
 )

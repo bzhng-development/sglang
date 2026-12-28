@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, Optional, Tuple
 
 import torch
 from torch.nn.parameter import Parameter
@@ -42,7 +42,7 @@ from sglang.srt.layers.moe.utils import (
     get_moe_runner_backend,
     route_dropped_experts_to_local,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
@@ -50,7 +50,7 @@ from sglang.srt.layers.quantization.base_config import (
 from sglang.srt.layers.quantization.batch_invariant_quant import (
     use_flashinfer_bi_quantizers,
 )
-from sglang.srt.layers.quantization.utils import is_layer_skipped
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import (
     get_exec,
@@ -432,9 +432,6 @@ class Mxfp4Config(QuantizationConfig):
             if self.is_checkpoint_mxfp4_serialized:
                 raise NotImplementedError("Mxfp4 attention layer is not implemented")
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 class Mxfp4MoEMethod(FusedMoEMethodBase):

@@ -159,7 +159,7 @@ import torch
 from transformers import LlamaConfig
 from typing import Optional
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
 
 from sglang.srt.models.llama import LlamaForCausalLM
@@ -373,7 +373,7 @@ Inside `llama_wrapper.py`, write your model and include `EntryClass`:
 import torch
 from typing import Optional
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
 from sglang.srt.models.llama import LlamaForCausalLM
 

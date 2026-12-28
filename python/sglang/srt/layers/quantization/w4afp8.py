@@ -7,14 +7,14 @@ import torch
 from torch.nn import Module
 from torch.nn.parameter import Parameter
 
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
 )
 from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import is_layer_skipped
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:
@@ -107,9 +107,6 @@ class W4AFp8Config(QuantizationConfig):
         elif isinstance(layer, FusedMoE):
             return W4AFp8MoEMethod(self)
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 def interleave_scales(scales: torch.Tensor) -> torch.Tensor:

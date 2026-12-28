@@ -19,7 +19,7 @@ import torch
 from transformers import DeepseekV3Config
 
 from sglang.srt.layers.linear import LinearBase
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.unquant import (
     UnquantizedEmbeddingMethod,
     UnquantizedLinearMethod,
@@ -65,9 +65,6 @@ class _Fp8KvCheckpoint(QuantizationConfig):
     @classmethod
     def from_config(cls, config):
         return cls()
-
-    def get_scaled_act_names(self):
-        return []
 
     def get_quant_method(self, layer, prefix):
         if isinstance(layer, LinearBase):

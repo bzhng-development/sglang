@@ -37,7 +37,7 @@ from transformers.models.llava.modeling_llava import LlavaMultiModalProjector
 
 # leave till last and symbol only in case circular import
 import sglang.srt.models as sgl_models
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.managers.mm_utils import general_mm_embed_routine
 from sglang.srt.managers.req_types import MultimodalDataItem, MultimodalInputs

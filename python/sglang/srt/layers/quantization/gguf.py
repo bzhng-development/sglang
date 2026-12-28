@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import warnings
 from functools import partial
-from typing import TYPE_CHECKING, Any, List, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import gguf
 import torch
@@ -23,7 +23,7 @@ from sglang.srt.layers.moe.moe_runner.triton_utils.moe_align_block_size import (
     moe_align_block_size,
 )
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, get_moe_runner_backend
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -100,9 +100,6 @@ class GGUFConfig(QuantizationConfig):
 
     def __repr__(self) -> str:
         return "GGUFConfig()"
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
     def get_name(self) -> str:
         return "gguf"

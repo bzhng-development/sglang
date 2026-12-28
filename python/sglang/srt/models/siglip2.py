@@ -39,7 +39,7 @@ from sglang.srt.layers.linear import (
     ColumnParallelLinear,
     RowParallelLinear,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.model_loader.weight_utils import default_weight_loader
 

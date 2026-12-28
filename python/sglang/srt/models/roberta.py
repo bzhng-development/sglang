@@ -8,7 +8,7 @@ from torch import nn
 
 from sglang.srt.hf_transformers import download_from_hf
 from sglang.srt.layers.pooler import CrossEncodingPooler, Pooler, PoolingType
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.sparse_pooler import SparsePooler
 from sglang.srt.layers.vocab_parallel_embedding import VocabParallelEmbedding
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch

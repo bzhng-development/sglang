@@ -23,7 +23,7 @@ if TYPE_CHECKING:
         CombineInput,
         StandardDispatchOutput,
     )
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
 
 awq_marlin_moe_repack = None
 awq_marlin_repack = None

@@ -8,9 +8,6 @@ from unittest.mock import MagicMock, patch
 
 import torch
 
-# Initialize the quantization package first: linear_method_npu imports
-# base_config -> quantization.__init__ -> modelslim -> linear_method_npu.
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.layers.linear import RowParallelLinear
 from sglang.test.ci.ci_register import register_npu_ci
 from sglang.test.test_utils import CustomTestCase

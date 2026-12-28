@@ -36,7 +36,7 @@ from sglang.srt.layers.parameter import (
     PerTensorScaleParameter,
     RowvLLMParameter,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -65,11 +65,11 @@ from sglang.srt.layers.quantization.marlin_utils_fp4 import (
 from sglang.srt.layers.quantization.marlin_utils_fp8 import (
     prepare_fp8_layer_for_marlin,
 )
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.row_fp8_weights import is_row_fp8_checkpoint
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.layers.quantization.utils import (
     convert_to_channelwise,
-    is_layer_skipped,
     per_tensor_dequantize,
     requantize_with_max_scale,
     swizzle_blockscale,
@@ -403,9 +403,6 @@ class ModelOptQuantConfig(QuantizationConfig):
     @classmethod
     def get_config_filenames(cls) -> List[str]:
         return ["hf_quant_config.json"]
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
     def apply_weight_name_mapper(self, hf_to_sglang_mapper: WeightsMapper):
         # Map excluded module patterns from HF layout to sglang layout.

@@ -30,7 +30,7 @@ from sglang.multimodal_gen.runtime.pipelines_core.stages.model_specific_stages.l
     llada_image_text_encoder_quantization,
 )
 from sglang.srt.layers.quantization.fp8 import Fp8Config
-from sglang.srt.layers.quantization.utils import is_layer_skipped
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 
 
 class TestLLaDAImageConfig(unittest.TestCase):

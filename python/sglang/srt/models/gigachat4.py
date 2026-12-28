@@ -23,7 +23,7 @@ from sglang.srt.layers.aux_hidden_states import (
 )
 from sglang.srt.layers.layer_boundary import get_attn_tp_context
 from sglang.srt.layers.layer_boundary.residual import batch as residual_batch
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
 from sglang.srt.models.gigachat35 import (
     GigaChat35DecoderLayer,

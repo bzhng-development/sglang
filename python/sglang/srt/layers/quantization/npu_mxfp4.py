@@ -7,9 +7,10 @@ from typing import Optional
 
 import torch
 
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     QuantizeMethodBase,
 )
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.npu_mxfp4_utils import (
     MXFP4_BLOCK_SIZE,
     NpuMxfp4ConfigBase,
@@ -19,7 +20,6 @@ from sglang.srt.layers.quantization.unquant import (
     UnquantizedFusedMoEMethod,
     UnquantizedLinearMethod,
 )
-from sglang.srt.layers.quantization.utils import is_layer_skipped
 from sglang.srt.utils import is_npu
 
 logger = logging.getLogger(__name__)

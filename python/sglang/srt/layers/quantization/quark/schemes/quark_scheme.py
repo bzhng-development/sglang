@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Optional
 import torch
 
 from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.base_scheme import BaseLinearScheme, BaseMoEScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme, BaseMoEScheme
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput

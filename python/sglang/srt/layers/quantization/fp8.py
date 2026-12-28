@@ -58,7 +58,7 @@ from sglang.srt.layers.parameter import (
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -102,6 +102,7 @@ from sglang.srt.layers.quantization.marlin_utils_fp8 import (
     prepare_fp8_layer_for_marlin,
     prepare_moe_fp8_layer_for_marlin,
 )
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.mxfp8_block_convert import (
     mxfp8_block_convert_required,
 )
@@ -116,7 +117,6 @@ from sglang.srt.layers.quantization.unquant import (
 from sglang.srt.layers.quantization.utils import (
     all_close_1d,
     convert_to_channelwise,
-    is_layer_skipped,
     per_tensor_dequantize,
     requantize_with_max_scale,
 )
@@ -643,9 +643,6 @@ class Fp8Config(QuantizationConfig):
         elif isinstance(layer, RadixAttention):
             return Fp8KVCacheMethod(self)
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
     def apply_weight_name_mapper(self, hf_to_sglang_mapper: WeightsMapper):
         if self.ignored_layers:

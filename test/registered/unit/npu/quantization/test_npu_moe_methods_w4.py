@@ -7,7 +7,6 @@ import numpy as np
 import torch
 import torch_npu
 
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.moe import standard_dispatch
 from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
     NPUW4A4Int4MoEMethod,

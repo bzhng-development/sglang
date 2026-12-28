@@ -96,7 +96,7 @@ from sglang.srt.layers.qk_norm import (
     fused_qk_gemma_rmsnorm,
     fused_qk_gemma_rmsnorm_with_gate,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.row_fp8_weights import (
     expand_row_scale_weights,
     get_row_fp8_precision,

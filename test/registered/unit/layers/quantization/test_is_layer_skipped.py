@@ -1,7 +1,7 @@
 import unittest
 
 from sglang.srt.layers.quantization.awq.awq import AWQConfig, is_layer_skipped_awq
-from sglang.srt.layers.quantization.utils import is_layer_skipped
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 

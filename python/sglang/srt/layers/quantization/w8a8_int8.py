@@ -16,7 +16,7 @@ from sglang.srt.layers.amx_utils import (
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
 from sglang.srt.layers.moe.moe_runner.triton import TritonMoeQuantInfo
 from sglang.srt.layers.parameter import ChannelQuantScaleParameter, ModelWeightParameter
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -120,9 +120,6 @@ class W8A8Int8Config(QuantizationConfig):
         elif isinstance(layer, FusedMoE):
             return W8A8Int8MoEMethod(self)
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 class W8A8Int8LinearMethod(LinearMethodBase):

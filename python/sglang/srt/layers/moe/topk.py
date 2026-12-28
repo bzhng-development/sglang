@@ -100,7 +100,7 @@ from sglang.srt.utils.aiter import use_aiter
 _SGLANG_EXPERIMENTAL_LORA_OPTI = envs.SGLANG_EXPERIMENTAL_LORA_OPTI.get()
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
 
 
 logger = logging.getLogger(__name__)

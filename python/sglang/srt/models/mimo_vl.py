@@ -17,7 +17,7 @@ from sglang.srt.layers.attention.vision import (
     prepare_vision_attention_metadata,
 )
 from sglang.srt.layers.layernorm import RMSNorm
-from sglang.srt.layers.quantization import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.models.qwen2_5_vl import (
     Qwen2_5_VisionPatchMerger,

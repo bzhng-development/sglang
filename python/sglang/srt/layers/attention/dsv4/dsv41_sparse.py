@@ -24,7 +24,7 @@ from sglang.kernels.ops.quantization.fp4_fake_quant import (
     fake_quant_fp4,
 )
 from sglang.srt.layers.linear import ReplicatedLinear
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.runtime_context import get_platform
 from sglang.srt.speculative.ragged_verify import ragged_verify_token_rows

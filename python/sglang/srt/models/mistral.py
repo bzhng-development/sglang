@@ -22,7 +22,7 @@ import torch
 from transformers import LlavaConfig
 from transformers.models.mistral3.modeling_mistral3 import Mistral3MultiModalProjector
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.managers.req_types import MultimodalDataItem
 from sglang.srt.models.llama import LlamaForCausalLM
 from sglang.srt.models.llava import LlavaForConditionalGeneration

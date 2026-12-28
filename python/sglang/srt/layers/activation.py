@@ -15,7 +15,6 @@
 
 import logging
 import math
-from typing import Optional
 
 import torch
 import torch.nn as nn
@@ -24,16 +23,13 @@ from transformers import PretrainedConfig
 
 from sglang.kernels.arch import current_arch
 from sglang.kernels.fused_op import BaseFusedOp
-from sglang.srt.distributed import divide
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
-from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.model_executor.cuda_graph_config import (
     Backend,
     Phase,
     check_cuda_graph_backend,
 )
-from sglang.srt.runtime_context import get_exec, get_parallel, publish_role
+from sglang.srt.runtime_context import get_exec, publish_role
 from sglang.srt.utils import (
     cpu_has_amx_support,
     is_cuda,
@@ -61,7 +57,7 @@ _use_aiter = use_aiter()
 # kernels/jit/csrc/elementwise/activation.cuh). Route unaligned shapes to the
 # sgl_kernel implementation (e.g. DeepSeek-V2-Lite dense 10944/8 = 1368 at
 # tp8, 1368 % 16 != 0).
-_jit_act_max_vec_bytes: Optional[int] = None
+_jit_act_max_vec_bytes: int | None = None
 
 
 def _jit_act_supported(out: torch.Tensor) -> bool:
@@ -492,48 +488,6 @@ class XIELU(BaseFusedOp):
         return self._xielu_python(input)
 
 
-class ScaledActivation(nn.Module):
-    """An activation function with post-scale parameters.
-
-    This is used for some quantization methods like AWQ.
-    """
-
-    def __init__(
-        self,
-        act_module: nn.Module,
-        intermediate_size: int,
-        input_is_parallel: bool = True,
-        params_dtype: Optional[torch.dtype] = None,
-    ):
-        super().__init__()
-        self.act = act_module
-        self.input_is_parallel = input_is_parallel
-        if input_is_parallel:
-            self.tp_rank = get_parallel().tp_rank
-            tp_size = get_parallel().tp_size
-            intermediate_size_per_partition = divide(intermediate_size, tp_size)
-        else:
-            intermediate_size_per_partition = intermediate_size
-        if params_dtype is None:
-            params_dtype = torch.get_default_dtype()
-        self.scales = nn.Parameter(
-            torch.empty(intermediate_size_per_partition, dtype=params_dtype)
-        )
-        set_weight_attrs(self.scales, {"weight_loader": self.weight_loader})
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.act(x) / self.scales
-
-    def weight_loader(self, param: nn.Parameter, loaded_weight: torch.Tensor):
-        param_data = param.data
-        if self.input_is_parallel:
-            shard_size = param_data.shape[0]
-            start_idx = self.tp_rank * shard_size
-            loaded_weight = loaded_weight.narrow(0, start_idx, shard_size)
-        assert param_data.shape == loaded_weight.shape
-        param_data.copy_(loaded_weight)
-
-
 _ACTIVATION_REGISTRY = {
     "gelu": nn.GELU(),
     "gelu_pytorch_tanh": nn.GELU(approximate="tanh"),
@@ -543,28 +497,12 @@ _ACTIVATION_REGISTRY = {
 }
 
 
-def get_act_fn(
-    act_fn_name: str,
-    quant_config: Optional[QuantizationConfig] = None,
-    intermediate_size: Optional[int] = None,
-    input_is_parallel: bool = True,
-    params_dtype: Optional[torch.dtype] = None,
-) -> nn.Module:
+def get_act_fn(act_fn_name: str) -> nn.Module:
     """Get an activation function by name."""
     act_fn_name = act_fn_name.lower()
     if act_fn_name not in _ACTIVATION_REGISTRY:
         raise ValueError(f"Activation function {act_fn_name!r} is not supported.")
-
-    act_fn = _ACTIVATION_REGISTRY[act_fn_name]
-    if quant_config is not None and act_fn_name in quant_config.get_scaled_act_names():
-        if intermediate_size is None:
-            raise ValueError(
-                "intermediate_size must be specified for scaled activation functions."
-            )
-        return ScaledActivation(
-            act_fn, intermediate_size, input_is_parallel, params_dtype
-        )
-    return act_fn
+    return _ACTIVATION_REGISTRY[act_fn_name]
 
 
 def get_cross_encoder_activation_function(config: PretrainedConfig):

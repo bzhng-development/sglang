@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Optional
 import torch
 
 from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.base_scheme import BaseLinearScheme, BaseMoEScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme, BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:

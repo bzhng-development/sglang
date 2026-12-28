@@ -141,14 +141,12 @@ class TestSailDeepGemmFusedMoE(CustomTestCase):
         return quant, (amax / 127).squeeze(-1)
 
     def _build_layer(self, w1, w2, mode, quant):
-        from sglang.srt.layers.quantization import get_quantization_config
+        from sglang.srt.layers.quantization.registry import config_type
 
         if mode == "int8":
-            config = get_quantization_config("w8a8_int8")(
-                {"quant_method": "compressed-tensors"}
-            )
+            config = config_type("w8a8_int8")({"quant_method": "compressed-tensors"})
         elif mode == "fp8":
-            config = get_quantization_config("fp8")(
+            config = config_type("fp8")(
                 is_checkpoint_fp8_serialized=True,
                 weight_block_size=[128, 128],
                 activation_scheme="dynamic",
@@ -156,7 +154,7 @@ class TestSailDeepGemmFusedMoE(CustomTestCase):
                 use_mxfp8=False,
             )
         elif mode in ("fp4", "w4a16"):
-            config = get_quantization_config("mxfp4")(
+            config = config_type("mxfp4")(
                 is_checkpoint_mxfp4_serialized=True, ignored_layers=[]
             )
         else:

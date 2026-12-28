@@ -70,9 +70,9 @@ def _random_weights(num_experts: int, hidden: int, intermediate: int):
 
 def test_cutlass_adapter_import_does_not_require_flashinfer(monkeypatch):
     module_name = "sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe"
-    # Load the package before blocking FlashInfer so this test isolates the
-    # adapter import exercised by non-CUDA backends.
-    importlib.import_module("sglang.srt.layers.quantization")
+    # Load the adapter's dependencies before blocking FlashInfer so this test
+    # isolates the adapter import exercised by non-CUDA backends.
+    importlib.import_module(module_name)
     cached_module = sys.modules.pop(module_name, None)
     real_import = builtins.__import__
 

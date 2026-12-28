@@ -18,7 +18,7 @@ from sglang.srt.layers.moe import (
 )
 from sglang.srt.layers.moe.moe_runner.triton import TritonMoeQuantInfo
 from sglang.srt.layers.quantization.awq import AWQConfig
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
@@ -117,9 +117,6 @@ class MoeWNA16Config(QuantizationConfig):
     @classmethod
     def get_config_filenames(cls) -> List[str]:
         return ["quantize_config.json"]
-
-    def get_scaled_act_names(self) -> List[str]:
-        raise NotImplementedError
 
     @classmethod
     def from_config(cls, config: Dict[str, Any]) -> MoeWNA16Config:

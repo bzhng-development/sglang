@@ -7,7 +7,7 @@ from unittest.mock import patch
 import torch
 
 from sglang.srt.layers.linear import LinearBase
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.models.granitemoehybrid import GraniteMoeHybridForCausalLM
 from sglang.srt.runtime_context import get_parallel, reset_context
@@ -43,9 +43,6 @@ class _PlainQuantConfig(QuantizationConfig):
     @classmethod
     def from_config(cls, config):
         return cls()
-
-    def get_scaled_act_names(self):
-        return []
 
     def get_quant_method(self, layer, prefix):
         if isinstance(layer, LinearBase):

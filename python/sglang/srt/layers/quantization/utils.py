@@ -5,19 +5,20 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from fractions import Fraction
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any
 
 import numpy
 import torch
 
 from sglang.kernels.ops.quantization.fp8_kernel import scaled_fp8_quant
+from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
 
 
 def get_scalar_types():
@@ -47,29 +48,7 @@ def get_scalar_types():
 ScalarType, scalar_types = get_scalar_types()
 
 
-def _module_path_match(ignored: str, prefix: str) -> bool:
-    # Match on dotted module-path boundaries so that `mlp.gate` does NOT
-    # match `mlp.gate_up_proj`. Needed for quant configs (e.g. Qwen3.6-FP8)
-    # whose `modules_to_not_convert` lists MoE-template names like `mlp.gate`
-    # that collide with fused dense MLP names by plain substring.
-    ignored = ignored.rstrip(".")
-    prefix = prefix.rstrip(".")
-    if ignored == prefix:
-        return True
-    if prefix.startswith(ignored + "."):
-        return True
-    return ("." + ignored + ".") in ("." + prefix + ".")
-
-
-# Known fused-linear -> shard names. Used as a fallback when the quant
-# config doesn't ship packed_modules_mapping (typical for HF FP8 configs).
-_FALLBACK_FUSED_SHARDS: Mapping[str, List[str]] = {
-    "qkv_proj": ["q_proj", "k_proj", "v_proj"],
-    "gate_up_proj": ["gate_proj", "up_proj"],
-}
-
-
-def reads_scoped_fused_shards(quant_config: Optional[QuantizationConfig]) -> bool:
+def reads_scoped_fused_shards(quant_config: QuantizationConfig | None) -> bool:
     # Configs whose fused-layer lookup honors dotted packed_modules_mapping
     # keys (AWQ's is_layer_skipped_awq, AutoRound's first-match fusion loop).
     from sglang.srt.layers.quantization.auto_round import AutoRoundConfig
@@ -84,16 +63,16 @@ def reads_scoped_fused_shards(quant_config: Optional[QuantizationConfig]) -> boo
 # GPTQ dynamic negative rules reference checkpoint-side shard names, including
 # split GDN projections (`in_proj_qkv`/`in_proj_z` and `in_proj_b`/`in_proj_a`)
 # that are fused into `in_proj_qkvz` and `in_proj_ba` in SGLang.
-_DYNAMIC_FUSED_SHARDS: Mapping[str, List[str]] = {
-    **_FALLBACK_FUSED_SHARDS,
+_DYNAMIC_FUSED_SHARDS: Mapping[str, Sequence[str]] = {
+    **FALLBACK_FUSED_SHARDS,
     "in_proj_qkvz": ["in_proj_qkv", "in_proj_z"],
     "in_proj_ba": ["in_proj_b", "in_proj_a"],
 }
 
 
 def resolve_dynamic_fused_shards(
-    config: Optional[QuantizationConfig], proj_name: str
-) -> Optional[List[str]]:
+    config: QuantizationConfig | None, proj_name: str
+) -> list[str] | None:
     packed_mapping = getattr(config, "packed_modules_mapping", None)
     if isinstance(packed_mapping, Mapping) and proj_name in packed_mapping:
         candidate = packed_mapping[proj_name]
@@ -105,71 +84,9 @@ def resolve_dynamic_fused_shards(
     return list(shards) if shards is not None else None
 
 
-def is_layer_skipped(
-    prefix: str,
-    ignored_layers: List[str],
-    fused_mapping: Mapping[str, List[str]] = MappingProxyType({}),
-) -> bool:
-    # prefix: model.layers.0.self_attn.q_proj
-    # proj_name: q_proj
-    proj_name = prefix.split(".")[-1]
-
-    # Fused layers like gate_up_proj or qkv_proj will not be fused
-    # in the safetensors checkpoint. So, we convert the name
-    # from the fused version to unfused + check to make sure that
-    # each shard of the fused layer has the same scheme.
-    effective_fused = (
-        fused_mapping if proj_name in fused_mapping else _FALLBACK_FUSED_SHARDS
-    )
-    if proj_name in effective_fused:
-        # Some configs list the fused layer itself (Step-3.5-Flash-FP8 writes
-        # model.layers.0.self_attn.qkv_proj), which covers every shard.
-        if any(_module_path_match(ignored, prefix) for ignored in ignored_layers):
-            return True
-        shard_prefixes = [
-            prefix.replace(proj_name, shard_proj_name)
-            for shard_proj_name in effective_fused[proj_name]
-        ]
-
-        is_skipped = None
-        for shard_prefix in shard_prefixes:
-            is_shard_skipped = any(
-                _module_path_match(ignored, shard_prefix) for ignored in ignored_layers
-            )
-
-            if is_skipped is None:
-                is_skipped = is_shard_skipped
-            elif is_shard_skipped != is_skipped:
-                raise ValueError(
-                    f"Detected some but not all shards of {prefix} "
-                    "are quantized. All shards of fused layers "
-                    "to have the same precision."
-                )
-    else:
-        is_skipped = any(
-            _module_path_match(ignored, prefix) for ignored in ignored_layers
-        )
-        if "gate_up_proj" in prefix:
-            prefix_gate = prefix.replace("gate_up_proj", "gate_proj")
-            prefix_up = prefix.replace("gate_up_proj", "up_proj")
-            if prefix_gate in ignored_layers and prefix_up in ignored_layers:
-                is_skipped = True
-        elif "experts" in prefix:
-            # Expert names can include full module paths; keep coarse prefix matches
-            # (e.g., "model.layers.{i}.") while also checking expert-specific entries.
-            is_skipped = is_skipped or any(
-                prefix in layer_name
-                for layer_name in ignored_layers
-                if "experts" in layer_name
-            )
-
-    assert is_skipped is not None
-    return is_skipped
-
-
 def per_tensor_dequantize(
     tensor: torch.Tensor,
-    inv_scale: Union[float, torch.Tensor],
+    inv_scale: float | torch.Tensor,
     *,
     dtype: torch.dtype = torch.float16,
 ) -> torch.Tensor:
@@ -184,8 +101,8 @@ def all_close_1d(x: torch.Tensor) -> bool:
 
 
 def convert_to_channelwise(
-    weight_scale: torch.Tensor, logical_widths: List[int]
-) -> Tuple[torch.Tensor, torch.Tensor]:
+    weight_scale: torch.Tensor, logical_widths: list[int]
+) -> tuple[torch.Tensor, torch.Tensor]:
     # Create channelwise buffer
     weight_scale_channel = torch.empty(
         (sum(logical_widths), 1), dtype=torch.float32, device=weight_scale.device
@@ -207,8 +124,8 @@ def convert_to_channelwise(
 
 
 def requantize_with_max_scale(
-    weight: torch.Tensor, weight_scale: torch.Tensor, logical_widths: List[int]
-) -> Tuple[torch.Tensor, torch.Tensor]:
+    weight: torch.Tensor, weight_scale: torch.Tensor, logical_widths: list[int]
+) -> tuple[torch.Tensor, torch.Tensor]:
     # Max scale to be used for requanitzation.
     max_w_scale = weight_scale.max()
 
@@ -249,7 +166,7 @@ def update_tensor_inplace(old: torch.Tensor, new: torch.Tensor) -> None:
 # Newly generated tensors need to replace existing tensors that are
 # already registered as parameters by vLLM (and won't be freed)
 def replace_parameter(
-    mod: torch.nn.Module, name: str, new: Union[torch.Tensor, torch.nn.Parameter]
+    mod: torch.nn.Module, name: str, new: torch.Tensor | torch.nn.Parameter
 ) -> None:
 
     old = getattr(mod, name)
@@ -320,7 +237,7 @@ def _normalize_dynamic_override_value(value: Any) -> Any:
 
 def _get_effective_dynamic_override_value(
     config: QuantizationConfig,
-    override_dict: Optional[Mapping[str, Any]],
+    override_dict: Mapping[str, Any] | None,
     key: str,
 ) -> Any:
     if override_dict is not None and key in override_dict:
@@ -341,12 +258,12 @@ def _get_effective_dynamic_override_value(
 
 
 def _get_single_dynamic_override(
-    dynamic: Dict[str, Dict[str, Union[int, bool]]],
+    dynamic: dict[str, dict[str, int | bool]],
     fused_name: str,
     target_name: str,
-    key: Optional[str] = None,
-    default_value: Union[int, bool, None] = None,
-) -> Union[Dict, int, bool, None]:
+    key: str | None = None,
+    default_value: int | bool | None = None,
+) -> dict | int | bool | None:
     for pattern, pattern_dict in dynamic.items():
         # Negative match: matched modules are excluded from quantized init
         if pattern.startswith("-:"):
@@ -371,9 +288,9 @@ def _get_single_dynamic_override(
 def get_dynamic_override(
     config: QuantizationConfig,
     layer_name: str,
-    key: Optional[str] = None,
-    default_value: Union[int, bool, None] = None,
-) -> Union[Dict, int, bool, None]:
+    key: str | None = None,
+    default_value: int | bool | None = None,
+) -> dict | int | bool | None:
     dynamic = getattr(config, "dynamic", None) or {}
     proj_name = layer_name.split(".")[-1]
     fused_shards = resolve_dynamic_fused_shards(config, proj_name)
@@ -446,7 +363,7 @@ def get_dynamic_override(
             f"Detected mixed dynamic quantization overrides across shards of {layer_name}."
         )
 
-    merged_overrides: Dict[str, Any] = {}
+    merged_overrides: dict[str, Any] = {}
     for result in shard_results:
         if isinstance(result, Mapping):
             merged_overrides.update(result)
@@ -524,7 +441,7 @@ def permute_rows(
     q_w: torch.Tensor,
     w_ref: torch.Tensor,
     group_size: int,
-    test_perm: Optional[torch.Tensor] = None,
+    test_perm: torch.Tensor | None = None,
 ):
     assert q_w.shape == w_ref.shape
 
@@ -636,7 +553,7 @@ def unpack_cols(
 def quantize_weights(
     w: torch.Tensor,
     quant_type: ScalarType,
-    group_size: Optional[int],
+    group_size: int | None,
     zero_points: bool = False,
     ref_zero_points_after_scales: bool = False,
 ):
@@ -737,7 +654,7 @@ def gptq_quantize_weights(
     quant_type: ScalarType,
     group_size: int,
     act_order: bool,
-    test_perm: Optional[torch.Tensor] = None,
+    test_perm: torch.Tensor | None = None,
 ):
     size_k, _ = w.shape
 

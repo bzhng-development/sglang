@@ -60,13 +60,14 @@ from sglang.srt.configs.model_config import (
     is_qwen3_5_mtp_draft,
 )
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization import QuantizationConfig, get_quantization_config
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.fp8 import Fp8Config
 from sglang.srt.layers.quantization.modelopt_quant import (
     ModelOptFp4Config,
     ModelOptFp8Config,
     ModelOptMixedPrecisionConfig,
 )
+from sglang.srt.layers.quantization.registry import config_type
 from sglang.srt.model_loader.checkpoint_quantization import (
     resolve_checkpoint_quant_spec,
 )
@@ -467,7 +468,7 @@ def _get_quant_config(
     packed_modules_mapping: Dict[str, List[str]],
     remap_prefix: Dict[str, str] | None = None,
 ) -> QuantizationConfig:
-    quant_cls = get_quantization_config(model_config.quantization)
+    quant_cls = config_type(model_config.quantization)
 
     # GGUF doesn't have config file
     if model_config.quantization == "gguf":

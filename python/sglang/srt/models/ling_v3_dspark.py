@@ -18,7 +18,7 @@ from sglang.srt.layers.logits_processor import (
     should_apply_lm_head_quant_method,
 )
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.radix_attention import AttentionType
 from sglang.srt.layers.utils.common import add_prefix, bind_or_assign
 from sglang.srt.layers.utils.layer_list import make_layers

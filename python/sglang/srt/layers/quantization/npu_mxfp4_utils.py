@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional
 import torch
 from typing_extensions import Self
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 
 if TYPE_CHECKING:
     from sglang.srt.layers.linear import LinearBase
@@ -68,6 +68,3 @@ class NpuMxfp4ConfigBase(QuantizationConfig):
             ignored_layers=ignored_layers,
             packed_modules_mapping=packed_modules_mapping,
         )
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []

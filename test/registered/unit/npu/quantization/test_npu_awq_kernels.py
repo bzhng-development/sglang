@@ -16,9 +16,6 @@ register_npu_ci(est_time=8, suite="extra-a-test-npu")
 
 maybe_stub_modules("sgl_kernel_npu")
 
-# Importing the quantization package first avoids a circular import between
-# awq_kernels -> moe_methods -> base_config -> quantization.__init__.
-import sglang.srt.layers.quantization  # noqa: F401, E402
 from sglang.srt.hardware_backend.npu.quantization import awq_kernels  # noqa: E402
 
 

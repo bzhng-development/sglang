@@ -13,7 +13,7 @@ from sglang.multimodal_gen.runtime.layers.quantization import QuantizationConfig
 from sglang.multimodal_gen.runtime.platforms import AttentionBackendEnum
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.base_config import (
+    from sglang.srt.layers.quantization.base import (
         QuantizationConfig as SRTQuantizationConfig,
     )
 

@@ -81,13 +81,13 @@ from sglang.srt.layers.moe.utils import (
     get_num_fused_shared_experts,
     is_moe_input_scattered_across_dp_ranks,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
 from sglang.srt.layers.quantization.fp8_utils import (
     cutlass_fp8_supported,
     use_triton_w8a8_fp8_kernel,
 )
-from sglang.srt.layers.quantization.utils import is_layer_skipped
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,

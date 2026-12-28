@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Unio
 import torch
 
 from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -327,13 +327,6 @@ class GPTQConfig(_GPTQCheckpointMixin, QuantizationConfig):
             f"dynamic={self.dynamic},"
             f"checkpoint_format={self.checkpoint_format})"
         )
-
-    def get_scaled_act_names(self) -> List[str]:
-        """Returns the activation function names that should be post-scaled.
-
-        For now, this is only used by AWQ.
-        """
-        raise NotImplementedError
 
     @classmethod
     def get_name(cls) -> str:
@@ -669,13 +662,6 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
             f"lm_head_quantized={self.lm_head_quantized}), "
             f"dynamic={self.dynamic}"
         )
-
-    def get_scaled_act_names(self) -> List[str]:
-        """Returns the activation function names that should be post-scaled.
-
-        For now, this is only used by AWQ.
-        """
-        raise NotImplementedError
 
     @classmethod
     def get_name(cls) -> str:

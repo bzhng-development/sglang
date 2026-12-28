@@ -9,8 +9,6 @@ from sglang.test.test_utils import CustomTestCase
 
 register_npu_ci(est_time=1, suite="extra-a-test-npu")
 
-# Initialize the quantization registry as in model-config loading.
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     NPUMXFP8LinearMethod,
     npu_w8a8_mxfp8_linear,

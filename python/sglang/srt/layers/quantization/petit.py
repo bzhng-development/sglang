@@ -12,18 +12,18 @@ from torch.nn.parameter import Parameter
 
 from sglang.srt.layers.linear import LinearBase
 from sglang.srt.layers.parameter import ModelWeightParameter, PerTensorScaleParameter
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     LinearMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
 )
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.petit_utils import (
     apply_petit_nvfp4_linear,
     prepare_nvfp4_layer_for_petit,
     verify_petit_nvfp4_supported,
 )
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import is_layer_skipped
 from sglang.srt.utils import is_hip
 
 _is_hip = is_hip()
@@ -126,9 +126,6 @@ class PetitNvFp4Config(QuantizationConfig):
                 return UnquantizedLinearMethod()
             return PetitNvFp4LinearMethod(self)
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 class PetitNvFp4LinearMethod(LinearMethodBase):

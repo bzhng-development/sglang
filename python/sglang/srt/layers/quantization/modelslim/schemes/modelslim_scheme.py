@@ -7,7 +7,7 @@ from typing import Optional
 
 import torch
 
-from sglang.srt.layers.quantization.base_scheme import BaseLinearScheme, BaseMoEScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme, BaseMoEScheme
 
 __all__ = ["ModelSlimLinearScheme", "ModelSlimMoEScheme"]
 

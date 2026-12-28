@@ -9,7 +9,7 @@ CPU-only unit tests for quantized checkpoints on the weight-cache path.
 
 The checkpoints are config files only, laid out like ModelOpt exports and
 gpt-oss-20b. GPU-dependent facts are set as on a B200: the platform, the mxfp4
-entry a CUDA build registers in QUANTIZATION_METHODS, and the device UUID.
+entry a CUDA build has in the quantization registry, and the device UUID.
 """
 
 import contextlib
@@ -28,8 +28,7 @@ from sglang.srt.arg_groups.model_override_base import resolving_view
 from sglang.srt.configs.device_config import DeviceConfig
 from sglang.srt.configs.load_config import LoadConfig, LoadFormat
 from sglang.srt.configs.model_config import ModelConfig
-from sglang.srt.layers.quantization import QUANTIZATION_METHODS
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config
+from sglang.srt.layers.quantization import registry
 from sglang.srt.model_executor.model_runner_components import load_model_utils
 from sglang.srt.model_loader import loader as loader_mod
 from sglang.srt.runtime_context import override_platform
@@ -389,6 +388,11 @@ def _device_uuid(device_id: int = 0) -> str:
 @contextlib.contextmanager
 def _b200():
     """A B200 node as resolution and the daemon see it."""
+    # A CUDA build registers mxfp4 (layers/quantization/registry.py).
+    specs = {
+        **registry.platform_specs(),
+        "mxfp4": "sglang.srt.layers.quantization.mxfp4:Mxfp4Config",
+    }
     with (
         override_platform(
             is_cuda=True,
@@ -397,8 +401,7 @@ def _b200():
             is_sm120=False,
             is_blackwell=True,
         ),
-        # A CUDA build registers mxfp4 (layers/quantization/__init__.py).
-        mock.patch.dict(QUANTIZATION_METHODS, {"mxfp4": Mxfp4Config}),
+        mock.patch.object(registry, "platform_specs", return_value=specs),
         mock.patch.object(daemon_mod.current_platform, "get_device_uuid", _device_uuid),
     ):
         yield

@@ -61,7 +61,7 @@ from sglang.srt.layers.moe.utils import (
     get_local_expert_weights,
     get_moe_a2a_backend,
 )
-from sglang.srt.layers.quantization import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.utils import PPMissingLayer, get_layer_id

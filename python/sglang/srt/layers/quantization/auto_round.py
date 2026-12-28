@@ -17,7 +17,7 @@ from sglang.srt.layers.quantization.auto_round_mx import (
     _from_compressed_tensors_config,
     _from_native_mxfp_config,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.utils import cpu_has_amx_support, is_cpu, is_npu, is_xpu
 
 _is_npu = is_npu()
@@ -284,13 +284,6 @@ class AutoRoundConfig(QuantizationConfig):
 
     def can_fuse_shared_expert(self) -> bool:
         return self.mx_delegate is None or self.mx_delegate.can_fuse_shared_expert()
-
-    def get_scaled_act_names(self) -> list[str]:
-        """Returns the activation function names that should be post-scaled.
-
-        For now, this is only used by AWQ.
-        """
-        raise NotImplementedError
 
     def get_layer_config(self, layer, layer_name: str):
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE

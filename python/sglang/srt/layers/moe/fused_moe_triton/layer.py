@@ -62,7 +62,7 @@ from sglang.srt.layers.moe.utils import (
     is_w4a4_mxfp4_megamoe_enabled,
     uses_per_rank_fused_shared_slots,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
 )

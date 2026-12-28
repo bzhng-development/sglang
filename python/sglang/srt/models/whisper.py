@@ -13,7 +13,7 @@ from sglang.srt.layers.linear import (
     RowParallelLinear,
 )
 from sglang.srt.layers.logits_processor import LogitsProcessor, LogitsProcessorOutput
-from sglang.srt.layers.quantization import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.radix_attention import AttentionType, RadixAttention
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
@@ -170,9 +170,7 @@ class WhisperEncoderLayer(torch.nn.Module):
         )
         self.self_attn_layer_norm = torch.nn.LayerNorm(self.embed_dim)
 
-        self.activation_fn = get_act_fn(
-            config.activation_function, quant_config=quant_config
-        )
+        self.activation_fn = get_act_fn(config.activation_function)
 
         self.fc1 = ColumnParallelLinear(
             self.embed_dim,
@@ -242,9 +240,7 @@ class WhisperDecoderLayer(torch.nn.Module):
             prefix=add_prefix("self_attn", prefix),
         )
 
-        self.activation_fn = get_act_fn(
-            config.activation_function, quant_config=quant_config
-        )
+        self.activation_fn = get_act_fn(config.activation_function)
 
         self.self_attn_layer_norm = torch.nn.LayerNorm(self.embed_dim)
         self.encoder_attn = WhisperAttention(

@@ -6,7 +6,7 @@ from __future__ import annotations
 from copy import copy
 from typing import Optional
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.fp8 import Fp8Config
 from sglang.srt.model_loader.auto_loader import WeightsMapper
 

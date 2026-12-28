@@ -14,11 +14,8 @@ from sglang.srt.layers.quantization.compressed_tensors.schemes import (
     CompressedTensorsW4A4Nvfp4MoE,
 )
 from sglang.srt.layers.quantization.fp8 import Fp8Config
-from sglang.srt.layers.quantization.utils import (
-    is_layer_skipped,
-    replace_parameter,
-    swizzle_blockscale,
-)
+from sglang.srt.layers.quantization.matching import is_layer_skipped
+from sglang.srt.layers.quantization.utils import replace_parameter, swizzle_blockscale
 from sglang.srt.runtime_context import get_platform
 from sglang.srt.utils import is_hip
 

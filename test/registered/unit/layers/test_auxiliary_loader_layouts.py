@@ -1,12 +1,10 @@
-"""Auxiliary checkpoint shards stay with the constructed activation/norm layer."""
+"""Auxiliary checkpoint shards stay with the constructed layer."""
 
 import unittest
 from types import SimpleNamespace
 
 import torch
-from torch import nn
 
-from sglang.srt.layers.activation import ScaledActivation
 from sglang.srt.models.bailing_moe_linear import BailingGroupRMSNormGate
 from sglang.srt.models.commandr import LayerNorm
 from sglang.srt.models.kimi_k3 import KimiK3DeltaAttention
@@ -20,8 +18,6 @@ from sglang.test.test_utils import CustomTestCase
 register_cuda_ci(est_time=20, stage="nightly", runner_config="1-gpu-small")
 
 KINDS = (
-    "scaled",
-    "scaled_replicated",
     "command",
     "command_replicated",
     "bailing",
@@ -33,16 +29,6 @@ KINDS = (
 
 def build_layer(kind):
     parallel = get_parallel()
-    if kind.startswith("scaled"):
-        replicated = kind.endswith("replicated")
-        module = ScaledActivation(nn.GELU(), 32, input_is_parallel=not replicated)
-        return (
-            module,
-            module.scales,
-            (32,),
-            0 if replicated else parallel.tp_rank,
-            1 if replicated else parallel.tp_size,
-        )
     if kind.startswith("command"):
         replicated = kind.endswith("replicated")
         module = LayerNorm(16 if replicated else (8 // parallel.tp_size, 16))

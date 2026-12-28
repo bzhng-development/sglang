@@ -16,7 +16,7 @@ from sglang.srt.hardware_backend.xpu.quantization.int4pack_utils import (
 from sglang.srt.layers.quantization.utils import replace_parameter
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
 
 
 class AWQXPULinearKernel:

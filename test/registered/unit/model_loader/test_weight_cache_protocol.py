@@ -350,7 +350,7 @@ class TestLoadSpec(CustomTestCase):
                 method = SimpleNamespace(get_config_filenames=lambda: method_files)
                 with (
                     mock.patch(
-                        "sglang.srt.weight_cache.config.get_quantization_config",
+                        "sglang.srt.weight_cache.config.config_type",
                         return_value=method,
                     ),
                     # only the quantization files count here (the loader cannot

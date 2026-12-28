@@ -65,7 +65,6 @@ class TestArch35Workspace(CustomTestCase):
         self.model.modules.return_value = [self.experts]
 
     def test_workspace_matches_forward_dispatch(self):
-        import sglang.srt.layers.quantization  # noqa: F401
         from sglang.srt.hardware_backend.npu.quantization import (
             dtype_utils,
             moe_methods,

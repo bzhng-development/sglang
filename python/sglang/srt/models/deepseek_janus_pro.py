@@ -47,7 +47,7 @@ from transformers import AutoModel, PreTrainedModel
 from sglang.srt.configs.janus_pro import MultiModalityConfig, SigLIPVisionCfg
 from sglang.srt.layers.attention.vision import VisionAttention
 from sglang.srt.layers.logits_processor import LogitsProcessor
-from sglang.srt.layers.quantization import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.managers.mm_utils import (
     general_mm_embed_routine,
     pad_mm_token_pairs,

@@ -11,7 +11,7 @@ import torch.nn as nn
 from sglang.srt.configs.dots_ocr import DotsOCRConfig
 from sglang.srt.layers.attention.vision_utils import pad_vit_attn_dummy_heads
 from sglang.srt.layers.logits_processor import LogitsProcessor
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 from sglang.srt.managers.mm_utils import (

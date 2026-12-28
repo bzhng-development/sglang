@@ -3,7 +3,7 @@
 import json
 import math
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, List
+from typing import TYPE_CHECKING, Any
 
 import regex as re
 import torch
@@ -26,7 +26,7 @@ from sglang.srt.layers.parameter import (
     PerTensorScaleParameter,
     RowvLLMParameter,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -566,9 +566,6 @@ class HummingConfig(QuantizationConfig):
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> "HummingConfig":
         return cls(full_config=config)
-
-    def get_scaled_act_names(self) -> List[str]:
-        raise NotImplementedError
 
     @classmethod
     def override_quantization_method(cls, hf_quant_cfg, user_quant) -> str | None:

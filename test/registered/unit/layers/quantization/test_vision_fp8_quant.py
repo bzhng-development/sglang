@@ -17,9 +17,9 @@ from sglang.srt.layers.linear import (
 )
 from sglang.srt.layers.quantization import fp8 as fp8_mod
 from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import is_layer_skipped
 from sglang.srt.layers.quantization.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,

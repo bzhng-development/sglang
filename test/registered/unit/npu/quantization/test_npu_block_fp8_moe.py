@@ -8,7 +8,6 @@ from unittest.mock import MagicMock, patch
 import torch
 import torch_npu  # noqa: F401
 
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.moe import standard_dispatch
 from sglang.srt.hardware_backend.npu.quantization import block_fp8_moe as mod
 from sglang.srt.hardware_backend.npu.quantization.block_fp8_moe import (

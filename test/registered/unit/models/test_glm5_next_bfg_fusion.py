@@ -7,7 +7,7 @@ import torch.nn.functional as F
 
 from sglang.kernels.ops.gemm import _prefer_torch_rowwise_fp8
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.models import glm5_next
 from sglang.srt.runtime_context import get_context, get_parallel

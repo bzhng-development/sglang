@@ -28,7 +28,7 @@ from einops import rearrange
 from transformers import PretrainedConfig
 from transformers.modeling_outputs import BaseModelOutput
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.model_loader.weight_utils import (
     default_weight_loader,
     replace_prefix,

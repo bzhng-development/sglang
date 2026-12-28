@@ -10,7 +10,7 @@ import torch
 
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import get_moe_weight_sizes
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import CopyNumelCounter, QuantizationConfig
 from sglang.srt.layers.quantization.dequantization import (
     copy_missing_attrs,
     dequantize_fp8,
@@ -21,7 +21,6 @@ from sglang.srt.layers.quantization.mxfp4 import (
     _aiter_situ_uses_gu_interleaved_weights,
 )
 from sglang.srt.layers.quantization.mxfp8_input import batch_invariant_or_deterministic
-from sglang.srt.layers.quantization.online_quantization import CopyNumelCounter
 from sglang.srt.layers.quantization.quark.schemes import QuarkMoEScheme
 from sglang.srt.layers.quantization.quark.utils import Nvfp4SourceConfig
 from sglang.srt.layers.utils.common import set_weight_attrs

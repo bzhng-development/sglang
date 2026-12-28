@@ -9,7 +9,7 @@ import torch
 
 from sglang.srt.layers.linear import LinearBase
 from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -21,11 +21,9 @@ from sglang.srt.layers.quantization.marlin_utils import (
     check_moe_marlin_supports_layer,
     verify_marlin_supported,
 )
+from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
 from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import (
-    _FALLBACK_FUSED_SHARDS,
-    get_scalar_types,
-)
+from sglang.srt.layers.quantization.utils import get_scalar_types
 
 from .schemes import (
     AWQAscendLinearScheme,
@@ -111,7 +109,7 @@ def _fused_layer_shard_paths(
         # Scoped elsewhere only, so here it is one tensor (Qwen2.5-VL vision).
         return None
     else:
-        shards = _FALLBACK_FUSED_SHARDS.get(proj_name)
+        shards = FALLBACK_FUSED_SHARDS.get(proj_name)
         if shards is None:
             return None
     parent = prefix[: -len(proj_name)]
@@ -187,9 +185,6 @@ class AWQConfig(QuantizationConfig):
             f"zero_point={self.zero_point}, "
             f"modules_to_not_convert={self.modules_to_not_convert})"
         )
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
     def get_name(self) -> str:
         return "awq"
@@ -454,9 +449,6 @@ class AWQMarlinConfig(QuantizationConfig):
             f"lm_head_quantized={self.lm_head_quantized}, "
             f"modules_to_not_convert={self.modules_to_not_convert})"
         )
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
     @classmethod
     def get_name(cls) -> str:

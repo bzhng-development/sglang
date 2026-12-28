@@ -11,7 +11,7 @@ from sglang.srt.layers.int4fp8_utils import (
     quantize_int4_scale_columnwise,
 )
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
@@ -120,9 +120,6 @@ class QuarkInt4Fp8Config(QuantizationConfig):
             return QuarkInt4Fp8MoEMethod(self)
 
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 class QuarkInt4Fp8MoEMethod(FusedMoEMethodBase):

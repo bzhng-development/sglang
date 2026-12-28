@@ -49,7 +49,7 @@ class TestModelSlimMapping(CustomTestCase):
         with (
             TemporaryDirectory() as path,
             patch(
-                "sglang.srt.model_loader.weight_utils.get_quantization_config",
+                "sglang.srt.model_loader.weight_utils.config_type",
                 return_value=ModelSlimConfig,
             ),
         ):

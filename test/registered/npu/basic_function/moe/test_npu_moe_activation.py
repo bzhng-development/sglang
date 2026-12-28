@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import torch
 
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.moe import activation
 from sglang.srt.hardware_backend.npu.quantization.moe_methods import NPUUnquantMoEMethod
 from sglang.srt.layers.moe.moe_runner import ascend

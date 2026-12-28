@@ -39,7 +39,7 @@ from sglang.srt.layers.moe.utils import (
     route_dropped_experts_to_local,
     xpu_moe_ld_padding_elems,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizeMethodBase,

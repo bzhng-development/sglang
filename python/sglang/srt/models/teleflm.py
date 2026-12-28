@@ -29,7 +29,7 @@ from typing import List, Optional, Tuple, Union
 import torch
 from transformers import LlamaConfig
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
 from sglang.srt.models.llama import LlamaForCausalLM, LlamaModel
 

@@ -33,7 +33,7 @@ from sglang.srt.layers.parameter import (
     BlockQuantScaleParameter,
     copy_with_check,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
     method_has_implemented_embedding,

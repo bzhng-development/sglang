@@ -9,7 +9,7 @@ from sglang.srt.configs.flint import SLIDING_ATTENTION, FlintConfig
 from sglang.srt.layers.layer_boundary import declare_attn, declare_ffn
 from sglang.srt.layers.moe.topk import TopK
 from sglang.srt.layers.qk_norm import apply_qk_norm
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils import get_layer_id
 from sglang.srt.layers.utils.common import add_prefix, set_weight_attrs
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch

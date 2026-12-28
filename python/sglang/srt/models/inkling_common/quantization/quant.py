@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from sglang.srt.layers.quantization.base_config import FusedMoEMethodBase
+from sglang.srt.layers.quantization.base import FusedMoEMethodBase
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils import ceil_div
 

@@ -2350,10 +2350,10 @@ class ModelConfig:
 
     # adapted from https://github.com/vllm-project/vllm/blob/v0.6.4.post1/vllm/config.py
     def _verify_quantization(self) -> None:
-        # Deferred: the registry imports every quantization method's kernels.
-        from sglang.srt.layers.quantization import QUANTIZATION_METHODS
+        from sglang.srt.layers.quantization.registry import load_type, platform_specs
 
-        supported_quantization = [*QUANTIZATION_METHODS]
+        quantization_specs = platform_specs()
+        supported_quantization = [*quantization_specs]
         rocm_supported_quantization = [
             "awq",
             "fp8",
@@ -2472,7 +2472,8 @@ class ModelConfig:
             if self.quantization not in REQUANTIZATION_METHODS:
                 # Detect which checkpoint is it
                 if not preserve_online_draft_quantization:
-                    for _, method in QUANTIZATION_METHODS.items():
+                    for spec in quantization_specs.values():
+                        method = load_type(spec)
                         quantization_override = method.override_quantization_method(
                             quant_cfg, self.quantization
                         )

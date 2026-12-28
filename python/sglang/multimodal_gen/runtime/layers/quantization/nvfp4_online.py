@@ -41,11 +41,11 @@ from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
 )
 from sglang.multimodal_gen.runtime.models.parameter import ModelWeightParameter
 from sglang.multimodal_gen.runtime.platforms import current_platform
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.quantization.modelopt_quant import FP4_GEMM_ALIGNMENT
 from sglang.srt.layers.quantization.nvfp4_online import (
     NvFp4OnlineLinearMethod as _SrtNvFp4OnlineLinearMethod,
 )
-from sglang.srt.layers.quantization.utils import is_layer_skipped
 from sglang.srt.layers.utils.common import copy_or_rebind_param
 
 logger = logging.getLogger(__name__)

@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import torch
 
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.hardware_backend.npu.quantization import linear_utils as lu
 from sglang.test.ci.ci_register import register_npu_ci
 from sglang.test.test_utils import CustomTestCase

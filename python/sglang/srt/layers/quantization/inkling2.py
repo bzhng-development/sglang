@@ -3,7 +3,7 @@ from typing import Any
 import torch
 from torch import nn
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 
 
 class Inkling2QuantConfig(QuantizationConfig):
@@ -134,9 +134,6 @@ class Inkling2QuantConfig(QuantizationConfig):
 
     def get_quant_method(self, layer: nn.Module, prefix: str):
         return None
-
-    def get_scaled_act_names(self) -> list[str]:
-        return []
 
     def quantizes_input(self, checkpoint_name: str) -> bool:
         return (

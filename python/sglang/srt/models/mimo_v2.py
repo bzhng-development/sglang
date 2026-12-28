@@ -74,7 +74,7 @@ from sglang.srt.layers.moe.utils import (
     is_draft_moe_model,
     sum_post_experts_output,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
     Mxfp4FlashinferTrtllmMoEMethod,
 )

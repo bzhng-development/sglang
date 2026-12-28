@@ -10,7 +10,6 @@ from sglang.test.ci.ci_register import register_npu_ci
 
 register_npu_ci(est_time=1, suite="extra-a-test-npu")
 
-import sglang.srt.layers.quantization  # noqa: F401
 from sglang.srt.environ import envs
 from sglang.srt.hardware_backend.npu import utils
 from sglang.srt.hardware_backend.npu.quantization import moe_methods

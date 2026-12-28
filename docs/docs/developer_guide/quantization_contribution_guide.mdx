@@ -45,7 +45,7 @@ Keep shared method selection in the quantization package and keep backend import
 
 ## Adding or Refactoring a Quantization Method
 
-1. Define the config entry point and register it through `python/sglang/srt/layers/quantization/__init__.py` when needed.
+1. Define the config entry point and register it through `python/sglang/srt/layers/quantization/registry.py` when needed.
 2. Add explicit scheme selection helpers such as `get_linear_scheme` and `get_moe_scheme`.
 3. Move layer-specific weight creation and weight loading into scheme classes.
 4. Move GPU (CUDA/HIP/XPU), NPU, or other hardware kernel calls into backend kernel modules.

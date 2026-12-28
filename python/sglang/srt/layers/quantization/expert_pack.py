@@ -17,7 +17,7 @@ from sglang.srt.layers.moe.expert_pack import (
     ExpertPackStore,
     KimiGGMLExpertPackStore,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizeMethodBase,
 )

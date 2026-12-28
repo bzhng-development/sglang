@@ -9,7 +9,7 @@ import torch
 from packaging import version
 
 from sglang.srt.layers.linear import LinearBase
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -89,9 +89,6 @@ class BitsAndBytesConfig(QuantizationConfig):
 
     def get_name(self) -> str:
         return "bitsandbytes"
-
-    def get_scaled_act_names(self) -> list[str]:
-        return []
 
     def get_supported_act_dtypes(self) -> list[torch.dtype]:
         return [torch.float32, torch.float16, torch.bfloat16]

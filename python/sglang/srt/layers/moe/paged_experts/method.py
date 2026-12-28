@@ -34,7 +34,7 @@ from sglang.srt.layers.moe.paged_experts.runners import (
 from sglang.srt.layers.moe.paged_experts.store import ExpertLoads, accelerator_type
 from sglang.srt.layers.moe.topk import TopKOutputChecker
 from sglang.srt.layers.parameter import BasevLLMParameter
-from sglang.srt.layers.quantization.base_config import FusedMoEMethodBase
+from sglang.srt.layers.quantization.base import FusedMoEMethodBase
 from sglang.srt.model_executor.cuda_graph_config import (
     Backend,
     Phase,

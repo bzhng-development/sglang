@@ -35,7 +35,7 @@ from pydantic import BaseModel
 from sglang.srt.environ import envs
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.moe import MoeRunnerConfig, get_moe_runner_backend
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -210,9 +210,6 @@ class CompressedTensorsConfig(QuantizationConfig):
 
     def get_name(self) -> str:
         return "compressed_tensors"
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
     def can_fuse_shared_expert(self) -> bool:
         """Whether shared experts can fuse into the routed-expert FusedMoE.

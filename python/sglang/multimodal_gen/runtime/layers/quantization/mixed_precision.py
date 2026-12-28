@@ -33,10 +33,10 @@ from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config impor
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.utils import (
-    _FALLBACK_FUSED_SHARDS,
-    _module_path_match,
+from sglang.srt.layers.quantization.matching import (
+    FALLBACK_FUSED_SHARDS,
     is_layer_skipped,
+    module_path_match,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ def _glob_matches(
     # Same shard lookup as is_layer_skipped, so plain and glob patterns see the
     # same fused layers when a model declares no mapping of its own.
     effective_mapping = (
-        fused_mapping if proj_name in fused_mapping else _FALLBACK_FUSED_SHARDS
+        fused_mapping if proj_name in fused_mapping else FALLBACK_FUSED_SHARDS
     )
     shard_names = effective_mapping.get(proj_name)
     if not shard_names:
@@ -98,7 +98,7 @@ def _path_matches(
     only the built model has (``attn.to_qkv``), or the checkpoint shards of a
     fused layer (``attn.to_q``, ``attn.to_k``, ``attn.to_v``).
     """
-    if _module_path_match(pattern, prefix):
+    if module_path_match(pattern, prefix):
         return True
     try:
         return is_layer_skipped(prefix, [pattern], fused_mapping=fused_mapping)

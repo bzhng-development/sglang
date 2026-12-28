@@ -9,7 +9,7 @@ from typing import Any, Callable, Iterable, List, Mapping, Optional
 from compressed_tensors import CompressionFormat
 from torch.nn import Module
 
-from sglang.srt.layers.quantization.utils import _FALLBACK_FUSED_SHARDS
+from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
 
 
 def is_activation_quantization_format(format: str) -> bool:
@@ -57,7 +57,7 @@ def should_ignore_layer(
         # tensor (MiMoV2 Pro's qkv_proj): a regex on the fused name decides.
         if fused_name_ignored:
             return True
-        shard_proj_names = _FALLBACK_FUSED_SHARDS.get(proj_name)
+        shard_proj_names = FALLBACK_FUSED_SHARDS.get(proj_name)
 
     # Unfused layers like down_proj and o_proj will match
     # the safetensors checkpoint already.

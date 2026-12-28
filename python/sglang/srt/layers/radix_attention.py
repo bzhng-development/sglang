@@ -47,7 +47,7 @@ from sglang.srt.model_executor.runner_utils.prefill_graph import (
 )
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
     from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 
 

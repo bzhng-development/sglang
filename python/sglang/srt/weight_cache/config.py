@@ -16,9 +16,9 @@ from sglang.srt.environ import envs
 from sglang.srt.layers import dp_attention
 from sglang.srt.layers.moe.moe_runner.flashinfer_cutedsl import use_cutedsl_moe_swap_ab
 from sglang.srt.layers.moe.utils import MoeA2ABackend, resolve_moe_runner_backend
-from sglang.srt.layers.quantization import get_quantization_config
 from sglang.srt.layers.quantization.fp4_utils import get_fp4_gemm_runner_backend
 from sglang.srt.layers.quantization.fp8_utils import get_fp8_gemm_runner_backend
+from sglang.srt.layers.quantization.registry import config_type
 from sglang.srt.layers.quantization.unquant import (
     aiter_unquantized_moe_preshuffle_enabled,
     get_bf16_gemm_backend,
@@ -144,9 +144,7 @@ def _quant_files_hash(model_config: ModelConfig, quant_method: str) -> str:
     suffixes = ()
     if quant_method:
         try:
-            suffixes = tuple(
-                get_quantization_config(quant_method).get_config_filenames()
-            )
+            suffixes = tuple(config_type(quant_method).get_config_filenames())
         except ValueError:  # not a registered method: the loader refuses it
             pass
     digests = {}

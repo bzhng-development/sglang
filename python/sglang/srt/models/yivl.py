@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 from transformers import CLIPVisionModel, LlavaConfig
 
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.model_loader.weight_utils import default_weight_loader
 from sglang.srt.models.llava import LlavaLlamaForCausalLM
 

@@ -11,7 +11,7 @@ from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
 )
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
 
 
 class AWQAscendLinearKernel:

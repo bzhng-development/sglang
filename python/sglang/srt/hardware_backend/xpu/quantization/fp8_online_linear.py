@@ -40,8 +40,8 @@ from sglang.srt.hardware_backend.xpu.quantization.fp8_w8a16 import (
     prepare_xpu_fp8_w8a16_layer,
 )
 from sglang.srt.layers.parameter import ModelWeightParameter
+from sglang.srt.layers.quantization.base import CopyNumelCounter
 from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
-from sglang.srt.layers.quantization.online_quantization import CopyNumelCounter
 from sglang.srt.runtime_context import get_exec
 
 

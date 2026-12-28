@@ -24,7 +24,7 @@ if is_npu():
     from sgl_kernel_npu.operators.rope import interleave_rope
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.base_config import QuantizationConfig
+    from sglang.srt.layers.quantization.base import QuantizationConfig
 
 
 @lru_cache(maxsize=1)

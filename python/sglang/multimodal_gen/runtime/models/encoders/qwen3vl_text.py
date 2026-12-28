@@ -53,10 +53,10 @@ from sglang.srt.layers.layernorm import RMSNorm as SrtRMSNorm
 from sglang.srt.layers.linear import LinearBase as SrtLinearBase
 from sglang.srt.layers.linear import QKVParallelLinear as SrtQKVParallelLinear
 from sglang.srt.layers.linear import RowParallelLinear as SrtRowParallelLinear
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     LinearMethodBase,
 )
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     QuantizationConfig as SrtQuantizationConfig,
 )
 from sglang.srt.layers.rotary_embedding import RotaryEmbedding as SrtRotaryEmbedding
@@ -138,9 +138,6 @@ class _ProjectionQuantConfig(SrtQuantizationConfig):
     @classmethod
     def from_config(cls, config):
         raise NotImplementedError("built from a diffusion quantization config")
-
-    def get_scaled_act_names(self) -> list[str]:
-        return []
 
     def get_quant_method(self, layer: nn.Module, prefix: str):
         if isinstance(layer, SrtLinearBase):

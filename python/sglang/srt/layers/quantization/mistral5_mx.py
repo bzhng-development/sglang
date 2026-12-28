@@ -25,7 +25,7 @@ import torch
 from torch.nn import Module, Parameter
 
 from sglang.srt.layers.moe.utils import get_moe_runner_backend
-from sglang.srt.layers.quantization.base_config import (
+from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
@@ -93,9 +93,6 @@ class Mistral5MxConfig(QuantizationConfig):
                 )
             return Mxfp4W4A8CuteDslMoEMethod(prefix)
         return None
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
 
 class Mxfp4W4A8CuteDslMoEMethod(Mxfp4MoEMethod):

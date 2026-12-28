@@ -17,7 +17,6 @@ import sglang.srt.hf_transformers  # noqa: F401,E402
 
 maybe_stub_npu()
 
-import sglang.srt.layers.quantization  # noqa: F401,E402  (circular import guard)
 from sglang.srt.layers.moe.moe_runner import ascend as ma  # noqa: E402
 from sglang.srt.layers.moe.token_dispatcher.ascend_ops import (  # noqa: E402
     _AllGatherState,

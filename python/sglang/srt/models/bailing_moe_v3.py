@@ -71,7 +71,7 @@ from sglang.srt.layers.multi_gate import (
     multi_gate_triton_kernel,
 )
 from sglang.srt.layers.qk_norm import apply_qk_norm
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.fp8 import (
     Fp8Config,
     Fp8LinearMethod,

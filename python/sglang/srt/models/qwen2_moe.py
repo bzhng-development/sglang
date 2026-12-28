@@ -86,7 +86,7 @@ from sglang.srt.layers.moe.utils import (
     sum_post_experts_output,
     uses_per_rank_fused_shared_slots,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.silu_fp4_quant_fusion import (
     can_run_silu_fp4_quant_fusion,
     silu_and_mul_fp4_quant,

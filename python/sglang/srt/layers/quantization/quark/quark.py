@@ -9,7 +9,7 @@ import torch
 
 from sglang.srt.layers.linear import LinearBase
 from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.base_config import (  # noqa: E501
+from sglang.srt.layers.quantization.base import (  # noqa: E501
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
@@ -1124,9 +1124,6 @@ class QuarkConfig(QuantizationConfig):
             return QuarkW8A8FP8MoE(weight_config, input_config)
         else:
             raise RuntimeError("Unsupported FusedMoe scheme")
-
-    def get_scaled_act_names(self) -> List[str]:
-        return []
 
     def _is_draft_layer(self, layer: str) -> bool:
         """Whether an excluded layer belongs to the MTP/NextN draft stack.

@@ -6,7 +6,7 @@ import torch
 
 from sglang.srt.configs.model_config import is_unlimited_ocr_v2
 from sglang.srt.configs.unlimited_ocr import UnlimitedVLConfig
-from sglang.srt.layers.quantization import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.managers.req_types import MultimodalDataItem
 from sglang.srt.models.deepseek import DeepseekForCausalLM

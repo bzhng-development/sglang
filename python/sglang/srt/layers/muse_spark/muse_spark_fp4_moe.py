@@ -51,7 +51,7 @@ from sglang.srt.layers.muse_spark.muse_spark_layers import (
 from sglang.srt.layers.muse_spark.muse_spark_nvfp4_moe import (
     MuseSparkNvFp4FusedMoEMethod,
 )
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.layers.quantization.modelopt_quant import _worker_device_capability
 from sglang.srt.utils.device import is_cuda
 

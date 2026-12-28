@@ -11,7 +11,7 @@ from sglang.srt.configs.deepseekvl2 import (
     DeepseekVL2MlpProjectorConfig,
 )
 from sglang.srt.layers.linear import ReplicatedLinear
-from sglang.srt.layers.quantization.base_config import QuantizationConfig
+from sglang.srt.layers.quantization.base import QuantizationConfig
 from sglang.srt.managers.mm_utils import (
     general_mm_embed_routine,
     pad_mm_tokens,

@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 
 import torch
 
-import sglang.srt.layers.quantization  # noqa: F401  (circular import guard)
 from sglang.srt.hardware_backend.npu.attention import mla_preprocess as mod
 from sglang.srt.hardware_backend.npu.attention.mla_preprocess import (
     NPUFusedMLAPreprocess,
