@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-from typing import Callable, List, Optional
+from __future__ import annotations
+
+from collections.abc import Callable
 
 import torch
 from compressed_tensors.quantization import QuantizationStrategy
@@ -13,14 +15,12 @@ from sglang.srt.layers.parameter import (
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsLinearScheme,
-)
-from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.marlin.fp8 import (
     apply_fp8_marlin_linear,
     prepare_fp8_layer_for_marlin,
 )
-from sglang.srt.layers.quantization.utils import (
+from sglang.srt.layers.quantization.ops.weights import (
     convert_to_channelwise,
     requantize_with_max_scale,
 )
@@ -33,7 +33,7 @@ _is_cpu = is_cpu()
 _is_cpu_amx_available = cpu_has_amx_support()
 
 
-class CompressedTensorsW8A16Fp8(CompressedTensorsLinearScheme):
+class CompressedTensorsW8A16Fp8(BaseLinearScheme):
     def __init__(self, strategy: str, is_static_input_scheme: bool):
         self.strategy = strategy
         self.is_static_input_scheme = is_static_input_scheme
@@ -100,7 +100,7 @@ class CompressedTensorsW8A16Fp8(CompressedTensorsLinearScheme):
         self,
         layer: torch.nn.Module,
         input_size: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size_per_partition: int,
         params_dtype: torch.dtype,
         weight_loader: Callable,
@@ -158,7 +158,7 @@ class CompressedTensorsW8A16Fp8(CompressedTensorsLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if _is_cpu:
             batch_shape = x.shape[:-1]

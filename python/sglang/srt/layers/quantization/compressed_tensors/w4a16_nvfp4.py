@@ -1,9 +1,10 @@
 # Adapted from https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers/quantization/compressed_tensors
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+from __future__ import annotations
+
 import logging
 from collections.abc import Callable
-from typing import Optional
 
 import torch
 
@@ -12,15 +13,13 @@ from sglang.srt.layers.parameter import (
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_scheme import (
-    CompressedTensorsLinearScheme,
-)
-from sglang.srt.layers.quantization.fp4_utils import get_fp4_gemm_runner_backend
-from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.marlin.fp4 import (
     apply_fp4_marlin_linear,
     prepare_nvfp4_layer_for_marlin,
 )
-from sglang.srt.layers.quantization.utils import swizzle_blockscale
+from sglang.srt.layers.quantization.ops.fp4_dispatch import get_fp4_gemm_runner_backend
+from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
 from sglang.srt.layers.utils.common import copy_or_rebind_param
 from sglang.srt.runtime_context import get_platform
 
@@ -107,7 +106,7 @@ class _Nvfp4MarlinQuantConfig:
     group_size = NVFP4_GROUP_SIZE
 
 
-class CompressedTensorsW4A16Fp4(CompressedTensorsLinearScheme):
+class CompressedTensorsW4A16Fp4(BaseLinearScheme):
     """Weight-only NVFP4: FP4 weights, FP16/BF16 activations.
 
     The GEMM follows ``--fp4-gemm-backend``: FlashInfer ``mm_bf16_fp4`` for
@@ -249,7 +248,7 @@ class CompressedTensorsW4A16Fp4(CompressedTensorsLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if layer.use_flashinfer_bf16_fp4:
             from flashinfer import mm_bf16_fp4

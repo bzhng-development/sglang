@@ -1,18 +1,15 @@
+from __future__ import annotations
+
 import logging
+from collections.abc import Callable
 from functools import lru_cache
-from typing import Callable, Optional
 
 import torch
 from compressed_tensors.quantization import QuantizationArgs
 
-from sglang.srt.layers.parameter import (
-    GroupQuantScaleParameter,
-    ModelWeightParameter,
-)
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsLinearScheme,
-)
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.parameter import GroupQuantScaleParameter, ModelWeightParameter
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
     dispatch_w8a8_mxfp8_linear,
     resolve_mxfp8_dense_gemm_backend,
 )
@@ -64,7 +61,7 @@ def _xpu_mxfp8_supported(device_index: int) -> bool:
     return True
 
 
-class CompressedTensorsW8A8MXFp8(CompressedTensorsLinearScheme):
+class CompressedTensorsW8A8MXFp8(BaseLinearScheme):
     def __init__(self, weight_quant: QuantizationArgs, input_quant: QuantizationArgs):
         self.group_size = MXFP8_GROUP_SIZE
         backend = resolve_mxfp8_dense_gemm_backend()
@@ -150,7 +147,7 @@ class CompressedTensorsW8A8MXFp8(CompressedTensorsLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if not self.use_native:
             return torch.nn.functional.linear(x, layer.dequantized_weight, bias)

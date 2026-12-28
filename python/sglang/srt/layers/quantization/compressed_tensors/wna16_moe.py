@@ -16,16 +16,14 @@ from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
 )
 from sglang.srt.layers.moe.moe_runner import MoeRunner, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, get_moe_runner_backend
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    WNA16_SUPPORTED_BITS,
-    CompressedTensorsMoEScheme,
-)
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.compressed_tensors.wna16 import WNA16_SUPPORTED_BITS
+from sglang.srt.layers.quantization.marlin.utils import (
     marlin_make_workspace,
     marlin_moe_permute_scales,
     moe_awq_to_marlin_zero_points,
 )
-from sglang.srt.layers.quantization.utils import replace_parameter
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils.aiter import use_aiter
 
@@ -36,7 +34,7 @@ if TYPE_CHECKING:
         CombineInput,
         StandardDispatchOutput,
     )
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsConfig,
     )
 
@@ -72,7 +70,7 @@ class GPTQMarlinState(Enum):
     READY = enum.auto()
 
 
-class CompressedTensorsWNA16MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsWNA16MoE(BaseMoEScheme):
     def __init__(
         self,
         quant_config: CompressedTensorsConfig,
@@ -651,7 +649,7 @@ class CompressedTensorsWNA16DeepGemmMoE(CompressedTensorsWNA16MoE):
         return self.runner.run(dispatch_output, quant_info)
 
 
-class NPUCompressedTensorsW4A16Int4DynamicMoE(CompressedTensorsMoEScheme):
+class NPUCompressedTensorsW4A16Int4DynamicMoE(BaseMoEScheme):
     def __init__(self, quantization_config) -> None:
         self.pack_factor = 8  # weight dtype is int4,  but use int32 to create
         target = (

@@ -1,9 +1,10 @@
 # Adapted from https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers/quantization/compressed_tensors
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+from __future__ import annotations
+
 import logging
 from collections.abc import Callable
-from typing import Optional
 
 import torch
 from torch.nn.parameter import Parameter
@@ -13,25 +14,23 @@ from sglang.srt.layers.parameter import (
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsLinearScheme,
-)
-from sglang.srt.layers.quantization.fp4_utils import (
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.ops.fp4_dispatch import (
     fp4_quantize,
     get_fp4_gemm_runner_backend,
 )
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.ops.nvfp4 import (
     enable_flashinfer_fp4_gemm,
     fp4_gemm,
 )
-from sglang.srt.layers.quantization.utils import swizzle_blockscale
+from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["CompressedTensorsW4A4Fp4"]
 
 
-class CompressedTensorsW4A4Fp4(CompressedTensorsLinearScheme):
+class CompressedTensorsW4A4Fp4(BaseLinearScheme):
     def __init__(self):
         self.group_size = 16
 
@@ -137,7 +136,7 @@ class CompressedTensorsW4A4Fp4(CompressedTensorsLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         w_n, _ = layer.weight_packed.shape
         if isinstance(x, tuple) and layer._accepts_prequantized_fp4:

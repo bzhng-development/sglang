@@ -7,15 +7,13 @@ import torch
 
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import get_moe_runner_backend
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
-from sglang.srt.layers.quantization.utils import (
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.ops.packing import (
     prepare_static_weights_for_trtllm_fp4_moe,
     reorder_w1w3_to_w3w1,
-    replace_parameter,
     swizzle_blockscale,
 )
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import get_platform
 
@@ -30,7 +28,7 @@ if TYPE_CHECKING:
     )
 
 
-class CompressedTensorsW4A4Nvfp4MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsW4A4Nvfp4MoE(BaseMoEScheme):
     # Both expert paths below are SM100-only. A subclass that supplies its own
     # non-Blackwell path clears this and owns the platform decision itself.
     requires_blackwell = True

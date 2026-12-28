@@ -2,34 +2,42 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
-from typing import Callable, Optional
+from __future__ import annotations
+
+from collections.abc import Callable
 
 import torch
 from compressed_tensors.quantization import QuantizationArgs, QuantizationStrategy
 from torch.nn import Parameter
 
 from sglang.kernels.ops.quantization.fp8_kernel import is_fp8_fnuz
+from sglang.srt.hardware_backend.xpu.quantization.fp8_scaled_mm import (
+    prepare_xpu_block_scale_for_scaled_mm,
+)
 from sglang.srt.layers.parameter import (
     BlockQuantScaleParameter,
     ChannelQuantScaleParameter,
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsLinearScheme,
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.ops.fp8_block import (
+    deepgemm_w8a8_block_fp8_linear_with_fallback,
 )
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_cast import normalize_e4m3fn_to_e4m3fnuz
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+    check_deterministic_block_fp8_backend,
+    dispatch_w8a8_block_fp8_linear,
+)
+from sglang.srt.layers.quantization.ops.fp8_linear import (
     apply_fp8_linear,
     apply_fp8_ptpc_linear,
-    check_deterministic_block_fp8_backend,
-    deepgemm_w8a8_block_fp8_linear_with_fallback,
-    dispatch_w8a8_block_fp8_linear,
-    normalize_e4m3fn_to_e4m3fnuz,
-    prepare_xpu_block_scale_for_scaled_mm,
-    requant_block_scale_ue8m0_for_deepgemm,
     validate_fp8_block_shape,
 )
-from sglang.srt.layers.quantization.utils import requantize_with_max_scale
+from sglang.srt.layers.quantization.ops.ue8m0 import (
+    requant_block_scale_ue8m0_for_deepgemm,
+)
+from sglang.srt.layers.quantization.ops.weights import requantize_with_max_scale
 from sglang.srt.utils import is_cpu, is_xpu
 from sglang.srt.utils.aiter import use_aiter
 
@@ -42,7 +50,7 @@ if _use_aiter:
     from aiter.ops.shuffle import shuffle_weight
 
 
-class CompressedTensorsW8A8Fp8(CompressedTensorsLinearScheme):
+class CompressedTensorsW8A8Fp8(BaseLinearScheme):
     def __init__(self, weight_quant: QuantizationArgs, is_static_input_scheme: bool):
         self.weight_quant = weight_quant
         self.strategy = self.weight_quant.strategy
@@ -244,7 +252,7 @@ class CompressedTensorsW8A8Fp8(CompressedTensorsLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         return self._apply_weights(layer, x, bias)
 
@@ -253,14 +261,14 @@ class CompressedTensorsW8A8Fp8(CompressedTensorsLinearScheme):
         layer: torch.nn.Module,
         x: torch.Tensor,
         output: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """``apply_weights`` into the caller-owned ``output`` (RowParallelLinear's
         ``output_tensor``). The DeepGEMM block-FP8 linear writes it directly;
         every other path computes normally and copies."""
         return self._apply_weights(layer, x, bias, output)
 
-    def _block_fp8_linear_into(self, output: Optional[torch.Tensor], **kwargs):
+    def _block_fp8_linear_into(self, output: torch.Tensor | None, **kwargs):
         if output is None:
             return self.w8a8_block_fp8_linear(**kwargs)
         fn = self.w8a8_block_fp8_linear
@@ -274,8 +282,8 @@ class CompressedTensorsW8A8Fp8(CompressedTensorsLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
-        output: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
+        output: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if _is_cpu:
             raise NotImplementedError(

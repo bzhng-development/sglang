@@ -10,10 +10,8 @@ import torch
 
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import route_dropped_experts_to_local
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_scheme import (
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.compressed_tensors.weights import (
     register_w4a16_moe_weights,
 )
 from sglang.srt.layers.utils.common import set_weight_attrs
@@ -36,7 +34,7 @@ if TYPE_CHECKING:
     )
 
 
-class CompressedTensorsW4A16Mxfp4MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsW4A16Mxfp4MoE(BaseMoEScheme):
     """Split-expert MXFP4 MoE with BF16 activations on CUDA and Intel XPU.
 
     Serves a compressed-tensors ``mxfp4-pack-quantized`` checkpoint whose experts
@@ -136,7 +134,7 @@ class CompressedTensorsW4A16Mxfp4MoE(CompressedTensorsMoEScheme):
         if _is_xpu:
             return
 
-        from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+        from sglang.srt.layers.quantization.marlin.fp4 import (
             prepare_moe_mxfp4_layer_for_marlin,
         )
 
@@ -218,7 +216,7 @@ class CompressedTensorsW4A16Mxfp4MoE(CompressedTensorsMoEScheme):
                 )
             )
 
-        from sglang.srt.layers.quantization.mxfp4_marlin_moe import (
+        from sglang.srt.layers.quantization.mxfp4.marlin import (
             build_marlin_moe_quant_info,
         )
 

@@ -1,20 +1,16 @@
 # Adapted from https://github.com/vllm-project/vllm/tree/main/vllm/model_executor/layers/quantization/compressed_tensors
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+from __future__ import annotations
+
 import logging
 from collections.abc import Callable
-from typing import Optional
 
 import torch
 
-from sglang.srt.layers.parameter import (
-    GroupQuantScaleParameter,
-    ModelWeightParameter,
-)
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_scheme import (
-    CompressedTensorsLinearScheme,
-)
-from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+from sglang.srt.layers.parameter import GroupQuantScaleParameter, ModelWeightParameter
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.marlin.fp4 import (
     apply_fp4_marlin_linear,
     prepare_mxfp4_layer_for_marlin,
 )
@@ -35,7 +31,7 @@ class _Mxfp4MarlinQuantConfig:
     group_size = MXFP4_GROUP_SIZE
 
 
-class _CompressedTensorsMxfp4Linear(CompressedTensorsLinearScheme):
+class _CompressedTensorsMxfp4Linear(BaseLinearScheme):
     group_size = MXFP4_GROUP_SIZE
 
     def create_weights(
@@ -110,7 +106,7 @@ class CompressedTensorsW4A16Mxfp4(_CompressedTensorsMxfp4Linear):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         return apply_fp4_marlin_linear(
             input=x,
@@ -145,7 +141,7 @@ class XPUCompressedTensorsW4A4Mxfp4(_CompressedTensorsMxfp4Linear):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         from sgl_kernel import sgl_per_token_group_quant_fp4
 

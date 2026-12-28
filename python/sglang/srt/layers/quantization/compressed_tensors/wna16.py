@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+from __future__ import annotations
+
 import logging
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import torch
 from compressed_tensors.quantization import ActivationOrdering
@@ -19,10 +21,8 @@ from sglang.srt.layers.parameter import (
     RowvLLMParameter,
     permute_param_layout_,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsLinearScheme,
-)
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.marlin.utils import (
     MarlinLinearLayerConfig,
     apply_gptq_marlin_linear,
     marlin_is_k_full,
@@ -33,11 +33,8 @@ from sglang.srt.layers.quantization.marlin_utils import (
     marlin_sort_g_idx,
     marlin_zero_points,
 )
-from sglang.srt.layers.quantization.utils import (
-    get_scalar_types,
-    replace_parameter,
-    unpack_cols,
-)
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types, unpack_cols
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 from sglang.srt.utils import is_cuda
 
 _is_cuda = is_cuda()
@@ -108,15 +105,15 @@ def _pad_marlin_n(t: torch.Tensor, size_n: int) -> torch.Tensor:
     return torch.cat((t, pad), dim=-1)
 
 
-class CompressedTensorsWNA16(CompressedTensorsLinearScheme):
+class CompressedTensorsWNA16(BaseLinearScheme):
     _kernel_backends_being_used: set[str] = set()
 
     def __init__(self,
                  strategy: str,
                  num_bits: int,
-                 group_size: Optional[int] = None,
-                 symmetric: Optional[bool] = True,
-                 actorder: Optional[ActivationOrdering] = None):
+                 group_size: int | None = None,
+                 symmetric: bool | None = True,
+                 actorder: ActivationOrdering | None = None):
 
         self.pack_factor = 32 // num_bits
         self.strategy = strategy
@@ -327,7 +324,7 @@ class CompressedTensorsWNA16(CompressedTensorsLinearScheme):
         self.workspace = marlin_make_workspace(device)
 
         def _transform_param(
-            layer: torch.nn.Module, name: Optional[str], fn: Callable
+            layer: torch.nn.Module, name: str | None, fn: Callable
         ) -> None:
             if name is not None and getattr(layer, name, None) is not None:
 
@@ -400,7 +397,7 @@ class CompressedTensorsWNA16(CompressedTensorsLinearScheme):
         _transform_param(layer, self.w_s_name, transform_w_s)
 
     def apply_weights(self, layer: torch.nn.Module, x: torch.Tensor,
-                      bias: Optional[torch.Tensor]) -> torch.Tensor:
+                      bias: torch.Tensor | None) -> torch.Tensor:
         c = self.kernel_config
 
         def _get_weight_params(
@@ -408,8 +405,8 @@ class CompressedTensorsWNA16(CompressedTensorsLinearScheme):
         ) -> tuple[
             torch.Tensor,  # w_q
             torch.Tensor,  # w_s
-            Optional[torch.Tensor],  # w_zp,
-            Optional[torch.Tensor],  # w_gidx
+            torch.Tensor | None,  # w_zp,
+            torch.Tensor | None,  # w_gidx
         ]:
             return (
                 getattr(layer, self.w_q_name),
@@ -423,7 +420,7 @@ class CompressedTensorsWNA16(CompressedTensorsLinearScheme):
         size_n = c.partition_weight_shape[1]
         size_n_padded = getattr(layer, "marlin_size_n_padded", None) or size_n
 
-        def _marlin_linear(bias: Optional[torch.Tensor]) -> torch.Tensor:
+        def _marlin_linear(bias: torch.Tensor | None) -> torch.Tensor:
             # `process_weights_after_loading` will ensure w_zp and w_gidx are not
             #  None for marlin
             return apply_gptq_marlin_linear(
@@ -459,9 +456,9 @@ class XPUCompressedTensorsWNA16(CompressedTensorsWNA16):
     def __init__(self,
                  strategy: str,
                  num_bits: int,
-                 group_size: Optional[int] = None,
-                 symmetric: Optional[bool] = True,
-                 actorder: Optional[ActivationOrdering] = None):
+                 group_size: int | None = None,
+                 symmetric: bool | None = True,
+                 actorder: ActivationOrdering | None = None):
         super().__init__(strategy, num_bits, group_size, symmetric, actorder)
 
         from sglang.srt.hardware_backend.xpu.quantization.compressed_tensors_wna16_kernels import (
@@ -504,5 +501,5 @@ class XPUCompressedTensorsWNA16(CompressedTensorsWNA16):
         self.kernel.process_weights_after_loading(layer)
 
     def apply_weights(self, layer: torch.nn.Module, x: torch.Tensor,
-                      bias: Optional[torch.Tensor]) -> torch.Tensor:
+                      bias: torch.Tensor | None) -> torch.Tensor:
         return self.kernel.apply(layer, x, bias)

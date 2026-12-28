@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+from __future__ import annotations
+
 import re
+from collections.abc import Callable, Iterable, Mapping
 from types import MappingProxyType
-from typing import Any, Callable, Iterable, List, Mapping, Optional
+from typing import Any
 
 from compressed_tensors import CompressionFormat
-from torch.nn import Module
 
 from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
 
@@ -26,9 +28,9 @@ def is_activation_quantization_format(format: str) -> bool:
 
 
 def should_ignore_layer(
-    layer_name: Optional[str],
+    layer_name: str | None,
     ignore: Iterable[str] = tuple(),
-    fused_mapping: Mapping[str, List[str]] = MappingProxyType({}),
+    fused_mapping: Mapping[str, list[str]] = MappingProxyType({}),
 ) -> bool:
     if layer_name is None:
         return False
@@ -83,7 +85,7 @@ def should_ignore_layer(
     return fused_name_ignored or shards_ignored.pop()
 
 
-def _mixed_shard_schemes_error(shards: List[str], layer_name: str) -> ValueError:
+def _mixed_shard_schemes_error(shards: list[str], layer_name: str) -> ValueError:
     return ValueError(
         f"Found different quantization schemes for {shards} in {layer_name}. "
         "SGLang requires all to use the same scheme."
@@ -115,11 +117,11 @@ def check_equal_or_regex_match(layer_name: str, targets: Iterable[str]) -> bool:
 
 
 def find_matched_target(
-    layer_name: Optional[str],
-    module: Module,
+    layer_name: str | None,
+    module_class_name: str,
     targets: Iterable[str],
-    fused_mapping: Mapping[str, List[str]] = MappingProxyType({}),
-    scheme_key: Optional[Callable[[str], Any]] = None,
+    fused_mapping: Mapping[str, list[str]] = MappingProxyType({}),
+    scheme_key: Callable[[str], Any] | None = None,
 ) -> str:
     """
     Helper function to look up which "target" in the compressed-tensors
@@ -139,7 +141,7 @@ def find_matched_target(
         successful. A successful match returns the first component target
 
     :param layer_name: layer name
-    :param module: torch.nn.Module
+    :param module_class_name: class name of the layer's module
     :param targets: list of targets to match the layer against
     :param fused_mapping: map from fused layer names to its components
     :param scheme_key: target -> what the loader builds from it; when given,
@@ -153,7 +155,7 @@ def find_matched_target(
 
     matched_target = (
         _find_first_match(layer_name, targets)
-        or _find_first_match(module.__class__.__name__, targets, True)
+        or _find_first_match(module_class_name, targets, True)
         or _match_fused_layer(
             layer_name=layer_name,
             target_layers=targets,
@@ -173,7 +175,7 @@ def find_matched_target(
 
 def _find_first_match(
     value: str, targets: Iterable[str], check_contains: bool = False
-) -> Optional[str]:
+) -> str | None:
     """
     Returns first element of target that matches value either
     exactly or as a regex after 're:'. If check_contains is set to True,
@@ -214,9 +216,9 @@ def _is_equal_or_regex_match(
 def _match_fused_layer(
     layer_name: str,
     target_layers: Iterable[str],
-    fused_mapping: Mapping[str, List[str]],
-    scheme_key: Optional[Callable[[str], Any]] = None,
-) -> Optional[str]:
+    fused_mapping: Mapping[str, list[str]],
+    scheme_key: Callable[[str], Any] | None = None,
+) -> str | None:
     """
     Match a fused layer name to its corresponding individual layer in
     target_layers. Returns first value in fused_mapping which matches targets
@@ -245,7 +247,7 @@ def _match_fused_layer(
     ]
 
     # for each unfused component, find a match in targets
-    unfused_matches: List[Optional[str]] = []
+    unfused_matches: list[str | None] = []
     for unfused in unfused_paths:
         for target in target_layers:
             if _is_equal_or_regex_match(unfused, target):

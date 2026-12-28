@@ -10,9 +10,7 @@ from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
 )
 from sglang.srt.layers.moe.moe_runner import MoeRunner, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, get_moe_runner_backend
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:
@@ -27,7 +25,7 @@ __all__ = ["NPUCompressedTensorsW4A8Int8DynamicMoE"]
 logger = logging.getLogger(__name__)
 
 
-class NPUCompressedTensorsW4A8Int8DynamicMoE(CompressedTensorsMoEScheme):
+class NPUCompressedTensorsW4A8Int8DynamicMoE(BaseMoEScheme):
     ### TODO: Get rid of code duplication with python/sglang/srt/modelslim/modelslim_moe.py @OrangeRedeng @TamirBaydasov
     def __init__(self, quantization_config) -> None:
         self.group_size = 0
