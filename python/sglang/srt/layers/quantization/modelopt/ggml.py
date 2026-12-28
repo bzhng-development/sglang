@@ -99,7 +99,7 @@ class ModelOptGGMLLinearMethod(LinearMethodBase):
         x: torch.Tensor,
         bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        from sglang.srt.layers.quantization.gguf import fused_mul_mat_gguf
+        from sglang.srt.layers.quantization.gguf.gguf import fused_mul_mat_gguf
 
         output = fused_mul_mat_gguf(
             x.reshape(-1, x.shape[-1]),
@@ -131,7 +131,7 @@ class ModelOptGGMLMoEMethod(FusedMoEMethodBase):
         params_dtype: torch.dtype,
         **extra_weight_attrs: Any,
     ) -> None:
-        from sglang.srt.layers.quantization.gguf import select_gguf_moe
+        from sglang.srt.layers.quantization.gguf.gguf import select_gguf_moe
 
         moe = get_exec().moe
         if (

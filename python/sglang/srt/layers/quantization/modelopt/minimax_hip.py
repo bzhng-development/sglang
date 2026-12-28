@@ -4,11 +4,11 @@ and the NVFP4 routed experts requantized to MXFP4 at load for aiter's fused MoE.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import torch
 
-from sglang.srt.layers.quantization.unquant import UnquantizedEmbeddingMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedEmbeddingMethod
 from sglang.srt.runtime_context import get_exec, get_platform
 from sglang.srt.utils.aiter import use_aiter
 
@@ -30,7 +30,7 @@ class AiterTunedLmHeadMethod(UnquantizedEmbeddingMethod):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         dtype = layer.weight.dtype
         return self._tgemm.mm(x.to(dtype), layer.weight, bias, otype=dtype)
@@ -96,7 +96,7 @@ def _requantize_experts(layer: torch.nn.Module, prefix: str):
     """
     from aiter.ops.triton.quant import dynamic_mxfp4_quant
 
-    from sglang.srt.layers.quantization.dequantization import dequantize_nvfp4
+    from sglang.srt.layers.quantization.ops.dequantize import dequantize_nvfp4
 
     packed = getattr(layer, f"{prefix}_weight_packed").data
     block_scale = getattr(layer, f"{prefix}_weight_scale").data

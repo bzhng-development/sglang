@@ -7,32 +7,36 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
-from typing import Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 
 from sglang.srt.environ import envs
 from sglang.srt.layers.moe import get_moe_runner_backend
 from sglang.srt.layers.parameter import ModelWeightParameter
-from sglang.srt.layers.quantization.base import LinearMethodBase
-from sglang.srt.layers.quantization.fp4_utils import get_fp4_gemm_runner_backend
-from sglang.srt.layers.quantization.fp8_utils import (
-    block_quant_dequant,
-    inverse_transform_scale_ue8m0,
-)
-from sglang.srt.layers.quantization.matching import is_layer_skipped, module_path_match
-from sglang.srt.layers.quantization.modelopt_quant import (
-    FP4_GEMM_ALIGNMENT,
-    ModelOptFp4Config,
-    ModelOptNvFp4FusedMoEMethod,
+from sglang.srt.layers.quantization.base import LinearMethodBase, QuantizeMethodBase
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.modelopt.config import (
     ModelOptQuantConfig,
-    fp4_gemm,
+    env_fp4_ignored_layers,
+    normalize_ignored_layers,
+    source_ignored_layers,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import per_tensor_dequantize
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
+from sglang.srt.layers.quantization.ops.fp4_dispatch import get_fp4_gemm_runner_backend
+from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
+from sglang.srt.layers.quantization.ops.nvfp4 import FP4_GEMM_ALIGNMENT, fp4_gemm
+from sglang.srt.layers.quantization.ops.ue8m0 import inverse_transform_scale_ue8m0
+from sglang.srt.layers.quantization.ops.weights import per_tensor_dequantize
 from sglang.srt.layers.utils.common import copy_or_rebind_param
 from sglang.srt.utils.common import temp_set_env
+
+if TYPE_CHECKING:
+    from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
 
 logger = logging.getLogger(__name__)
 _nvfp4_weight_quantization_lock = threading.Lock()
@@ -66,7 +70,7 @@ NVFP4_MAX = float(torch.finfo(torch.float8_e4m3fn).max) * 6.0
 class NvFp4OnlineConfig(ModelOptQuantConfig):
     """Load-time NVFP4 expert weights with online activation handling.
 
-    `--quantization nvfp4_online` uses per-token FP32 activation scales by
+    `--quantization nvfp4` uses per-token FP32 activation scales by
     default. With `SGLANG_FLASHINFER_CUTEDSL_NVFP4_W4A16=1`, the flashinfer_cutedsl
     and flashinfer_megamoe backends keep activations in BF16. Use `modelopt_fp4`
     for per-tensor FP32 activation scales or serialized NVFP4 checkpoints.
@@ -80,50 +84,25 @@ class NvFp4OnlineConfig(ModelOptQuantConfig):
     is_nvfp4_online = True
     is_checkpoint_nvfp4_serialized = False
     group_size = 16
-    _use_per_token_activation = True
-
-    @staticmethod
-    def _normalize_ignored_layers(
-        ignored_layers: Optional[List[str]],
-    ) -> List[str]:
-        if not ignored_layers:
-            return []
-        normalized_ignored_layers = []
-        for layer in ignored_layers:
-            base = layer.removeprefix("model.")
-            normalized_ignored_layers.append(base)
-            normalized_ignored_layers.append(f"model.{base}")
-        return list(dict.fromkeys(normalized_ignored_layers))
 
     def __init__(
         self,
-        exclude_modules: Optional[List[str]] = None,
-        packed_modules_mapping: Optional[Dict[str, List[str]]] = None,
+        exclude_modules: list[str] | None = None,
+        packed_modules_mapping: dict[str, list[str]] | None = None,
         is_checkpoint_fp8_serialized: bool = False,
         activation_scheme: str = "dynamic",
-        weight_block_size: Optional[List[int]] = None,
+        weight_block_size: list[int] | None = None,
         use_mxfp8: bool = False,
     ) -> None:
-        source_ignored_layers = self._normalize_ignored_layers(exclude_modules)
-        fp4_ignored_layers = (
-            [] if self._use_per_token_activation else list(source_ignored_layers)
-        )
-        if ignored_layers_str := envs.SGLANG_FP4_IGNORED_LAYERS.get():
-            fp4_ignored_layers.extend(
-                layer.strip()
-                for layer in ignored_layers_str.split(",")
-                if layer.strip()
-            )
-        fp4_ignored_layers = self._normalize_ignored_layers(fp4_ignored_layers)
         super().__init__(
             kv_cache_quant_algo=None,
-            exclude_modules=source_ignored_layers,
-            packed_modules_mapping=packed_modules_mapping or {},
+            exclude_modules=normalize_ignored_layers(exclude_modules),
+            packed_modules_mapping=packed_modules_mapping,
         )
-        self.fp4_ignored_layers = fp4_ignored_layers
+        self.fp4_ignored_layers = normalize_ignored_layers(env_fp4_ignored_layers())
         # NVFP4 weight scales are fixed at load time; FlashInfer computes one
         # FP32 activation scale per token at runtime.
-        self.use_per_token_activation = self._use_per_token_activation
+        self.use_per_token_activation = True
         self.is_checkpoint_fp8_serialized = is_checkpoint_fp8_serialized
         self.is_fp4_experts = False
         self.dequant_fp4_to_fp8 = False
@@ -138,25 +117,14 @@ class NvFp4OnlineConfig(ModelOptQuantConfig):
         )
 
     def converts_dense_linears(self) -> bool:
-        return (
-            self.use_per_token_activation
-            and self.quantize_dense_linears
-            and not self.is_checkpoint_fp8_serialized
-        )
-
-    def _is_fp4_ignored(self, prefix: str) -> bool:
-        return any(
-            module_path_match(ignored, prefix) for ignored in self.fp4_ignored_layers
-        ) or is_layer_skipped(
-            prefix, self.fp4_ignored_layers, self.packed_modules_mapping
-        )
+        return self.quantize_dense_linears and not self.is_checkpoint_fp8_serialized
 
     @classmethod
     def get_name(cls) -> str:
-        return "nvfp4_online"
+        return "nvfp4"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.bfloat16, torch.half]
 
     @classmethod
@@ -164,23 +132,16 @@ class NvFp4OnlineConfig(ModelOptQuantConfig):
         return 100
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return []
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> NvFp4OnlineConfig:
+    def from_config(cls, config: dict[str, Any]) -> NvFp4OnlineConfig:
         quant_method = str(config.get("quant_method", "")).lower()
         use_mxfp8 = "mxfp8" in quant_method
         is_checkpoint_fp8_serialized = "fp8" in quant_method or use_mxfp8
-        ignored_layers = (
-            config.get("ignore")
-            or config.get("ignored_layers")
-            or config.get("modules_to_not_convert")
-        )
-        if isinstance(ignored_layers, str):
-            ignored_layers = [ignored_layers]
         return cls(
-            exclude_modules=ignored_layers,
+            exclude_modules=source_ignored_layers(config),
             packed_modules_mapping=config.get("packed_modules_mapping"),
             is_checkpoint_fp8_serialized=is_checkpoint_fp8_serialized,
             activation_scheme=config.get("activation_scheme", "dynamic"),
@@ -188,33 +149,30 @@ class NvFp4OnlineConfig(ModelOptQuantConfig):
             use_mxfp8=use_mxfp8,
         )
 
-    def get_quant_method(self, layer: torch.nn.Module, prefix: str):
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        if self._is_module_excluded(prefix):
+            return True
+        if self.is_checkpoint_fp8_serialized:
+            return False
+        return self._is_fp4_ignored(prefix) or not self.converts_dense_linears()
+
+    def get_quant_method(
+        self, layer: torch.nn.Module, prefix: str
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod, Fp8MoEMethod
 
         if isinstance(layer, LinearBase):
-            if is_layer_skipped(
-                prefix, self.exclude_modules, self.packed_modules_mapping
-            ) or self.is_layer_excluded(prefix):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
-            if self._is_fp4_ignored(prefix):
-                if self.is_checkpoint_fp8_serialized:
-                    return Fp8LinearMethod(self)
-                return UnquantizedLinearMethod()
-            if self.converts_dense_linears():
-                return NvFp4OnlineLinearMethod()
             if self.is_checkpoint_fp8_serialized:
                 return Fp8LinearMethod(self)
-            return UnquantizedLinearMethod()
+            return NvFp4OnlineLinearMethod()
         if isinstance(layer, FusedMoE):
-            source_layer_ignored = is_layer_skipped(
-                prefix, self.exclude_modules, self.packed_modules_mapping
-            ) or self.is_layer_excluded(prefix)
-            if source_layer_ignored and not self.use_per_token_activation:
-                return None
             if self._is_fp4_ignored(prefix):
-                if self.is_checkpoint_fp8_serialized and not source_layer_ignored:
+                if self.is_checkpoint_fp8_serialized and not self._is_module_excluded(
+                    prefix
+                ):
                     return Fp8MoEMethod(self)
                 return None
             return ModelOptNvFp4OnlineFusedMoEMethod(self, prefix)
@@ -226,7 +184,7 @@ class NvFp4OnlineLinearMethod(LinearMethodBase):
         backend = get_fp4_gemm_runner_backend()
         if not backend.is_flashinfer_cutedsl():
             raise ValueError(
-                "--quantization nvfp4_online converts dense linear layers with "
+                "--quantization nvfp4 converts dense linear layers with "
                 "per-token activation scales, which only --fp4-gemm-backend "
                 f"flashinfer_cutedsl (or auto) supports; got {backend.value}. "
                 "For MoE models, unset SGLANG_NVFP4_ONLINE_DENSE_LINEAR to keep "
@@ -238,7 +196,7 @@ class NvFp4OnlineLinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -340,7 +298,7 @@ class NvFp4OnlineLinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if not layer.nvfp4_online_quantized:
             return self.fallback.apply(layer, x, bias)
@@ -373,43 +331,12 @@ class NvFp4OnlineLinearMethod(LinearMethodBase):
         return out.view(*x.shape[:-1], out_features)
 
 
-class _ModelOptFp4OnlineConfig(NvFp4OnlineConfig):
-    """`modelopt_fp4` adapter for online per-tensor activation scaling."""
-
-    is_nvfp4_online = False
-    _use_per_token_activation = False
-
-    @classmethod
-    def get_name(cls) -> str:
-        return "modelopt_fp4"
-
-    @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
-        return ModelOptFp4Config.get_supported_act_dtypes()
-
-    @classmethod
-    def get_min_capability(cls) -> int:
-        return ModelOptFp4Config.get_min_capability()
-
-
-def make_modelopt_fp4_online_config(
-    packed_modules_mapping: Optional[Dict[str, List[str]]] = None,
-) -> ModelOptQuantConfig:
-    return _ModelOptFp4OnlineConfig(
-        packed_modules_mapping=packed_modules_mapping,
-    )
-
-
-def make_modelopt_fp4_online_config_from_fp8(
-    config: Dict[str, Any],
-) -> ModelOptQuantConfig:
-    return _ModelOptFp4OnlineConfig.from_config(config)
-
-
 class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
     """MoE method that converts source expert weights to NVFP4 during loading."""
 
-    def __init__(self, quant_config: NvFp4OnlineConfig, layer_prefix: str):
+    def __init__(
+        self, quant_config: NvFp4OnlineConfig | ModelOptFp4Config, layer_prefix: str
+    ):
         super().__init__(quant_config)
         self.layer_prefix = layer_prefix
         layer_match = re.search(r"(?:^|\.)layers\.(\d+)(?:\.|$)", layer_prefix)
@@ -427,7 +354,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
             )
         ):
             raise ValueError(
-                "--quantization nvfp4_online supports flashinfer_trtllm, "
+                "--quantization nvfp4 supports flashinfer_trtllm, "
                 "flashinfer_trtllm_routed, or flashinfer_cutedsl with no A2A "
                 "or FlashInfer A2A, or flashinfer_megamoe with "
                 "SGLANG_FLASHINFER_CUTEDSL_NVFP4_W4A16=1. "
@@ -455,7 +382,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
     @staticmethod
     def _quantize_weight_nvfp4(
         weight: torch.Tensor,
-        weight_scale_2: Optional[torch.Tensor] = None,
+        weight_scale_2: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Return packed NVFP4 weight, block scales, and per-tensor decode scale.
 
@@ -577,7 +504,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
     def _should_skip_loaded_expert(
         layer: torch.nn.Module,
         param: torch.nn.Parameter,
-        expert_id: Optional[int],
+        expert_id: int | None,
     ) -> bool:
         if expert_id is None:
             return False
@@ -613,7 +540,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
         original_weight_loader,
         *,
         layer_log_name: str,
-        fp8_dequantizer: Optional[Callable],
+        fp8_dequantizer: Callable | None,
     ):
         """Wrap the normal MoE loader with load-time NVFP4 conversion.
 
@@ -660,7 +587,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
             weight_scale_2: torch.Tensor,
             weight_name: str,
             shard_id: str,
-            expert_id: Optional[int],
+            expert_id: int | None,
         ) -> None:
             original_weight_loader(
                 param,
@@ -700,7 +627,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
             loaded_weight: torch.Tensor,
             weight_name: str,
             shard_id: str,
-            expert_id: Optional[int],
+            expert_id: int | None,
         ) -> None:
             log_quantization_start()
             if shard_id == "w2" or not layer.moe_runner_config.is_gated:
@@ -783,7 +710,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
             loaded_weight: torch.Tensor,
             weight_name: str,
             shard_id: str,
-            expert_id: Optional[int],
+            expert_id: int | None,
         ) -> None:
             if not cls._is_fp8_weight(loaded_weight):
                 process_loaded_weight(
@@ -819,7 +746,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
         def process_fp8_weight_scale(
             loaded_weight: torch.Tensor,
             shard_id: str,
-            expert_id: Optional[int],
+            expert_id: int | None,
         ) -> None:
             key = (expert_id, shard_id)
             with pending_fp8_lock:
@@ -858,7 +785,7 @@ class ModelOptNvFp4OnlineFusedMoEMethod(ModelOptNvFp4FusedMoEMethod):
             loaded_weight: torch.Tensor,
             weight_name: str,
             shard_id: str,
-            expert_id: Optional[int],
+            expert_id: int | None,
         ):
             if shard_id not in ("w1", "w2", "w3"):
                 original_weight_loader(

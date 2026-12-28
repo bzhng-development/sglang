@@ -7,21 +7,22 @@ from typing import Any
 import torch
 
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend, get_moe_runner_backend
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsFusedMoEMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4_moe import (
     CompressedTensorsW4A4Nvfp4MoE,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.utils import replace_parameter, swizzle_blockscale
+from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 from sglang.srt.runtime_context import get_platform
 from sglang.srt.utils import is_hip
 
 _is_hip = is_hip()
 if _is_hip:
-    from sglang.srt.layers.quantization import minimax_m3_nvfp4_hip as _hip
+    from sglang.srt.layers.quantization.modelopt import minimax_hip as _hip
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +200,7 @@ class MiniMaxM3Nvfp4MoE(CompressedTensorsW4A4Nvfp4MoE):
                 )
 
     def _process_marlin_weights(self, layer: torch.nn.Module) -> None:
-        from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+        from sglang.srt.layers.quantization.marlin.fp4 import (
             check_gated_w13_scale_collapse_for_marlin,
             prepare_moe_nvfp4_layer_for_marlin,
         )
