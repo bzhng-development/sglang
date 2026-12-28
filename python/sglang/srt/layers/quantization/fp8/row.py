@@ -6,13 +6,13 @@ import json
 import struct
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
-from typing import Any, Optional, Tuple
+from typing import Any
 
 import safetensors
 import torch
 from torch import nn
 
-from sglang.srt.layers.quantization.fp4_utils import fp4_quantize
+from sglang.srt.layers.quantization.ops.fp4_dispatch import fp4_quantize
 
 try:
     from flashinfer import mm_fp4 as _flashinfer_mm_fp4
@@ -44,7 +44,7 @@ def _config_value(config: Any, key: str) -> Any:
     return vars(config).get(key)
 
 
-def get_row_fp8_precision(config: Any) -> Optional[str]:
+def get_row_fp8_precision(config: Any) -> str | None:
     """Return the declared precision tag ('bf16', 'fp8', 'nvfp4') for checkpoints
     using per-row FP8 weight storage, or None."""
     value = _config_value(config, "ora_precision")
@@ -60,7 +60,7 @@ _W8A8_CORRECTION_QUANTS = frozenset({"fp8", "w8a8_fp8"})
 
 
 def should_apply_row_fp8_w8a8_corrections(
-    precision: Optional[str], quantization: Optional[str]
+    precision: str | None, quantization: str | None
 ) -> bool:
     """Whether W8A8 byte-tie corrections apply for this checkpoint and quant mode."""
     return precision == "fp8" and quantization in _W8A8_CORRECTION_QUANTS
@@ -68,11 +68,11 @@ def should_apply_row_fp8_w8a8_corrections(
 
 def resolve_row_fp8_quantization(
     hf_config: Any,
-    quantization: Optional[str],
+    quantization: str | None,
     *,
     is_draft_model: bool = False,
     is_draft_quantization_explicit: bool = False,
-) -> Optional[str]:
+) -> str | None:
     """Resolve effective quantization for checkpoints tagged with ora_precision."""
     ora_precision = get_row_fp8_precision(hf_config)
     if ora_precision is None:
@@ -113,8 +113,8 @@ def expand_row_scale_weight(
     packed: torch.Tensor,
     scale: torch.Tensor,
     *,
-    w8a8_indices: Optional[torch.Tensor] = None,
-    w8a8_values: Optional[torch.Tensor] = None,
+    w8a8_indices: torch.Tensor | None = None,
+    w8a8_values: torch.Tensor | None = None,
     apply_w8a8_corrections: bool = False,
     name: str = "",
 ) -> torch.Tensor:
@@ -149,7 +149,7 @@ def expand_row_scale_weight(
 
 def _emit_row_fp8_projection(
     prefix: str, entry: dict[str, torch.Tensor], *, apply_w8a8_corrections: bool
-) -> Optional[Tuple[str, torch.Tensor]]:
+) -> tuple[str, torch.Tensor] | None:
     weight_name = f"{prefix}.weight"
     scale, packed = entry.get("row_scale"), entry.get("weight")
     w8a8_indices, w8a8_values = entry.get("w8a8_indices"), entry.get("w8a8_values")
@@ -222,14 +222,14 @@ def row_fp8_safetensors_weights_iterator(
     *,
     apply_w8a8_corrections: bool = False,
     disable_mmap: bool = False,
-    prefetch_fn: Optional[Callable[[], Any]] = None,
-    drop_cache_fn: Optional[Callable[[str], None]] = None,
-) -> Iterator[Tuple[str, torch.Tensor]]:
+    prefetch_fn: Callable[[], Any] | None = None,
+    drop_cache_fn: Callable[[str], None] | None = None,
+) -> Iterator[tuple[str, torch.Tensor]]:
     """Stream safetensors shards, expanding each .row_scale projection locally."""
     prefetch_handle = prefetch_fn() if prefetch_fn is not None else None
     open_handles: dict[str, Any] = {}
     try:
-        tensor_index: dict[str, Tuple[str, int, dict[str, Any]]] = {}
+        tensor_index: dict[str, tuple[str, int, dict[str, Any]]] = {}
         shard_tensors: list[list[str]] = []
         for st_file in hf_weights_files:
             with open(st_file, "rb") as f:
@@ -312,11 +312,11 @@ def row_fp8_safetensors_weights_iterator(
 
 
 def expand_row_scale_weights(
-    weights: Iterable[Tuple[str, torch.Tensor]],
+    weights: Iterable[tuple[str, torch.Tensor]],
     *,
     apply_w8a8_corrections: bool = False,
-    known_tensor_names: Optional[Collection[str]] = None,
-) -> Iterator[Tuple[str, torch.Tensor]]:
+    known_tensor_names: Collection[str] | None = None,
+) -> Iterator[tuple[str, torch.Tensor]]:
     """Stream weights while expanding per-row FP8 projections on completion."""
     pending: dict[str, dict[str, torch.Tensor]] = {}
     expanded_prefixes: set[str] = set()
@@ -430,7 +430,7 @@ class PrepackedNvFp4Linear(nn.Module):
         self.register_buffer("input_quant", input_quant_f32)
         self.register_buffer("alpha", alpha)
 
-    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, None]:
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, None]:
         if fp4_quantize is None or _flashinfer_mm_fp4 is None:
             raise RuntimeError(
                 "PrepackedNvFp4Linear requires flashinfer fp4_quantize and mm_fp4 "

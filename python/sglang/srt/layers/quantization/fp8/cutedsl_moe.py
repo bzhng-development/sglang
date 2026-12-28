@@ -28,7 +28,7 @@ from torch.nn import Module, Parameter
 
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend
-from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import (
