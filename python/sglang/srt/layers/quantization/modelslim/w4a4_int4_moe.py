@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import logging
-from typing import Any, Dict
+from typing import Any
 
 import torch
 
@@ -9,17 +8,11 @@ from sglang.srt.environ import envs
 from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
     NPUW4A4Int4MoEMethod,
 )
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimMoEScheme
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
-logger = logging.getLogger(__name__)
 
-__all__ = [
-    "ModelSlimW4A4Int4MoE",
-]
-
-
-class ModelSlimW4A4Int4MoE(ModelSlimMoEScheme):
+class ModelSlimW4A4Int4MoE(BaseMoEScheme):
     """
     W4A4 integer MoE scheme that creates weights for either the
     w13 (gate+up) or w2 (down) projection group.
@@ -31,7 +24,7 @@ class ModelSlimW4A4Int4MoE(ModelSlimMoEScheme):
 
     def __init__(
         self,
-        quant_config: Dict[str, Any],
+        quant_config: dict[str, Any],
         weight_prefix: str,  # "w13" or "w2"
         group_size: int = 0,
     ) -> None:

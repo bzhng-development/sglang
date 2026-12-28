@@ -1,24 +1,17 @@
 from __future__ import annotations
 
-import logging
-from typing import Any, Dict
+from typing import Any
 
 import torch
 
 from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
     NPUW8A8Int8MoEMethod,
 )
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimMoEScheme
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
-logger = logging.getLogger(__name__)
 
-__all__ = [
-    "ModelSlimW8A8Int8MoE",
-]
-
-
-class ModelSlimW8A8Int8MoE(ModelSlimMoEScheme):
+class ModelSlimW8A8Int8MoE(BaseMoEScheme):
     """
     W8A8 integer MoE scheme that creates weights for either the
     w13 (gate+up) or w2 (down) projection group.
@@ -30,7 +23,7 @@ class ModelSlimW8A8Int8MoE(ModelSlimMoEScheme):
 
     def __init__(
         self,
-        quant_config: Dict[str, Any],
+        quant_config: dict[str, Any],
         weight_prefix: str,  # "w13" or "w2"
     ) -> None:
         self.quant_config = quant_config

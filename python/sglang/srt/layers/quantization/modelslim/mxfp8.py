@@ -10,7 +10,9 @@ process_weights_after_loading detects the pre-quantized float8_e4m3fn weight and
 takes the offline (transpose-only) branch.
 """
 
-from typing import Dict, List, Optional
+from __future__ import annotations
+
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -20,16 +22,16 @@ from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     NPUMXFP8LinearMethod,
 )
 from sglang.srt.layers.parameter import GroupQuantScaleParameter, ModelWeightParameter
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimLinearScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme
 
 MXFP8_BLOCK_SIZE = 32
 
 
-class ModelSlimMXFP8Scheme(ModelSlimLinearScheme):
+class ModelSlimMXFP8Scheme(BaseLinearScheme):
     def __init__(
         self,
-        quant_config: Optional[Dict[str, any]] = None,
-        prefix: Optional[str] = None,
+        quant_config: dict[str, Any] | None = None,
+        prefix: str | None = None,
     ):
         # quant_config / prefix are accepted to match the linear-scheme
         # dispatch signature used by ModelSlimConfig.get_linear_scheme;
@@ -41,7 +43,7 @@ class ModelSlimMXFP8Scheme(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -114,7 +116,7 @@ class ModelSlimMXFP8Scheme(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if padding := getattr(layer, "mxfp8_tp_padding", None):
             if isinstance(x, tuple):

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 from typing_extensions import Self
 
 from sglang.srt.layers.quantization.base import QuantizationConfig
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 
 if TYPE_CHECKING:
     from sglang.srt.layers.linear import LinearBase
@@ -30,15 +31,15 @@ class NpuMxfp4ConfigBase(QuantizationConfig):
 
     def __init__(
         self,
-        ignored_layers: Optional[List[str]] = None,
-        packed_modules_mapping: Optional[Dict[str, str]] = None,
+        ignored_layers: list[str] | None = None,
+        packed_modules_mapping: dict[str, list[str]] | None = None,
     ):
         super().__init__()
         self.ignored_layers = ignored_layers or []
         self.packed_modules_mapping = packed_modules_mapping or {}
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.bfloat16, torch.half]
 
     @classmethod
@@ -46,16 +47,16 @@ class NpuMxfp4ConfigBase(QuantizationConfig):
         return 0  # NPU bypasses CUDA capability checks
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return []
 
     @classmethod
-    def from_config(cls, config: Dict) -> Self:
+    def from_config(cls, config: dict[str, Any]) -> Self:
         ignored_layers = cls.get_from_keys_or(
             config, ["ignored_layers", "modules_to_not_convert"], None
         )
         if ignored_layers:
-            normalized: List[str] = []
+            normalized: list[str] = []
             for layer in ignored_layers:
                 base = layer.removeprefix("model.")
                 normalized.append(base)
@@ -67,4 +68,11 @@ class NpuMxfp4ConfigBase(QuantizationConfig):
         return cls(
             ignored_layers=ignored_layers,
             packed_modules_mapping=packed_modules_mapping,
+        )
+
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        # A width that is not a multiple of the block also stays dense,
+        # but only the built layer knows its width.
+        return is_layer_skipped(
+            prefix, self.ignored_layers, fused_mapping=self.packed_modules_mapping
         )

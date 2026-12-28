@@ -1,5 +1,7 @@
 """Engram table and gate-basis declarations in ModelSlim checkpoints."""
 
+from __future__ import annotations
+
 import logging
 from pathlib import Path
 

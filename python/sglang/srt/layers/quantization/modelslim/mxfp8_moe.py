@@ -7,26 +7,19 @@ to ``NPUMXFP8MoEMethod`` -- the same kernel the online MXFP8 MoE path uses.
 
 from __future__ import annotations
 
-import logging
-from typing import Any, Dict
+from typing import Any
 
 import torch
 
 from sglang.srt.hardware_backend.npu.quantization.moe_methods import NPUMXFP8MoEMethod
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimMoEScheme
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
-
-logger = logging.getLogger(__name__)
-
-__all__ = [
-    "ModelSlimMXFP8MoEScheme",
-]
 
 # Block (group) size of the msmodelslim MXFP8 export format.
 MXFP8_BLOCK_SIZE = 32
 
 
-class ModelSlimMXFP8MoEScheme(ModelSlimMoEScheme):
+class ModelSlimMXFP8MoEScheme(BaseMoEScheme):
     """
     Offline MXFP8 MoE scheme that creates weights for either the
     w13 (gate+up) or w2 (down) projection group.
@@ -42,7 +35,7 @@ class ModelSlimMXFP8MoEScheme(ModelSlimMoEScheme):
 
     def __init__(
         self,
-        quant_config: Dict[str, Any],
+        quant_config: dict[str, Any],
         weight_prefix: str,  # "w13" or "w2"
     ) -> None:
         if weight_prefix not in ("w13", "w2"):
@@ -100,7 +93,7 @@ class ModelSlimMXFP8MoEScheme(ModelSlimMoEScheme):
 
         # MXFP8 is a pure scale format: the e8m0 block exponent above carries
         # everything, there is no zero point. The int8/int4 schemes do have one,
-        # so ModelSlimMoEMethod.apply reads layer.{w13,w2}_weight_offset
+        # so ModelSlimFusedMoEMethod.apply reads layer.{w13,w2}_weight_offset
         # unconditionally when it builds AscendQuantInfo (where the field is
         # Optional). Register it as None so the attribute exists and resolves to
         # "no offset" rather than raising AttributeError. A None parameter is

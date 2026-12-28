@@ -3,22 +3,17 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 import torch
 
-from sglang.srt.layers.quantization.base import (
-    QuantizeMethodBase,
-)
+from sglang.srt.layers.quantization.base import QuantizeMethodBase
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.npu_mxfp4_utils import (
+from sglang.srt.layers.quantization.modelslim.online import (
     MXFP4_BLOCK_SIZE,
     NpuMxfp4ConfigBase,
     local_input_size,
-)
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedFusedMoEMethod,
-    UnquantizedLinearMethod,
 )
 from sglang.srt.utils import is_npu
 
@@ -34,16 +29,12 @@ class Mxfp4W4A8Config(NpuMxfp4ConfigBase):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, LinearBase):
-            if is_layer_skipped(
-                prefix,
-                self.ignored_layers,
-                fused_mapping=self.packed_modules_mapping,
-            ):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             # FP4 matmul cannot handle a partial K block (e.g. visual K=4304).
             local_k = local_input_size(layer)

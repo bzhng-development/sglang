@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 import torch.nn.functional as F
 
@@ -21,7 +19,7 @@ from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.gguf import (
+from sglang.srt.layers.quantization.gguf.gguf import (
     GGUFConfig,
     GGUFEmbeddingMethod,
     GGUFLinearMethod,
@@ -53,7 +51,7 @@ class ExpertPackConfig(GGUFConfig):
     supports_kimi_k3_quantized_latent_projections = True
     supports_kimi_k3_split_gguf_kv_b = True
 
-    def __init__(self, store: Optional[ExpertPackStore]) -> None:
+    def __init__(self, store: ExpertPackStore | None) -> None:
         # None for a config that answers questions about the model before its
         # pack is opened (its loader's model_quant_config).
         super().__init__()
@@ -64,7 +62,7 @@ class ExpertPackConfig(GGUFConfig):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
         from sglang.srt.layers.vocab_parallel_embedding import VocabParallelEmbedding
 
@@ -162,7 +160,7 @@ class ExpertPackMoEMethod(FusedMoEMethodBase):
         output_size: int,
     ) -> torch.Tensor:
         # sgl_kernel.quantization is CUDA/MUSA-only; keep the import local so
-        # this module stays importable on other devices (see gguf.py:44-70).
+        # this module stays importable on other devices (see gguf.py).
         from sgl_kernel.quantization import ggml_moe_a8_vec
 
         return ggml_moe_a8_vec(

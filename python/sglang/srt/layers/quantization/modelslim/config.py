@@ -1,43 +1,55 @@
 from __future__ import annotations
 
 import logging
-import re
-from copy import copy, deepcopy
+from collections.abc import Mapping
+from copy import deepcopy
 from fnmatch import fnmatchcase
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple, Union, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
 from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     _NPULinearMethodBase,
 )
-from sglang.srt.layers.moe.moe_runner import MoeRunner, MoeRunnerConfig
+from sglang.srt.layers.moe.moe_runner import MoeRunner
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, get_moe_runner_backend
 from sglang.srt.layers.quantization.base import (
+    BaseLinearScheme,
+    BaseMoEScheme,
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
     SchemeLinearMethodMixin,
 )
-from sglang.srt.layers.quantization.modelslim.schemes import (
-    ModelSlimMXFP4Scheme,
-    ModelSlimMXFP4W4A8Scheme,
-    ModelSlimMXFP8MoEScheme,
-    ModelSlimMXFP8Scheme,
-    ModelSlimQFP8DynamicKVFP8Scheme,
-    ModelSlimW4A4Int4,
-    ModelSlimW4A4Int4MoE,
-    ModelSlimW4A4MXFP4MoE,
-    ModelSlimW4A8Int8MoE,
-    ModelSlimW4A8MXFP4MoE,
-    ModelSlimW8A8Int8,
-    ModelSlimW8A8Int8MoE,
-)
-from sglang.srt.layers.quantization.modelslim.schemes.modelslim_qk_mxfp8_dynamic_v_mxfp8_per_channel import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.kv.npu_fp8 import ModelSlimQFP8DynamicKVFP8Scheme
+from sglang.srt.layers.quantization.kv.npu_mxfp8 import (
     ModelSlimQKMXFP8DynamicVMXFP8PerChannelScheme,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
+from sglang.srt.layers.quantization.modelslim.mxfp4 import ModelSlimMXFP4Scheme
+from sglang.srt.layers.quantization.modelslim.mxfp4_w4a8 import ModelSlimMXFP4W4A8Scheme
+from sglang.srt.layers.quantization.modelslim.mxfp8 import ModelSlimMXFP8Scheme
+from sglang.srt.layers.quantization.modelslim.mxfp8_moe import ModelSlimMXFP8MoEScheme
+from sglang.srt.layers.quantization.modelslim.names import (
+    is_quant_entry,
+    map_quant_entries,
+    quant_prefix_candidates,
+    remap_dspark_weight_name_npu,
+    replace_path_fragment,
+)
+from sglang.srt.layers.quantization.modelslim.w4a4_int4 import ModelSlimW4A4Int4
+from sglang.srt.layers.quantization.modelslim.w4a4_int4_moe import ModelSlimW4A4Int4MoE
+from sglang.srt.layers.quantization.modelslim.w4a4_mxfp4_moe import (
+    ModelSlimW4A4MXFP4MoE,
+)
+from sglang.srt.layers.quantization.modelslim.w4a8_int8_moe import ModelSlimW4A8Int8MoE
+from sglang.srt.layers.quantization.modelslim.w4a8_mxfp4_moe import (
+    ModelSlimW4A8MXFP4MoE,
+)
+from sglang.srt.layers.quantization.modelslim.w8a8_int8 import ModelSlimW8A8Int8
+from sglang.srt.layers.quantization.modelslim.w8a8_int8_moe import ModelSlimW8A8Int8MoE
 from sglang.srt.utils import apply_module_patch
 from sglang.srt.utils.device import is_npu
 
@@ -45,14 +57,12 @@ if is_npu():
     from sgl_kernel_npu.operators import norm as npu_norm_ops
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.moe import MoeRunnerConfig
+    from sglang.srt.layers.moe.moe_runner import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import (
         CombineInput,
         StandardDispatchOutput,
     )
-    from sglang.srt.layers.quantization.modelslim.schemes import (
-        ModelSlimLinearScheme,
-    )
+    from sglang.srt.model_loader.auto_loader import WeightsMapper
 
 logger = logging.getLogger(__name__)
 
@@ -73,10 +83,10 @@ def npu_wrapper_rmsnorm_forward(func):
     def _rmsnorm_forward_oot(
         self,
         x: torch.Tensor,
-        residual: Optional[torch.Tensor] = None,
-        post_residual_addition: Optional[torch.Tensor] = None,
+        residual: torch.Tensor | None = None,
+        post_residual_addition: torch.Tensor | None = None,
         **kwargs,
-    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
         if not x.is_contiguous():
             x = x.contiguous()
         if residual is not None:
@@ -122,65 +132,6 @@ def _patch_rmsnorm_with_bias() -> None:
     _rmsnorm_bias_patched = True
 
 
-def remap_dspark_weight_name_npu(
-    name: str, *, for_quant_config: bool = False
-) -> Optional[str]:
-    """Map a checkpoint name without consulting model state.
-
-    The loader selects vocabulary stages and filters disabled confidence-head
-    weights. ModelSlim uses the same names to add quantization-config aliases.
-    Config aliases retain scale suffixes and rotary entries and omit vocabulary
-    weights, matching the original ModelSlim configuration semantics.
-    """
-    if not name.startswith("mtp."):
-        return None
-    if not for_quant_config and "rotary_emb.inv_freq" in name:
-        return None
-    parts = name.split(".", 2)
-    if len(parts) < 3:
-        return None
-    stage_id, rest = parts[1], parts[2]
-    if not stage_id.isdigit():
-        return None
-    if not for_quant_config:
-        # Preserve the loader's integer-stage validation; isdigit() alone also
-        # accepts characters such as superscript digits that int() rejects.
-        int(stage_id)
-
-    if rest.startswith(("embed.", "embed_tokens.", "head.", "lm_head.")):
-        if not for_quant_config:
-            if rest in ("embed.weight", "embed_tokens.weight"):
-                return "embed_tokens.weight"
-            if rest in ("head.weight", "lm_head.weight"):
-                return "lm_head.weight"
-        return None
-    if rest.startswith("markov_head."):
-        rest = rest.replace("markov_head.embed.", "markov_head.markov_w1.", 1)
-        return rest.replace("markov_head.head.", "markov_head.markov_w2.", 1)
-    if rest.startswith("confidence_head."):
-        return rest
-
-    mapped_rest = rest
-    if mapped_rest.startswith("attn."):
-        mapped_rest = "self_attn." + mapped_rest.removeprefix("attn.")
-    elif mapped_rest.startswith("ffn."):
-        mapped_rest = "mlp." + mapped_rest.removeprefix("ffn.")
-    elif mapped_rest.startswith("attn_norm."):
-        mapped_rest = "input_layernorm." + mapped_rest.removeprefix("attn_norm.")
-    elif mapped_rest.startswith("ffn_norm."):
-        mapped_rest = "post_attention_layernorm." + mapped_rest.removeprefix(
-            "ffn_norm."
-        )
-    mapped_rest = mapped_rest.replace(".w1.", ".gate_proj.")
-    mapped_rest = mapped_rest.replace(".w2.", ".down_proj.")
-    mapped_rest = mapped_rest.replace(".w3.", ".up_proj.")
-    mapped_rest = mapped_rest.replace(".gate.tid2eid", ".topk.tid2eid")
-    mapped_rest = mapped_rest.replace(".gate.bias", ".gate.e_score_correction_bias")
-    if not for_quant_config and mapped_rest.endswith(".scale"):
-        mapped_rest = mapped_rest.removesuffix(".scale") + ".weight_scale_inv"
-    return f"stages.{stage_id}.{mapped_rest}"
-
-
 class ModelSlimConfig(QuantizationConfig):
     """
     Config class for ModelSlim Quantization, a NPU-specific quantization type.
@@ -203,7 +154,7 @@ class ModelSlimConfig(QuantizationConfig):
         "mm_projector": {"attn.qkv_proj": "wqkv", "attn.proj": "wo"},
     }
 
-    def __init__(self, quant_config: Optional[Dict[str, Any]] = None):
+    def __init__(self, quant_config: dict[str, Any] | None = None):
         super().__init__()
         self.requested_kv_cache_dtype = "auto"
         quant_config = dict(quant_config or {})
@@ -245,7 +196,7 @@ class ModelSlimConfig(QuantizationConfig):
                 ] = quant_config[k]
 
         self.quant_description = quant_config
-        ignore = cast(List[str], quant_config.get("ignore", []))
+        ignore = cast(list[str], quant_config.get("ignore", []))
         self.ignore = ignore if ignore is not None else []
         packed_modules_mapping = quant_config.get("packed_modules_mapping", {})
         self.packed_modules_mapping = (
@@ -306,7 +257,7 @@ class ModelSlimConfig(QuantizationConfig):
     ) -> torch.dtype:
         if not is_npu():
             return default
-        from sglang.srt.layers.quantization.modelslim.engram import table_dtype
+        from sglang.srt.layers.quantization.modelslim.engram_weights import table_dtype
 
         modules = (
             self.quant_description.get("optional", {})
@@ -320,7 +271,9 @@ class ModelSlimConfig(QuantizationConfig):
     @staticmethod
     def load_engram_gate_basis(config, model: torch.nn.Module) -> None:
         if is_npu():
-            from sglang.srt.layers.quantization.modelslim.engram import load_gate_basis
+            from sglang.srt.layers.quantization.modelslim.engram_weights import (
+                load_gate_basis,
+            )
 
             load_gate_basis(config, model)
 
@@ -330,7 +283,7 @@ class ModelSlimConfig(QuantizationConfig):
         # Map the model's layer prefix to checkpoint-name candidates, e.g.
         # with or without "language_model."; try the original name first.
         resolved_prefix = prefix
-        candidates = self._quant_prefix_candidates(prefix)
+        candidates = quant_prefix_candidates(prefix)
         kv_suffixes = (
             "quant_type",
             "fa_k.scale",
@@ -385,78 +338,7 @@ class ModelSlimConfig(QuantizationConfig):
         )
         return scheme
 
-    @staticmethod
-    def _is_quant_entry(name: Any, value: Any) -> bool:
-        """Check whether a key-value pair has the format of a quantization entry.
-
-        Args:
-            name: A key from quant_description, e.g. "attn.qkv.weight".
-            value: Its value, e.g. "W8A8" or a packed_modules_mapping dict.
-
-        Returns:
-            True for a string key containing a dot and a string value.
-            ("attn.qkv.weight", "W8A8") -> True.
-            ("quant_method", "modelslim") -> False.
-            ("packed_modules_mapping", {"qkv_proj": ["q_proj", "k_proj", "v_proj"]})
-                -> False.
-            This checks entry format, not scheme support.
-        """
-        return isinstance(name, str) and "." in name and isinstance(value, str)
-
-    @staticmethod
-    def _map_quant_entries(entries, mapper) -> List[Tuple[str, str]]:
-        """Rename entry keys without changing their values.
-
-        Apply substring/prefix rules, then try suffix rules on the full key.
-        If no full-key suffix matches, try the layer name and add the field back.
-
-        Args:
-            entries: Entry dict, e.g. {"attn.qkv.weight": "W8A8"}.
-            mapper: The model's checkpoint-to-runtime name rules.
-                Example: suffix ".qkv" -> ".qkv_proj".
-
-        Returns:
-            A list of pairs, e.g. [("attn.qkv_proj.weight", "W8A8")].
-            None rules omit entries from this result; unmatched names stay.
-            Duplicate names stay in the list so the caller can check conflicts.
-        """
-        non_suffix_mapper = copy(mapper)
-        non_suffix_mapper.orig_to_new_suffix = {}
-        suffix_mapper = copy(mapper)
-        suffix_mapper.orig_to_new_prefix = {}
-        suffix_mapper.orig_to_new_substr = {}
-
-        mapped_entries = []
-        for name, value in entries.items():
-            mapped = non_suffix_mapper.apply_list([name])
-            # An empty result means a rule explicitly skips this name.
-            # If no rule matches, apply_list returns the original name.
-            if not mapped:
-                continue
-            name = mapped[0]
-
-            matches_suffix = any(
-                name.endswith(suffix) for suffix in mapper.orig_to_new_suffix
-            )
-            if matches_suffix:
-                mapped = suffix_mapper.apply_list([name])
-                if not mapped:
-                    continue
-                mapped_name = mapped[0]
-            elif "." in name:
-                layer_name, field = name.rsplit(".", 1)
-                mapped = suffix_mapper.apply_list([layer_name])
-                if not mapped:
-                    continue
-                mapped_name = f"{mapped[0]}.{field}"
-            else:
-                mapped_name = name
-
-            mapped_entries.append((mapped_name, value))
-
-        return mapped_entries
-
-    def apply_weight_name_mapper(self, hf_to_sglang_mapper):
+    def apply_weight_name_mapper(self, hf_to_sglang_mapper: WeightsMapper) -> None:
         """Add renamed keys to quant_description; keep the original keys.
 
         Example: keep attn.qkv.weight and add attn.qkv_proj.weight with the same value.
@@ -480,9 +362,9 @@ class ModelSlimConfig(QuantizationConfig):
         quant_entries = {
             name: value
             for name, value in self._unmapped_quant_description.items()
-            if self._is_quant_entry(name, value)
+            if is_quant_entry(name, value)
         }
-        mapped_entries = self._map_quant_entries(quant_entries, hf_to_sglang_mapper)
+        mapped_entries = map_quant_entries(quant_entries, hf_to_sglang_mapper)
 
         # Keep existing entries; reject different values for the same name.
         updated_description = dict(self.quant_description)
@@ -494,7 +376,7 @@ class ModelSlimConfig(QuantizationConfig):
         self.quant_description = updated_description
 
     def update_packed_modules_mapping(
-        self, mapping: Dict[str, List[str] | Dict[str, List[str]]]
+        self, mapping: dict[str, list[str] | dict[str, list[str]]]
     ) -> None:
         """Update fusion rules without changing the caller's tables or lists.
 
@@ -512,53 +394,6 @@ class ModelSlimConfig(QuantizationConfig):
         updated.update(deepcopy(mapping))
         self.packed_modules_mapping = updated
 
-    def _quant_prefix_candidates(self, prefix: str) -> List[str]:
-        """List possible layer names without looking them up in the description.
-
-        Args:
-            prefix: Layer path without .weight or other parameter suffixes.
-                Example: model.layers.0.mlp.gate_proj.
-
-        Returns:
-            Candidate paths with duplicates removed; the input comes first.
-            Example: model.layers.0.mlp.gate_proj -> [
-                "model.layers.0.mlp.gate_proj",
-                "model.layers.0.block_sparse_moe.gate_proj",
-                "model.language_model.layers.0.mlp.gate_proj",
-                "language_model.model.layers.0.mlp.gate_proj",
-                "model.language_model.layers.0.block_sparse_moe.gate_proj",
-                "language_model.model.layers.0.block_sparse_moe.gate_proj",
-            ]
-        """
-        candidates = [prefix]
-        for candidate in list(candidates):
-            if candidate.startswith(".") and not candidate.startswith(".."):
-                candidates.append(candidate[1:])
-        # Kimi-K3 uses mlp in code and block_sparse_moe in the checkpoint.
-        for candidate in list(candidates):
-            if ".mlp." in candidate:
-                candidates.append(candidate.replace(".mlp.", ".block_sparse_moe."))
-
-        for candidate in list(candidates):
-            if candidate.startswith("model.language_model."):
-                candidates.append(
-                    "model." + candidate.removeprefix("model.language_model.")
-                )
-            elif candidate.startswith("model."):
-                candidates.append(
-                    "model.language_model." + candidate.removeprefix("model.")
-                )
-            if candidate.startswith("model.visual."):
-                candidates.append(candidate.removeprefix("model."))
-            elif candidate.startswith("visual."):
-                candidates.append("model." + candidate)
-            if candidate.startswith("language_model."):
-                candidates.append(candidate.removeprefix("language_model."))
-            else:
-                candidates.append(f"language_model.{candidate}")
-
-        return list(dict.fromkeys(candidates))
-
     def _resolve_quant_prefix(self, prefix: str) -> str:
         """Find a layer name whose .weight entry exists in quant_description.
 
@@ -571,13 +406,13 @@ class ModelSlimConfig(QuantizationConfig):
             Example: model.visual.blocks.0.attn.qkv.
             Returns the input unchanged if no candidate matches.
         """
-        for candidate in self._quant_prefix_candidates(prefix):
+        for candidate in quant_prefix_candidates(prefix):
             if candidate + ".weight" in self.quant_description:
                 return candidate
         return prefix
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.int8, torch.float16, torch.bfloat16]
 
     @classmethod
@@ -589,15 +424,15 @@ class ModelSlimConfig(QuantizationConfig):
         return "modelslim"
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         filenames = ["quant_model_description.json"]
         return filenames
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> ModelSlimConfig:
+    def from_config(cls, config: dict[str, Any]) -> ModelSlimConfig:
         return cls(config)
 
-    def _get_packed_components(self, name: str) -> List[str]:
+    def _get_packed_components(self, name: str) -> list[str]:
         """Find fusion components using model rules before defaults.
 
         Args:
@@ -610,8 +445,6 @@ class ModelSlimConfig(QuantizationConfig):
         Raises:
             ValueError: A nested mapping group other than "model" is present.
         """
-        from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
-
         mapping = self.packed_modules_mapping
 
         # KimiK3LinearForCausalLM uses {"model": {...}} instead of a flat table.
@@ -639,28 +472,7 @@ class ModelSlimConfig(QuantizationConfig):
             return list(parts)
         return []
 
-    @staticmethod
-    def _replace_path_fragment(prefix: str, old: str, new: str) -> str:
-        """Replace whole path segments, including at the start or end.
-
-        Args:
-            prefix: Layer path without .weight or other parameter suffixes.
-                Example: vision_tower.blocks.0.attn.proj.
-            old: Path fragment to replace, e.g. attn.proj.
-            new: Replacement fragment, e.g. wo.
-
-        Returns:
-            The renamed path, e.g. vision_tower.blocks.0.wo.
-            Keeps self_attn.proj and attn.projection unchanged.
-        """
-        # Match attn.proj, but not self_attn.proj or attn.projection.
-        # Keep the shared dot: proj.proj -> out_proj.out_proj, not out_proj.proj.
-        padded = "." + prefix + "."
-        pattern = r"(?<=\.)" + re.escape(old) + r"(?=\.)"
-        renamed = re.sub(pattern, lambda match: new, padded)
-        return renamed[1:-1]
-
-    def _resolve_legacy_vision_quant_prefix(self, prefix: str) -> Optional[str]:
+    def _resolve_legacy_vision_quant_prefix(self, prefix: str) -> str | None:
         """Look up an old vision name missing from the model's mapper.
 
         Args:
@@ -683,9 +495,7 @@ class ModelSlimConfig(QuantizationConfig):
 
         # Rename whole path segments, then check for a .weight description.
         for runtime_name, checkpoint_name in aliases.items():
-            candidate = self._replace_path_fragment(
-                prefix, runtime_name, checkpoint_name
-            )
+            candidate = replace_path_fragment(prefix, runtime_name, checkpoint_name)
             if candidate == prefix:
                 continue
             quant_prefix = self._resolve_quant_prefix(candidate)
@@ -696,8 +506,8 @@ class ModelSlimConfig(QuantizationConfig):
     def _resolve_linear_quant_prefixes(
         self,
         prefix: str,
-        output_sizes: Optional[List[int]] = None,
-    ) -> List[str]:
+        output_sizes: list[int] | None = None,
+    ) -> list[str]:
         """Find .weight descriptions through three supported paths:
 
         - Original name: attn.qkv_proj.
@@ -777,11 +587,16 @@ class ModelSlimConfig(QuantizationConfig):
         # No description found; let the caller handle the missing .weight key.
         return [direct]
 
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        # A layer without a description is loaded dense, like a FLOAT one.
+        quant_prefix = self._resolve_linear_quant_prefixes(prefix)[0]
+        return self.quant_description.get(quant_prefix + ".weight", "FLOAT") == "FLOAT"
+
     def get_quant_method(
         self,
         layer: torch.nn.Module,
         prefix: str,
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         """Find the layer's quantization scheme and return a method object.
 
         Save the chosen scheme on layer for later use.
@@ -823,8 +638,8 @@ class ModelSlimConfig(QuantizationConfig):
         return None
 
     def get_linear_scheme(
-        self, layer: torch.nn.Module, prefix: Optional[str] = None
-    ) -> Optional[ModelSlimLinearScheme]:
+        self, layer: torch.nn.Module, prefix: str | None = None
+    ) -> BaseLinearScheme | None:
         """Find the description and create this linear layer's scheme.
 
         Args:
@@ -886,7 +701,7 @@ class ModelSlimConfig(QuantizationConfig):
                 prefix,
                 [
                     candidate + ".weight"
-                    for candidate in self._quant_prefix_candidates(prefix)
+                    for candidate in quant_prefix_candidates(prefix)
                 ],
             )
             return None
@@ -909,7 +724,7 @@ class ModelSlimConfig(QuantizationConfig):
         self,
         layer: torch.nn.Module,
         prefix: str,
-    ):
+    ) -> tuple[BaseMoEScheme, BaseMoEScheme]:
         moe_quant_schemes = [
             ("W4A4_MXFP4", ModelSlimW4A4MXFP4MoE),
             ("W4A8_MXFP", ModelSlimW4A8MXFP4MoE),
@@ -930,7 +745,7 @@ class ModelSlimConfig(QuantizationConfig):
         w13_scheme_name = None
         w2_scheme_name = None
         resolved_prefix = prefix
-        for candidate in self._quant_prefix_candidates(prefix):
+        for candidate in quant_prefix_candidates(prefix):
             for gate_name, up_name, down_name in naming_conventions:
                 w13_keys = [
                     f"{candidate}.0.{gate_name}.weight",
@@ -961,7 +776,7 @@ class ModelSlimConfig(QuantizationConfig):
         if w13_scheme_name is None:
             # Build a helpful error message listing all attempted key patterns
             all_attempted = []
-            for candidate in self._quant_prefix_candidates(prefix):
+            for candidate in quant_prefix_candidates(prefix):
                 for gate_name, up_name, down_name in naming_conventions:
                     w13_keys = [
                         f"{candidate}.0.{gate_name}.weight",
@@ -1075,7 +890,7 @@ class ModelSlimConfig(QuantizationConfig):
         return False
 
     def is_layer_skipped(
-        self, prefix: str, fused_mapping: Mapping[str, List[str]] = MappingProxyType({})
+        self, prefix: str, fused_mapping: Mapping[str, list[str]] = MappingProxyType({})
     ):
         # adapted from vllm.model_executor.layers.quantization.utils.quant_utils.is_layer_skipped
         proj_name = prefix.split(".")[-1]
@@ -1158,7 +973,7 @@ class ModelSlimFusedMoEMethod(FusedMoEMethodBase):
         **extra_weight_attrs,
     ):
         """
-        Use the ModelSlimMoEScheme associated with the layer to create
+        Use the MoE schemes associated with the layer to create
         the necessary parameters for the layer. See FusedMoEMethodBase for param
         details
         """

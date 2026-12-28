@@ -2,9 +2,8 @@
 
 Triggered by ``--quantization mxfp4`` on the Ascend NPU backend. On CUDA / AMD /
 CPU the ``mxfp4`` key resolves to the upstream :class:`Mxfp4Config` (OCP MXFP4
-MoE) instead; the per-device split is done at registration time in
-``sglang.srt.layers.quantization.__init__`` (this config is only registered
-inside the ``is_npu()`` block, mirroring ``GPTQAscendConfig``).
+MoE) instead; ``sglang.srt.layers.quantization.registry`` picks the config per
+device, as it does for ``GPTQAscendConfig``.
 
 Online Linear layers quantize FP16/BF16 weights and activations to dual-level
 MXFP4 and run ``npu_dual_level_quant_matmul``. MoE experts use single-level
@@ -21,22 +20,17 @@ class.
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 import torch
 
-from sglang.srt.layers.quantization.base import (
-    QuantizeMethodBase,
-)
+from sglang.srt.layers.quantization.base import QuantizeMethodBase
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.npu_mxfp4_utils import (
+from sglang.srt.layers.quantization.modelslim.online import (
     MXFP4_BLOCK_SIZE,
     NpuMxfp4ConfigBase,
     local_input_size,
-)
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedFusedMoEMethod,
-    UnquantizedLinearMethod,
 )
 from sglang.srt.utils import is_npu
 
@@ -59,16 +53,12 @@ class Mxfp4W4A4Config(NpuMxfp4ConfigBase):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, LinearBase):
-            if is_layer_skipped(
-                prefix,
-                self.ignored_layers,
-                fused_mapping=self.packed_modules_mapping,
-            ):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             # Preserve the existing fallback for non-aligned visual Linear
             # layers, such as Qwen3.5 vision FC2 with K=4304.
