@@ -23,8 +23,6 @@ optional linear scale view used by FlashInfer's FP8-prefill compatibility path.
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 import triton
 import triton.language as tl
@@ -112,10 +110,10 @@ def store_nvfp4_kv_cache(
     loc: torch.Tensor,
     k_dst: torch.Tensor,
     v_dst: torch.Tensor,
-    k_scale_linear_dst: Optional[torch.Tensor],
-    v_scale_linear_dst: Optional[torch.Tensor],
-    k_scale_native_dst: Optional[torch.Tensor],
-    v_scale_native_dst: Optional[torch.Tensor],
+    k_scale_linear_dst: torch.Tensor | None,
+    v_scale_linear_dst: torch.Tensor | None,
+    k_scale_native_dst: torch.Tensor | None,
+    v_scale_native_dst: torch.Tensor | None,
     page_size: int,
 ) -> None:
     """Scatter one layer of quantized K/V and both selected scale layouts."""

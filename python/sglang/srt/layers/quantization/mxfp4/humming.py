@@ -63,7 +63,7 @@ class Mxfp4HummingMoEMethod:
         )
 
     def process_weights_after_loading(self, layer: Module) -> None:
-        from sglang.srt.layers.quantization.humming_utils import (
+        from sglang.srt.layers.quantization.humming.dispatch import (
             prepare_humming_moe_layer,
         )
 

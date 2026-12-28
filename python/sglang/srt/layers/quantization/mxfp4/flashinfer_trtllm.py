@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 from torch.nn import Module
@@ -14,6 +14,10 @@ from sglang.srt.environ import envs
 from sglang.srt.layers.communication import ar_fusion
 from sglang.srt.layers.dp_attention import is_allocation_symmetric
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, RoutingMethodType
+from sglang.srt.layers.quantization.ops import fp8_block
+from sglang.srt.layers.quantization.ops.batch_invariant import (
+    use_flashinfer_bi_quantizers,
+)
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import (
     get_exec,
@@ -106,7 +110,7 @@ class Mxfp8RoutedInputPreQuant(NamedTuple):
 
     x_q: torch.Tensor
     x_sf: torch.Tensor
-    ready: Optional[torch.cuda.Event]
+    ready: torch.cuda.Event | None
 
 
 class Mxfp4FlashinferTrtllmMoEMethod:
@@ -229,7 +233,7 @@ class Mxfp4FlashinferTrtllmMoEMethod:
         set_weight_attrs(w2_weight_scale, scale_attrs)
 
     def process_weights_after_loading(self, layer: Module) -> None:
-        from sglang.srt.layers.quantization.utils import reorder_w1w3_to_w3w1
+        from sglang.srt.layers.quantization.ops.packing import reorder_w1w3_to_w3w1
 
         self._fp8.process_weights_after_loading(layer)
         layer.use_cuda_mxfp4_decode_moe = False
@@ -354,15 +358,10 @@ class Mxfp4FlashinferTrtllmMoEMethod:
 
     def quantize_routed_input(
         self, hidden_states: torch.Tensor, hidden_size: int
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """MXFP8 quant of the routed input, with the scale in the linear
         [tokens, hidden // 32] layout the routed MoE op requires."""
-        from sglang.srt.layers.quantization.batch_invariant_quant import (
-            use_flashinfer_bi_quantizers,
-        )
-        from sglang.srt.layers.quantization.fp8_utils import flashinfer_mxfp8_quantize
-
-        x_quant, x_scale = flashinfer_mxfp8_quantize(
+        x_quant, x_scale = fp8_block.flashinfer_mxfp8_quantize(
             hidden_states,
             False,
             alignment=hidden_size,
@@ -436,7 +435,7 @@ class Mxfp4FlashinferTrtllmMoEMethod:
             raise ValueError(f"Unsupported topk output format: {topk_output.format}")
 
         precision = self.flashinfer_mxfp4_moe_precision
-        input_ready: Optional[torch.cuda.Event] = None
+        input_ready: torch.cuda.Event | None = None
         if precision == "bf16":
             assert hidden_states.dtype == torch.bfloat16
             x_quant = hidden_states
@@ -571,13 +570,11 @@ def maybe_fuse_routed_scale_and_shared_add(
     # alpha=scale)`. With no shared output, the missing scale is applied
     # in-place. Otherwise `routed` is already scale-final and we just add
     # `shared` (or pass through if there is none).
-    from sglang.srt.layers.quantization.expert_pack import ExpertPackMoEMethod
-    from sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe import (
+    from sglang.srt.layers.quantization.gguf.expert_pack import ExpertPackMoEMethod
+    from sglang.srt.layers.quantization.mxfp4.flashinfer_cutlass import (
         Mxfp4FlashinferCutlassMoEMethod,
     )
-    from sglang.srt.layers.quantization.mxfp4_marlin_moe import (
-        Mxfp4MarlinMoEMethod,
-    )
+    from sglang.srt.layers.quantization.mxfp4.marlin import Mxfp4MarlinMoEMethod
 
     fused = isinstance(
         experts.quant_method,
@@ -611,7 +608,7 @@ _fused_all_reduce_lease = None
 _fused_all_reduce_registered = False
 
 
-def register_fused_all_reduce_comm(*, max_push_size: Optional[int] = None) -> None:
+def register_fused_all_reduce_comm(*, max_push_size: int | None = None) -> None:
     """Declare the push slots the fusion kernels stage through on the TP group's
     symmetric workspace, once per process: ``max_push_size`` bytes per slot, or
     the TP custom all-reduce's slot. Must run before the workspace is finalized;

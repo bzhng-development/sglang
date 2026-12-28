@@ -19,7 +19,7 @@ scales to MXFP8 at load, and remaining linears stay BF16.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import torch
 from torch.nn import Module, Parameter
@@ -29,18 +29,19 @@ from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+from sglang.srt.layers.quantization.mxfp4.weights import _UE8M0_ONE
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 _MX_BLOCK = 32
-_UE8M0_ONE = 127
 _FUSED_QKV = ("q_proj", "k_proj", "v_proj")
 
 
 class Mistral5MxConfig(QuantizationConfig):
-    def __init__(self, mxfp8_modules: List[str]) -> None:
+    def __init__(self, mxfp8_modules: list[str]) -> None:
         super().__init__()
         self.mxfp8_modules = frozenset(mxfp8_modules)
         self.mxfp8_config = Fp8Config(
@@ -52,7 +53,7 @@ class Mistral5MxConfig(QuantizationConfig):
         return "mistral5_mx"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.bfloat16]
 
     @classmethod
@@ -60,11 +61,11 @@ class Mistral5MxConfig(QuantizationConfig):
         return 100
 
     @staticmethod
-    def get_config_filenames() -> List[str]:
+    def get_config_filenames() -> list[str]:
         return []
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> Mistral5MxConfig:
+    def from_config(cls, config: dict[str, Any]) -> Mistral5MxConfig:
         return cls(mxfp8_modules=config.get("mxfp8_modules", []))
 
     def is_mxfp8_module(self, prefix: str) -> bool:
@@ -76,9 +77,10 @@ class Mistral5MxConfig(QuantizationConfig):
             f"{parent}.{name}" in self.mxfp8_modules for name in _FUSED_QKV
         )
 
-    def get_quant_method(
-        self, layer: Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return not self.is_mxfp8_module(prefix)
+
+    def get_quant_method(self, layer: Module, prefix: str) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
