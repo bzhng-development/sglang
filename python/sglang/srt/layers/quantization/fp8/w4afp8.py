@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 from torch.nn import Module
@@ -12,9 +12,9 @@ from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:
@@ -41,8 +41,8 @@ class W4AFp8Config(QuantizationConfig):
         is_checkpoint_w4afp8_serialized: bool = True,
         linear_activation_scheme: str = "dynamic",
         moe_activation_scheme: str = "static",
-        ignored_layers: Optional[List[str]] = None,
-        weight_block_size: Optional[List[int]] = None,
+        ignored_layers: list[str] | None = None,
+        weight_block_size: list[int] | None = None,
         group_size: int = 128,
     ) -> None:
         super().__init__()
@@ -63,7 +63,7 @@ class W4AFp8Config(QuantizationConfig):
         return "w4afp8"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.bfloat16, torch.float8_e4m3fn]
 
     @classmethod
@@ -71,11 +71,11 @@ class W4AFp8Config(QuantizationConfig):
         return 90
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return []
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> W4AFp8Config:
+    def from_config(cls, config: dict[str, Any]) -> W4AFp8Config:
         quant_method = cls.get_from_keys(config, ["quant_method"])
         is_checkpoint_fp8_serialized = "fp8" in quant_method
         is_checkpoint_w4afp8_serialized = "w4afp8" in quant_method
@@ -96,17 +96,20 @@ class W4AFp8Config(QuantizationConfig):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, LinearBase):
-            if is_layer_skipped(prefix, self.ignored_layers):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             return Fp8LinearMethod(self)
         elif isinstance(layer, FusedMoE):
             return W4AFp8MoEMethod(self)
         return None
+
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return is_layer_skipped(prefix, self.ignored_layers)
 
 
 def interleave_scales(scales: torch.Tensor) -> torch.Tensor:

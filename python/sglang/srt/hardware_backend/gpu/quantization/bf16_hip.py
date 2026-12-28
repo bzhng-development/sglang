@@ -2,8 +2,9 @@
 bypass it (Kimi-K3's, the DCP q-replicate q_b): the shapes hipBLASLt takes from AITER's
 tuned table, and AITER's tuned FlyDSL kernel straight into caller storage."""
 
+from __future__ import annotations
+
 import functools
-from typing import Optional
 
 import torch
 
@@ -46,7 +47,7 @@ def a16w16_is_tuned(m: int, n: int, k: int, has_bias: bool) -> bool:
 
 
 @functools.lru_cache(maxsize=4096)
-def _a16w16_flydsl_launch(m: int, n: int, k: int) -> Optional[dict]:
+def _a16w16_flydsl_launch(m: int, n: int, k: int) -> dict | None:
     """The FlyDSL tile AITER's bf16 table tuned for this shape, if it picked FlyDSL.
 
     Where the table picked another library at this M, the FlyDSL tile tuned at the
@@ -128,7 +129,7 @@ def a16w16_into(x: torch.Tensor, weight: torch.Tensor, out: torch.Tensor) -> boo
     return True
 
 
-def a16w16_tuned(x: torch.Tensor, weight: torch.Tensor) -> Optional[torch.Tensor]:
+def a16w16_tuned(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor | None:
     """``x @ weight.T`` through AITER's tuned FlyDSL kernel, else None."""
     if not (_use_aiter and _is_gfx95):
         return None
@@ -136,7 +137,7 @@ def a16w16_tuned(x: torch.Tensor, weight: torch.Tensor) -> Optional[torch.Tensor
     return out if a16w16_into(x, weight, out) else None
 
 
-def a16w16_tgemm(x: torch.Tensor, weight: torch.Tensor) -> Optional[torch.Tensor]:
+def a16w16_tgemm(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor | None:
     """``x @ weight.T`` through AITER's tuned bf16 table (tgemm) when it holds the shape
     and hipBLASLt is not faster there, else None."""
     if not (
@@ -178,7 +179,7 @@ def a16w16_bmm_uses_gluon() -> bool:
 
 
 def a16w16_bmm(
-    x: torch.Tensor, weight: torch.Tensor, out: Optional[torch.Tensor] = None
+    x: torch.Tensor, weight: torch.Tensor, out: torch.Tensor | None = None
 ) -> torch.Tensor:
     """``torch.bmm(x, weight, out=out)`` for bf16 ``x [B, M, K]`` and ``weight [B, K, N]``,
     on AITER's gluon batched GEMM on gfx1250 (hipBLASLt runs the DCP q-replicate w_kc / w_vc

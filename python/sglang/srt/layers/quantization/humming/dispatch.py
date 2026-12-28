@@ -1,3 +1,5 @@
+"""DeepEP dispatch dtypes and MXFP4 MoE layer preparation for Humming."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any

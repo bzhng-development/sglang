@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 from torch.nn import Module
@@ -19,9 +19,9 @@ from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.int8_utils import apply_w8a8_block_int8_linear
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.ops.int8 import apply_w8a8_block_int8_linear
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 if TYPE_CHECKING:
@@ -43,8 +43,8 @@ class BlockInt8Config(QuantizationConfig):
         self,
         is_checkpoint_int8_serialized: bool = False,
         activation_scheme: str = "dynamic",
-        ignored_layers: Optional[List[str]] = None,
-        weight_block_size: List[int] = None,
+        ignored_layers: list[str] | None = None,
+        weight_block_size: list[int] | None = None,
     ) -> None:
         self.is_checkpoint_int8_serialized = is_checkpoint_int8_serialized
         if is_checkpoint_int8_serialized:
@@ -59,7 +59,7 @@ class BlockInt8Config(QuantizationConfig):
         if weight_block_size is not None:
             if not is_checkpoint_int8_serialized:
                 raise ValueError(
-                    f"The block-wise quantization only supports int8-serialized checkpoint for now."
+                    "The block-wise quantization only supports int8-serialized checkpoint for now."
                 )
             if len(weight_block_size) != 2:
                 raise ValueError(
@@ -76,7 +76,7 @@ class BlockInt8Config(QuantizationConfig):
         return "blockwise_int8"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.bfloat16, torch.half]
 
     @classmethod
@@ -84,11 +84,11 @@ class BlockInt8Config(QuantizationConfig):
         return 80
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return []
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> BlockInt8Config:
+    def from_config(cls, config: dict[str, Any]) -> BlockInt8Config:
         quant_method = cls.get_from_keys(config, ["quant_method"])
         is_checkpoint_int8_serialized = "int8" in quant_method
         activation_scheme = cls.get_from_keys(config, ["activation_scheme"])
@@ -103,17 +103,20 @@ class BlockInt8Config(QuantizationConfig):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, LinearBase):
-            if is_layer_skipped(prefix, self.ignored_layers):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             return BlockInt8LinearMethod(self)
         elif isinstance(layer, FusedMoE):
             return BlockInt8MoEMethod(self)
         return None
+
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return is_layer_skipped(prefix, self.ignored_layers)
 
 
 class BlockInt8LinearMethod(LinearMethodBase):
@@ -128,6 +131,8 @@ class BlockInt8LinearMethod(LinearMethodBase):
         quant_config: The quantization config.
     """
 
+    requires_weight_loader_v2 = True
+
     def __init__(self, quant_config: BlockInt8Config):
         self.quant_config = quant_config
         assert self.quant_config.weight_block_size is not None
@@ -137,7 +142,7 @@ class BlockInt8LinearMethod(LinearMethodBase):
         self,
         layer: LinearBase,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -228,7 +233,7 @@ class BlockInt8LinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         return apply_w8a8_block_int8_linear(
             input=x,
