@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """INT8 embedding lookup shared by serialized Comfy quantization formats."""
 
+from __future__ import annotations
+
 from typing import Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizeMethodBase,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizeMethodBase
 from sglang.multimodal_gen.runtime.utils.weight_attrs import set_weight_attrs
 
 try:
@@ -37,6 +37,8 @@ def is_comfy_int8_embedding(marker: dict[str, Any] | None) -> bool:
 
 class ComfyInt8EmbeddingMethod(QuantizeMethodBase):
     """Keep the table packed and dequantize only the requested rows."""
+
+    supports_embedding = True
 
     def __init__(self, *, tensorwise: bool = False) -> None:
         self.tensorwise = tensorwise
