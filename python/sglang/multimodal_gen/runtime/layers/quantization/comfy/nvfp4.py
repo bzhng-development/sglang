@@ -13,15 +13,15 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     LinearBase,
     UnquantizedLinearMethod,
 )
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizeMethodBase
 from sglang.multimodal_gen.runtime.layers.quantization.comfy.int8 import (
     ComfyInt8EmbeddingMethod,
     is_comfy_int8_embedding,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizeMethodBase,
-)
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp4Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
     ModelOptFp4LinearMethod,
     _swizzled_nvfp4_scales_to_linear,
 )
@@ -30,7 +30,7 @@ from sglang.multimodal_gen.runtime.layers.vocab_parallel_embedding import (
 )
 from sglang.multimodal_gen.runtime.platforms import current_platform
 from sglang.multimodal_gen.runtime.utils.weight_attrs import set_weight_attrs
-from sglang.srt.layers.quantization.dequantization import dequantize_nvfp4
+from sglang.srt.layers.quantization.ops.dequantize import dequantize_nvfp4
 
 try:
     from comfy_kitchen import quantize_nvfp4, scaled_mm_nvfp4
@@ -215,6 +215,9 @@ class ComfyNvfp4Config(ModelOptFp4Config):
             "it is not an online quantization method"
         )
 
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return prefix not in self.layer_markers
+
     def get_quant_method(
         self, layer: nn.Module, prefix: str
     ) -> QuantizeMethodBase | None:
@@ -232,7 +235,7 @@ class ComfyNvfp4Config(ModelOptFp4Config):
             )
         if not isinstance(layer, LinearBase):
             return None
-        if marker is None:
+        if self.is_linear_unquantized(prefix):
             return UnquantizedLinearMethod()
         if marker.get("format") != "nvfp4":
             raise ValueError(f"Unsupported quantized linear marker for {prefix!r}")

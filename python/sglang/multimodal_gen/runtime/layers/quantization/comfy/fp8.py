@@ -15,11 +15,11 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     LinearMethodBase,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     Fp8Config,
     Fp8LinearMethod,
 )
@@ -167,14 +167,17 @@ class ComfyFp8Config(QuantizationConfig):
             "ComfyFp8Config must be constructed from safetensors layer markers"
         )
 
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return prefix not in self.layer_markers
+
     def get_quant_method(
         self, layer: nn.Module, prefix: str
     ) -> QuantizeMethodBase | None:
         if not isinstance(layer, LinearBase):
             return None
-        marker = self.layer_markers.get(prefix)
-        if marker is None:
+        if self.is_linear_unquantized(prefix):
             return UnquantizedLinearMethod()
+        marker = self.layer_markers[prefix]
         self.selected.append(prefix)
         if marker.get("full_precision_matrix_mult", False):
             return ComfyFullPrecisionFp8LinearMethod()
