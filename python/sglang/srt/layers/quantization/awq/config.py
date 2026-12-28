@@ -3,46 +3,46 @@ from __future__ import annotations
 
 import logging
 import warnings
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 
 from sglang.srt.layers.linear import LinearBase
-from sglang.srt.layers.moe import MoeRunnerConfig
+from sglang.srt.layers.quantization.awq.cpu import (
+    AWQIntelAMXLinearScheme,
+    AWQIntelAMXMoEScheme,
+)
+from sglang.srt.layers.quantization.awq.linear import (
+    AWQAscendLinearScheme,
+    AWQLinearScheme,
+    AWQXPULinearScheme,
+)
+from sglang.srt.layers.quantization.awq.marlin import AWQMarlinLinearScheme
+from sglang.srt.layers.quantization.awq.moe import AWQAscendMoEScheme, AWQMoEScheme
 from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
+    SchemeLinearMethodMixin,
 )
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.marlin.utils import (
     check_marlin_supported,
     check_marlin_supports_layer,
     check_moe_marlin_supports_layer,
     verify_marlin_supported,
 )
-from sglang.srt.layers.quantization.matching import FALLBACK_FUSED_SHARDS
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import get_scalar_types
-
-from .schemes import (
-    AWQAscendLinearScheme,
-    AWQAscendMoEScheme,
-    AWQIntelAMXLinearScheme,
-    AWQIntelAMXMoEScheme,
-    AWQLinearScheme,
-    AWQMarlinLinearScheme,
-    AWQMoEScheme,
-    AWQXPULinearScheme,
-)
+from sglang.srt.layers.quantization.matching import resolve_fused_shards
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types
+from sglang.srt.utils import is_cuda, is_hip, is_npu, is_xpu
 
 if TYPE_CHECKING:
+    from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import (
         CombineInput,
         StandardDispatchOutput,
     )
-
-from sglang.srt.utils import is_cuda, is_hip, is_npu, is_xpu
 
 _is_cuda = is_cuda()
 _is_hip = is_hip()
@@ -50,12 +50,12 @@ _is_xpu = is_xpu()
 _is_npu = is_npu()
 
 if not (_is_cuda or _is_hip or _is_xpu or _is_npu):
-    warnings.warn(f"Only CUDA, HIP and XPU support AWQ currently.")
+    warnings.warn("Only CUDA, HIP and XPU support AWQ currently.")
 
 logger = logging.getLogger(__name__)
 
 
-ScalarType, scalar_types = get_scalar_types()
+_, scalar_types = get_scalar_types()
 
 
 def _names_module(entry: str, path: str) -> bool:
@@ -83,49 +83,16 @@ def _names_whole_module(entry: str, path: str) -> bool:
     return False
 
 
-def _fused_layer_shard_paths(
-    quant_config: QuantizationConfig, prefix: str
-) -> Optional[List[str]]:
-    proj_name = prefix.rsplit(".", 1)[-1]
-    leaf, scoped = {}, {}
-    for key, shards in (quant_config.packed_modules_mapping or {}).items():
-        if not isinstance(shards, (list, tuple)):
-            continue
-        # Gemma3n writes its keys and shards with a leading dot.
-        key = key.lstrip(".")
-        (scoped if "." in key else leaf)[key] = [s.lstrip(".") for s in shards]
-
-    # A dotted key scopes a fusion to the paths ending in it (Qwen2.5-VL's
-    # text self_attn.qkv_proj, Gemma 4 K=V layers); the longest match wins.
-    matches = [k for k in scoped if prefix == k or prefix.endswith("." + k)]
-    if matches:
-        key = max(matches, key=len)
-        parent = prefix[: len(prefix) - len(key)]
-        return [parent + shard for shard in scoped[key]]
-
-    if proj_name in leaf:
-        shards = leaf[proj_name]
-    elif any(k.rsplit(".", 1)[-1] == proj_name for k in scoped):
-        # Scoped elsewhere only, so here it is one tensor (Qwen2.5-VL vision).
-        return None
-    else:
-        shards = FALLBACK_FUSED_SHARDS.get(proj_name)
-        if shards is None:
-            return None
-    parent = prefix[: -len(proj_name)]
-    return [parent + shard for shard in shards]
-
-
 def is_layer_skipped_awq(
     prefix: str,
     *,
-    modules_to_not_convert: List[str],
+    modules_to_not_convert: list[str],
     quant_config: QuantizationConfig,
 ) -> bool:
-    shard_paths = _fused_layer_shard_paths(quant_config, prefix)
+    shard_paths = resolve_fused_shards(prefix, quant_config.packed_modules_mapping)
     # A mapping back to the layer itself (ChatGLM's dense_h_to_4h) is one
     # tensor: keep AutoAWQ's plain substring match, so "mlp.dense_" covers it.
-    if not shard_paths or shard_paths == [prefix]:
+    if not shard_paths:
         return any(module_name in prefix for module_name in modules_to_not_convert)
 
     # The list names checkpoint shards (self_attn.q_proj), not SGLang's fused
@@ -163,7 +130,7 @@ class AWQConfig(QuantizationConfig):
         weight_bits: int,
         group_size: int,
         zero_point: bool,
-        modules_to_not_convert: Optional[List[str]] = None,
+        modules_to_not_convert: list[str] | None = None,
     ) -> None:
         super().__init__()
         self.weight_bits = weight_bits
@@ -189,7 +156,7 @@ class AWQConfig(QuantizationConfig):
     def get_name(self) -> str:
         return "awq"
 
-    def get_supported_act_dtypes(self) -> List[torch.dtype]:
+    def get_supported_act_dtypes(self) -> list[torch.dtype]:
         return [torch.float16] if not _is_npu else [torch.float16, torch.bfloat16]
 
     @classmethod
@@ -203,7 +170,7 @@ class AWQConfig(QuantizationConfig):
             return 75
 
     @staticmethod
-    def get_config_filenames() -> List[str]:
+    def get_config_filenames() -> list[str]:
         return [
             "quant_config.json",  # E.g., casperhansen/vicuna-7b-v1.5-awq
             # E.g., abhinavkulkarni/mosaicml-mpt-7b-instruct-w4-g128-awq
@@ -211,7 +178,7 @@ class AWQConfig(QuantizationConfig):
         ]
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> AWQConfig:
+    def from_config(cls, config: dict[str, Any]) -> AWQConfig:
         weight_bits = cls.get_from_keys(config, ["w_bit", "bits"])
         group_size = cls.get_from_keys(config, ["q_group_size", "group_size"])
         zero_point = cls.get_from_keys(config, ["zero_point"])
@@ -224,42 +191,28 @@ class AWQConfig(QuantizationConfig):
         )
         return quant_config
 
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return is_layer_skipped_awq(
+            prefix,
+            modules_to_not_convert=self.modules_to_not_convert,
+            quant_config=self,
+        )
+
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[LinearMethodBase]:
-        from sglang.srt.layers.linear import LinearBase
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
-        if _is_npu:
-            if isinstance(layer, LinearBase):
-                if is_layer_skipped_awq(
-                    prefix,
-                    modules_to_not_convert=self.modules_to_not_convert,
-                    quant_config=self,
-                ):
-                    return UnquantizedLinearMethod()
-                layer.scheme = self.get_linear_scheme(layer)
-                return AWQLinearMethod(self)
-            elif isinstance(layer, FusedMoE):
-                if is_layer_skipped_awq(
-                    prefix,
-                    modules_to_not_convert=self.modules_to_not_convert,
-                    quant_config=self,
-                ):
-                    return None
-                layer.scheme = self.get_moe_scheme(layer)
-                return AWQMoEMethod(self)
-            return None
-
         if isinstance(layer, LinearBase):
-            if is_layer_skipped_awq(
-                prefix,
-                modules_to_not_convert=self.modules_to_not_convert,
-                quant_config=self,
-            ):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             layer.scheme = self.get_linear_scheme(layer)
             return AWQLinearMethod(self)
+        if _is_npu and isinstance(layer, FusedMoE):
+            if self.is_linear_unquantized(prefix):
+                return None
+            layer.scheme = self.get_moe_scheme(layer)
+            return AWQMoEMethod(self)
         return None
 
     def get_linear_scheme(self, layer: torch.nn.Module):
@@ -283,38 +236,22 @@ class AWQConfig(QuantizationConfig):
 class AWQCPUConfig(AWQConfig):
     """CPU Config class for AWQ, inherit from AWQConfig"""
 
-    def get_supported_act_dtypes(self) -> List[torch.dtype]:
+    def get_supported_act_dtypes(self) -> list[torch.dtype]:
         return [torch.float16, torch.bfloat16]
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[LinearMethodBase]:
-        from sglang.srt.layers.linear import LinearBase
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
-        if isinstance(layer, LinearBase):
-            if is_layer_skipped_awq(
-                prefix,
-                modules_to_not_convert=self.modules_to_not_convert,
-                quant_config=self,
-            ):
-                return UnquantizedLinearMethod()
-            layer.scheme = self.get_linear_scheme(layer)
-            return AWQLinearMethod(self)
-        elif isinstance(layer, FusedMoE):
-            if is_layer_skipped_awq(
-                prefix,
-                modules_to_not_convert=self.modules_to_not_convert,
-                quant_config=self,
-            ):
+        if isinstance(layer, FusedMoE):
+            if self.is_linear_unquantized(prefix):
                 return None
             layer.scheme = self.get_moe_scheme(layer)
             return AWQMoEMethod(self)
-        return None
+        return super().get_quant_method(layer, prefix)
 
     def get_linear_scheme(self, layer: torch.nn.Module):
-        from sglang.srt.layers.linear import LinearBase
-
         assert isinstance(layer, LinearBase)
         return AWQIntelAMXLinearScheme(self)
 
@@ -337,25 +274,21 @@ class AWQXPUConfig(AWQConfig):
         obj.full_config = config
         return obj
 
-    def get_supported_act_dtypes(self) -> List[torch.dtype]:
+    def get_supported_act_dtypes(self) -> list[torch.dtype]:
         return [torch.float16, torch.bfloat16]
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[LinearMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, FusedMoE):
-            from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Config
-            from sglang.srt.layers.quantization.unquant import (
+            from sglang.srt.layers.quantization.dense.moe import (
                 UnquantizedFusedMoEMethod,
             )
+            from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Config
 
-            if is_layer_skipped_awq(
-                prefix,
-                modules_to_not_convert=self.modules_to_not_convert,
-                quant_config=self,
-            ):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedFusedMoEMethod()
             experts = [
                 f"{prefix}.{expert}.{proj}"
@@ -394,8 +327,6 @@ class AWQXPUConfig(AWQConfig):
         return super().get_quant_method(layer, prefix)
 
     def get_linear_scheme(self, layer: torch.nn.Module):
-        from sglang.srt.layers.linear import LinearBase
-
         assert isinstance(layer, LinearBase)
         return AWQXPULinearScheme(self)
 
@@ -415,12 +346,12 @@ class AWQMarlinConfig(QuantizationConfig):
         group_size: int,
         zero_point: bool,
         lm_head_quantized: bool,
-        modules_to_not_convert: Optional[list[str]],
+        modules_to_not_convert: list[str] | None,
         full_config: dict[str, Any],
     ) -> None:
         super().__init__()
         if _is_hip:
-            warnings.warn(f"HIP does not support fused_marlin_moe currently.")
+            warnings.warn("HIP does not support fused_marlin_moe currently.")
         self.pack_factor = 32 // weight_bits  # packed into int32
         self.group_size = group_size
         self.zero_point = zero_point
@@ -489,11 +420,9 @@ class AWQMarlinConfig(QuantizationConfig):
         return quant_config
 
     @classmethod
-    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> Optional[str]:
+    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> str | None:
         can_convert = cls.is_awq_marlin_compatible(hf_quant_cfg)
-        is_valid_user_quant = (
-            user_quant is None or user_quant == "marlin" or user_quant == "awq_marlin"
-        )
+        is_valid_user_quant = user_quant is None or user_quant == "awq_marlin"
 
         if can_convert and is_valid_user_quant:
             msg = (
@@ -512,20 +441,23 @@ class AWQMarlinConfig(QuantizationConfig):
             )
         return None
 
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return is_layer_skipped_awq(
+            prefix,
+            modules_to_not_convert=self.modules_to_not_convert,
+            quant_config=self,
+        )
+
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
         from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 
         if isinstance(layer, LinearBase) or (
             isinstance(layer, ParallelLMHead) and self.lm_head_quantized
         ):
-            if is_layer_skipped_awq(
-                prefix,
-                modules_to_not_convert=self.modules_to_not_convert,
-                quant_config=self,
-            ):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             # Check if the layer is supported by AWQMarlin.
             if not check_marlin_supports_layer(layer, self.group_size):
@@ -539,13 +471,9 @@ class AWQMarlinConfig(QuantizationConfig):
             layer.scheme = self.get_linear_scheme(layer)
             return AWQLinearMethod(self)
         elif isinstance(layer, FusedMoE):
-            if is_layer_skipped_awq(
-                prefix,
-                modules_to_not_convert=self.modules_to_not_convert,
-                quant_config=self,
-            ):
+            if self.is_linear_unquantized(prefix):
                 return None
-            from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Config
+            from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Config
 
             if not check_moe_marlin_supports_layer(
                 layer, self.group_size, auto_only=True
@@ -593,51 +521,17 @@ class AWQMarlinConfig(QuantizationConfig):
         )
 
 
-class AWQLinearMethod(LinearMethodBase):
-    """Linear method for AWQ.
+class AWQLinearMethod(SchemeLinearMethodMixin, LinearMethodBase):
+    """Linear method for AWQ and AWQ Marlin."""
 
-    Args:
-        quant_config: The AWQ quantization config.
-    """
+    requires_weight_loader_v2 = True
 
-    def __init__(self, quant_config: AWQConfig):
+    def __init__(self, quant_config: AWQConfig | AWQMarlinConfig):
         self.quant_config = quant_config
-
-    def create_weights(
-        self,
-        layer: torch.nn.Module,
-        input_size_per_partition: int,
-        output_partition_sizes: List[int],
-        input_size: int,
-        output_size: int,
-        params_dtype: torch.dtype,
-        **extra_weight_attrs,
-    ):
-        weight_loader = extra_weight_attrs.get("weight_loader")
-        layer.scheme.create_weights(
-            layer=layer,
-            input_size_per_partition=input_size_per_partition,
-            output_partition_sizes=output_partition_sizes,
-            input_size=input_size,
-            output_size=output_size,
-            params_dtype=params_dtype,
-            weight_loader=weight_loader,
-        )
-
-    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
-        layer.scheme.process_weights_after_loading(layer)
-
-    def apply(
-        self,
-        layer: torch.nn.Module,
-        x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
-    ) -> torch.Tensor:
-        return layer.scheme.apply_weights(layer, x, bias)
 
 
 class AWQMoEMethod(FusedMoEMethodBase):
-    def __init__(self, quant_config: AWQMarlinConfig):
+    def __init__(self, quant_config: AWQConfig | AWQMarlinConfig):
         self.quant_config = quant_config
         self.quant_type = scalar_types.uint4
         if self.quant_config.weight_bits != 4:

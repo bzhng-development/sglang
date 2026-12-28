@@ -1,17 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
-from typing import Optional
 
 import torch
 
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.marlin.utils import (
     USE_FP32_REDUCE_DEFAULT,
     marlin_make_workspace,
     marlin_permute_scales,
     should_use_atomic_add_reduce,
 )
-from sglang.srt.layers.quantization.utils import get_scalar_types
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types
 from sglang.srt.utils import is_cuda
 from sglang.srt.utils.custom_op import register_custom_op
 
@@ -30,7 +29,7 @@ _FP8_SCALE_COMPENSATION = {torch.float16: 2.0**8, torch.bfloat16: 2.0**120}
 
 
 def fp8_fused_exponent_bias_into_scales(
-    scales: torch.Tensor, *, output_dtype: Optional[torch.dtype] = None
+    scales: torch.Tensor, *, output_dtype: torch.dtype | None = None
 ) -> torch.Tensor:
     if output_dtype is None:
         output_dtype = scales.dtype
@@ -44,7 +43,7 @@ def fake_apply_fp8_marlin_linear(
     workspace: torch.Tensor,
     size_n: int,
     size_k: int,
-    bias: Optional[torch.Tensor],
+    bias: torch.Tensor | None,
     use_fp32_reduce: bool = USE_FP32_REDUCE_DEFAULT,
 ) -> torch.Tensor:
     out_shape = input.shape[:-1] + (size_n,)
@@ -60,7 +59,7 @@ def apply_fp8_marlin_linear(
     workspace: torch.Tensor,
     size_n: int,
     size_k: int,
-    bias: Optional[torch.Tensor],
+    bias: torch.Tensor | None,
     use_fp32_reduce: bool = USE_FP32_REDUCE_DEFAULT,
 ) -> torch.Tensor:
     # For GPUs that lack FP8 hardware support, we can leverage the
@@ -348,7 +347,7 @@ def prepare_moe_mxfp8_layer_for_marlin(layer: torch.nn.Module) -> None:
     Gate/up rows remain in [gate; up] order. Unlike ordinary FP8 Marlin,
     E8M0 scales retain their exponent bytes rather than absorbing an FP8 bias.
     """
-    from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+    from sglang.srt.layers.quantization.marlin.fp4 import (
         _permute_moe_fp4_scales_for_marlin,
         mxfp4_marlin_process_scales,
     )

@@ -9,17 +9,14 @@ from sglang.srt.hardware_backend.cpu.quantization.gptq_kernels import (
     GPTQIntelAMXLinearKernel,
     GPTQIntelAMXMoEKernel,
 )
-from sglang.srt.layers.moe import MoeRunnerConfig
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.gptq.linear import GPTQLinearScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
-from .gptq_linear import GPTQLinearScheme
-from .gptq_scheme import GPTQMoESchemeBase
-
 if TYPE_CHECKING:
+    from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
-    from sglang.srt.layers.quantization.gptq.gptq import GPTQConfig
-
-__all__ = ["GPTQIntelAMXLinearScheme", "GPTQIntelAMXMoEScheme"]
+    from sglang.srt.layers.quantization.gptq.config import GPTQConfig
 
 
 def _check_cpu_amx_support(quant_config: GPTQConfig, *, is_moe: bool = False) -> None:
@@ -91,7 +88,7 @@ class GPTQIntelAMXLinearScheme(GPTQLinearScheme):
         return input_size_per_partition // group_size, 0
 
 
-class GPTQIntelAMXMoEScheme(GPTQMoESchemeBase):
+class GPTQIntelAMXMoEScheme(BaseMoEScheme):
     """MoE scheme for GPTQ on Intel CPU with AMX."""
 
     def __init__(self, quant_config: GPTQConfig):

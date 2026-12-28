@@ -10,21 +10,18 @@ from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
 )
 from sglang.srt.layers.moe.moe_runner import MoeRunner, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, get_moe_runner_backend
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
-
-from .gptq_scheme import GPTQMoESchemeBase
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import (
         CombineInput,
         StandardDispatchOutput,
     )
-    from sglang.srt.layers.quantization.gptq.gptq import GPTQConfig, GPTQMarlinConfig
-
-__all__ = ["GPTQMoEAscendScheme", "GPTQMarlinMoEScheme"]
+    from sglang.srt.layers.quantization.gptq.config import GPTQConfig, GPTQMarlinConfig
 
 
-class GPTQMoEAscendScheme(GPTQMoESchemeBase):
+class GPTQMoEAscendScheme(BaseMoEScheme):
     def __init__(self, quant_config: GPTQConfig):
         self.quant_config = quant_config
         from sglang.srt.hardware_backend.npu.quantization.gptq_kernels import (
@@ -168,7 +165,7 @@ class GPTQMoEAscendScheme(GPTQMoESchemeBase):
         return self.runner.run(dispatch_output, quant_info)
 
 
-class GPTQMarlinMoEScheme(GPTQMoESchemeBase):
+class GPTQMarlinMoEScheme(BaseMoEScheme):
     def __init__(self, quant_config: GPTQMarlinConfig):
         self.quant_config = quant_config
         from sglang.srt.hardware_backend.gpu.quantization.gptq_kernels import (

@@ -9,7 +9,7 @@ every MX kernel decision stays in the compressed-tensors path.
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any
 
 _MX_FORMATS = {"mxfp4-pack-quantized", "mxfp8-quantized"}
 
@@ -20,14 +20,14 @@ def _ct_target(target: str) -> str:
     return f"re:{target}"
 
 
-def _outside_blocks_target(block_names, quantized_overrides) -> Optional[str]:
+def _outside_blocks_target(block_names, quantized_overrides) -> str | None:
     """Ignore target for layers outside AutoRound's quantized blocks.
 
     AutoRound leaves those layers (vision/audio towers, lm_head, ...) in the
     original dtype and records only the quantized blocks. Runtime names may
     keep or drop the multimodal wrapper prefix, so both forms are accepted.
     """
-    from sglang.srt.layers.quantization.auto_round import (
+    from sglang.srt.layers.quantization.autoround.config import (
         _canonicalize_auto_round_layer_name,
     )
 
@@ -79,7 +79,7 @@ def _from_compressed_tensors_config(cls, config: dict[str, Any]):
             "--quantization auto-round accepts compressed-tensors metadata "
             "only for MXFP4/MXFP8 formats"
         )
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsConfig,
     )
 
@@ -123,7 +123,7 @@ def _from_native_mxfp_config(cls, config: dict[str, Any]):
             "AutoRound MX loading requires activation group_size=32"
         )
 
-    def scheme(bits_: int, overrides: Optional[dict[str, Any]] = None):
+    def scheme(bits_: int, overrides: dict[str, Any] | None = None):
         overrides = overrides or {}
         local_bits = int(overrides.get("bits", bits_))
         local_act_bits = int(

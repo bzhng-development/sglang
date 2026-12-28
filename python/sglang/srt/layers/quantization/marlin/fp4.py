@@ -1,18 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
 import logging
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import torch
 
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.marlin.utils import (
     USE_FP32_REDUCE_DEFAULT,
     marlin_make_workspace,
     marlin_permute_bias,
     marlin_permute_scales,
     should_use_atomic_add_reduce,
 )
-from sglang.srt.layers.quantization.utils import get_scalar_types
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types
 from sglang.srt.utils import is_cuda
 from sglang.srt.utils.common import round_up
 from sglang.srt.utils.custom_op import register_custom_op
@@ -630,7 +631,7 @@ def check_gated_w13_scale_collapse_for_marlin(
 
 
 def prepare_moe_nvfp4_layer_for_marlin(
-    layer: torch.nn.Module, group_size: Optional[int] = None
+    layer: torch.nn.Module, group_size: int | None = None
 ) -> None:
     # compressed-tensors carries the group size on the per-layer scheme rather
     # than on layer.quant_config (which the MoE weight loader owns), so callers

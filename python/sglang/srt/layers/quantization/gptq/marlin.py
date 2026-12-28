@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -12,21 +12,18 @@ from sglang.srt.layers.parameter import (
     PackedvLLMParameter,
     RowvLLMParameter,
 )
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.marlin.utils import (
     MarlinLinearLayerConfig,
     marlin_repeat_scales_on_all_ranks,
     verify_marlin_supported,
 )
 
-from .gptq_scheme import GPTQLinearSchemeBase
-
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.gptq.gptq import GPTQMarlinConfig
-
-__all__ = ["GPTQMarlinLinearScheme"]
+    from sglang.srt.layers.quantization.gptq.config import GPTQMarlinConfig
 
 
-class GPTQMarlinLinearScheme(GPTQLinearSchemeBase):
+class GPTQMarlinLinearScheme(BaseLinearScheme):
     def __init__(self, quant_config: GPTQMarlinConfig):
         self.quant_config = quant_config
         self.kernel = self._init_kernel(quant_config)
@@ -153,6 +150,6 @@ class GPTQMarlinLinearScheme(GPTQLinearSchemeBase):
         self.kernel.process_weights_after_loading(layer)
 
     def apply_weights(
-        self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor]
+        self, layer: torch.nn.Module, x: torch.Tensor, bias: torch.Tensor | None
     ):
         return self.kernel.apply(layer, x, bias)

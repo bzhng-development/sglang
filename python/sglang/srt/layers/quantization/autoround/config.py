@@ -1,24 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
 
 import logging
 import re
 from fractions import Fraction
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
 
-logger = logging.getLogger(__name__)
-
-from sglang.srt.layers.quantization.utils import get_scalar_types
-
-ScalarType, scalar_types = get_scalar_types()
-
-from sglang.srt.layers.quantization.auto_round_mx import (
+from sglang.srt.layers.quantization.autoround.mx import (
     _from_compressed_tensors_config,
     _from_native_mxfp_config,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types
 from sglang.srt.utils import cpu_has_amx_support, is_cpu, is_npu, is_xpu
+
+logger = logging.getLogger(__name__)
+
+_, scalar_types = get_scalar_types()
 
 _is_npu = is_npu()
 _is_cpu = is_cpu()
@@ -102,21 +102,21 @@ class AutoRoundConfig(QuantizationConfig):
         group_size: int,
         sym: bool = True,
         packing_format: str = "auto_round:auto_gptq",
-        block_name_to_quantize: Optional[Union[str, list[str]]] = None,
-        extra_config: Optional[dict[str, Any]] = None,
+        block_name_to_quantize: str | list[str] | None = None,
+        extra_config: dict[str, Any] | None = None,
         data_type: str = "int",
         backend: str = "auto",
         lm_head_quantized: bool = False,
         desc_act: bool = False,
-        dynamic: Optional[dict[str, dict[str, Union[int, bool]]]] = None,
+        dynamic: dict[str, dict[str, int | bool]] | None = None,
         checkpoint_format: str = "",
         true_sequential: bool = False,
         static_groups: bool = False,
-        gptq_defaulted_config_keys: Optional[tuple[str, ...]] = None,
-        packed_modules_mapping: Optional[dict[str, list[str]]] = None,
-        act_bits: Optional[int] = None,
-        act_dynamic: Optional[bool] = None,
-        mx_delegate: Optional[QuantizationConfig] = None,
+        gptq_defaulted_config_keys: tuple[str, ...] | None = None,
+        packed_modules_mapping: dict[str, list[str]] | None = None,
+        act_bits: int | None = None,
+        act_dynamic: bool | None = None,
+        mx_delegate: QuantizationConfig | None = None,
     ) -> None:
         super().__init__()
         self.packed_modules_mapping = packed_modules_mapping or {}
@@ -172,7 +172,7 @@ class AutoRoundConfig(QuantizationConfig):
         self._logged_cpu_amx_activation_hint = False
         self.mx_delegate = mx_delegate
 
-    def set_extra_config(self, extra_config: Optional[dict[str, Any]]) -> None:
+    def set_extra_config(self, extra_config: dict[str, Any] | None) -> None:
         """Replace per-layer overrides and rebuild their lookup indexes."""
         exact: dict[str, dict[str, Any]] = {}
         regex: list[tuple[str, str, dict[str, Any]]] = []
@@ -217,7 +217,7 @@ class AutoRoundConfig(QuantizationConfig):
         return ["quantization_config.json"]
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> "AutoRoundConfig":
+    def from_config(cls, config: dict[str, Any]) -> AutoRoundConfig:
         if config.get("config_groups"):
             return _from_compressed_tensors_config(cls, config)
         if cls.get_from_keys_or(config, ["data_type"], "int") == "mx_fp":
@@ -285,7 +285,7 @@ class AutoRoundConfig(QuantizationConfig):
     def can_fuse_shared_expert(self) -> bool:
         return self.mx_delegate is None or self.mx_delegate.can_fuse_shared_expert()
 
-    def get_layer_config(self, layer, layer_name: str):
+    def get_layer_config(self, layer: torch.nn.Module | None, layer_name: str):
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
         from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 
@@ -468,11 +468,11 @@ class AutoRoundConfig(QuantizationConfig):
     def apply_awq_quant_layer(self, layer, prefix: str, backend: str = "auto"):
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-        from sglang.srt.layers.quantization.marlin_utils import (
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.marlin.utils import (
             check_marlin_supported,
             check_moe_marlin_supports_layer,
         )
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
         from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 
         weight_bits, group_size, sym = self.get_layer_config(layer, prefix)
@@ -491,7 +491,7 @@ class AutoRoundConfig(QuantizationConfig):
         )
         if _is_cpu:
             self.check_cpu_support(weight_bits, is_moe=isinstance(layer, FusedMoE))
-            from sglang.srt.layers.quantization.awq import (
+            from sglang.srt.layers.quantization.awq.config import (
                 AWQCPUConfig,
                 AWQLinearMethod,
                 AWQMoEMethod,
@@ -526,7 +526,7 @@ class AutoRoundConfig(QuantizationConfig):
         else:
             use_marlin = False
         if use_marlin:
-            from sglang.srt.layers.quantization.awq import (
+            from sglang.srt.layers.quantization.awq.config import (
                 AWQLinearMethod,
                 AWQMarlinConfig,
                 AWQMoEMethod,
@@ -541,7 +541,10 @@ class AutoRoundConfig(QuantizationConfig):
                 modules_to_not_convert=[],
             )
         else:
-            from sglang.srt.layers.quantization.awq import AWQConfig, AWQLinearMethod
+            from sglang.srt.layers.quantization.awq.config import (
+                AWQConfig,
+                AWQLinearMethod,
+            )
 
             quant_args = AWQConfig(
                 weight_bits=weight_bits,
@@ -553,7 +556,7 @@ class AutoRoundConfig(QuantizationConfig):
             if use_marlin:
                 layer.scheme = quant_args_marlin.get_moe_scheme(layer)
                 return AWQMoEMethod(quant_args_marlin)
-            from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Config
+            from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Config
 
             config = {
                 "quant_method": "awq",
@@ -582,16 +585,16 @@ class AutoRoundConfig(QuantizationConfig):
     ):
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-        from sglang.srt.layers.quantization.gptq import (
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.gptq.config import (
             GPTQAscendConfig,
             GPTQLinearMethod,
             GPTQMoEMethod,
         )
-        from sglang.srt.layers.quantization.marlin_utils import (
+        from sglang.srt.layers.quantization.marlin.utils import (
             check_marlin_supported,
             check_moe_marlin_supports_layer,
         )
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
         from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 
         linear_types = (LinearBase, ParallelLMHead, *additional_linear_types)
@@ -631,7 +634,7 @@ class AutoRoundConfig(QuantizationConfig):
 
         if _is_cpu:
             self.check_cpu_support(weight_bits, is_moe=isinstance(layer, FusedMoE))
-            from sglang.srt.layers.quantization.gptq import CPUGPTQConfig
+            from sglang.srt.layers.quantization.gptq.config import CPUGPTQConfig
 
             quant_args = CPUGPTQConfig(
                 **self.get_gptq_config_kwargs(weight_bits, group_size),
@@ -663,7 +666,7 @@ class AutoRoundConfig(QuantizationConfig):
         else:
             use_marlin = False
         if use_marlin:
-            from sglang.srt.layers.quantization.gptq import (
+            from sglang.srt.layers.quantization.gptq.config import (
                 GPTQMarlinConfig,
                 GPTQMarlinLinearMethod,
                 GPTQMarlinMoEMethod,
@@ -679,7 +682,10 @@ class AutoRoundConfig(QuantizationConfig):
                 full_config={},
             )
         else:
-            from sglang.srt.layers.quantization.gptq import GPTQConfig, GPTQLinearMethod
+            from sglang.srt.layers.quantization.gptq.config import (
+                GPTQConfig,
+                GPTQLinearMethod,
+            )
 
             quant_args = GPTQConfig(
                 **self.get_gptq_config_kwargs(weight_bits, group_size),
@@ -689,7 +695,7 @@ class AutoRoundConfig(QuantizationConfig):
         if isinstance(layer, FusedMoE):
             if use_marlin:
                 return GPTQMarlinMoEMethod(quant_args_marlin)
-            from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Config
+            from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Config
 
             config = {
                 "quant_method": "gptq",
@@ -707,6 +713,13 @@ class AutoRoundConfig(QuantizationConfig):
                 return GPTQLinearMethod(quant_args)
 
         return None
+
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        if self.mx_delegate is not None:
+            return self.mx_delegate.is_linear_unquantized(prefix)
+        # The layer only picks out LM heads and fused MoE, so a linear needs none.
+        weight_bits, _, _ = self.get_layer_config(None, prefix)
+        return not self.check_quantized(weight_bits)
 
     def get_quant_method(self, layer: torch.nn.Module, prefix: str):
         if self.mx_delegate is not None:

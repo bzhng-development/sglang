@@ -1,57 +1,52 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import torch
 
 from sglang.srt.layers.parameter import GroupQuantScaleParameter, PackedvLLMParameter
-from sglang.srt.layers.quantization.marlin_utils import verify_marlin_supports_shape
-
-from .awq_scheme import AWQLinearSchemeBase
+from sglang.srt.layers.quantization.base import BaseLinearScheme
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.awq.awq import AWQMarlinConfig
-
-__all__ = ["AWQMarlinLinearScheme"]
+    from sglang.srt.layers.quantization.awq.config import AWQConfig
 
 
-class AWQMarlinLinearScheme(AWQLinearSchemeBase):
-    def __init__(self, quant_config: AWQMarlinConfig):
+class AWQLinearScheme(BaseLinearScheme):
+    def __init__(self, quant_config: AWQConfig):
         self.quant_config = quant_config
         self.kernel = self._init_kernel(quant_config)
 
-    def _init_kernel(self, quant_config: AWQMarlinConfig):
+    def _init_kernel(self, quant_config: AWQConfig):
         from sglang.srt.hardware_backend.gpu.quantization.awq_kernels import (
-            AWQMarlinLinearKernel,
+            AWQLinearKernel,
         )
 
-        return AWQMarlinLinearKernel(quant_config)
+        return AWQLinearKernel(quant_config)
 
     def create_weights(
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
         output_partition_sizes: list[int],
-        input_size: int,
         params_dtype: torch.dtype,
         weight_loader,
         **kwargs,
-    ) -> None:
+    ):
+        if input_size_per_partition % self.quant_config.group_size != 0:
+            raise ValueError(
+                "The input size is not aligned with the quantized "
+                "weight shape. This can be caused by too large "
+                "tensor parallel size."
+            )
+
         output_size_per_partition = sum(output_partition_sizes)
-
-        group_size = (
-            self.quant_config.group_size
-            if self.quant_config.group_size != -1
-            else input_size
-        )
-
-        verify_marlin_supports_shape(
-            output_size_per_partition=output_size_per_partition,
-            input_size_per_partition=input_size_per_partition,
-            input_size=input_size,
-            group_size=group_size,
-        )
+        if output_size_per_partition % self.quant_config.pack_factor != 0:
+            raise ValueError(
+                "The output size is not aligned with the quantized "
+                "weight shape. This can be caused by too large "
+                "tensor parallel size."
+            )
 
         qweight = PackedvLLMParameter(
             data=torch.empty(
@@ -66,11 +61,9 @@ class AWQMarlinLinearScheme(AWQLinearSchemeBase):
             weight_loader=weight_loader,
         )
 
-        num_groups = input_size_per_partition // group_size
-
         qzeros = PackedvLLMParameter(
             data=torch.empty(
-                num_groups,
+                input_size_per_partition // self.quant_config.group_size,
                 output_size_per_partition // self.quant_config.pack_factor,
                 dtype=torch.int32,
             ),
@@ -83,7 +76,7 @@ class AWQMarlinLinearScheme(AWQLinearSchemeBase):
 
         scales = GroupQuantScaleParameter(
             data=torch.empty(
-                num_groups,
+                input_size_per_partition // self.quant_config.group_size,
                 output_size_per_partition,
                 dtype=params_dtype,
             ),
@@ -96,14 +89,28 @@ class AWQMarlinLinearScheme(AWQLinearSchemeBase):
         layer.register_parameter("qzeros", qzeros)
         layer.register_parameter("scales", scales)
 
-        layer.input_size_per_partition = input_size_per_partition
-        layer.output_size_per_partition = output_size_per_partition
-        layer.num_groups = num_groups
-
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
         self.kernel.process_weights_after_loading(layer)
 
     def apply_weights(
-        self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor]
+        self, layer: torch.nn.Module, x: torch.Tensor, bias: torch.Tensor | None
     ):
         return self.kernel.apply(layer, x, bias)
+
+
+class AWQAscendLinearScheme(AWQLinearScheme):
+    def _init_kernel(self, quant_config: AWQConfig):
+        from sglang.srt.hardware_backend.npu.quantization.awq_kernels import (
+            AWQAscendLinearKernel,
+        )
+
+        return AWQAscendLinearKernel(quant_config)
+
+
+class AWQXPULinearScheme(AWQLinearScheme):
+    def _init_kernel(self, quant_config: AWQConfig):
+        from sglang.srt.hardware_backend.xpu.quantization.awq_kernels import (
+            AWQXPULinearKernel,
+        )
+
+        return AWQXPULinearKernel(quant_config)
