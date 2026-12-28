@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 # Adapted from https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/layers/quantization/kv_cache.py
 
-import logging
+from __future__ import annotations
 
 import torch
 
@@ -12,10 +12,8 @@ from sglang.srt.layers.quantization.base import (
     QuantizeMethodBase,
 )
 
-logger = logging.getLogger(__name__)
 
-
-class BaseKVCacheMethod(QuantizeMethodBase):
+class CheckpointKVScales(QuantizeMethodBase):
     """
     Quant method that adds `k_scale` and `v_scale` attributes to the
     Attention layer to support loading those scaling factors from checkpoints.
@@ -26,10 +24,10 @@ class BaseKVCacheMethod(QuantizeMethodBase):
     :param quant_config: the appropriate QuantizationConfig
     """
 
-    def __init__(self, quant_config: QuantizationConfig):
+    def __init__(self, quant_config: QuantizationConfig) -> None:
         self.quant_config = quant_config
 
-    def create_weights(self, layer: torch.nn.Module):
+    def create_weights(self, layer: torch.nn.Module) -> None:
         """
         Create "weight" (aka k_scale and v_scale) for an attention layer.
         """
@@ -48,7 +46,7 @@ class BaseKVCacheMethod(QuantizeMethodBase):
     def apply(self, layer: torch.nn.Module) -> torch.Tensor:
         raise RuntimeError(f"{self.__class__.__name__}.apply should not be called.")
 
-    def process_weights_after_loading(self, layer) -> None:
+    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
         if layer.k_scale > 0.0 and layer.v_scale > 0.0:
             # We prefer to use separate k_scale and v_scale if present
             k_scale = layer.k_scale.to("cpu").tolist()

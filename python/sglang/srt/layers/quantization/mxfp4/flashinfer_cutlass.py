@@ -71,7 +71,7 @@ class Mxfp4FlashinferCutlassMoEMethod:
     def __init__(self, fp8_method, prefix: str):
         if not is_flashinfer_available():
             raise RuntimeError("Mxfp4FlashinferCutlassMoEMethod requires FlashInfer.")
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.ops.fp4_dispatch import (
             _worker_device_capability,
         )
 

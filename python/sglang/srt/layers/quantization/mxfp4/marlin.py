@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import torch
 from torch.nn import Module
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def build_marlin_moe_quant_info(
-    layer: Module, weight_bits: int = 4, quant_type_id: Optional[int] = None
+    layer: Module, weight_bits: int = 4, quant_type_id: int | None = None
 ) -> MarlinMoeQuantInfo:
     """Build Marlin quant_info for MXFP4, MXFP8 or block FP8 MoE experts.
 
@@ -155,12 +155,12 @@ class Mxfp4MarlinMoEMethod:
         set_weight_attrs(w2_weight_scale, scale_attrs)
 
     def process_weights_after_loading(self, layer: Module) -> None:
-        from sglang.srt.layers.quantization.marlin_utils import (
-            check_moe_marlin_supports_layer,
-        )
-        from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+        from sglang.srt.layers.quantization.marlin.fp4 import (
             deinterleave_moe_mxfp4_w13_for_marlin,
             prepare_moe_mxfp4_layer_for_marlin,
+        )
+        from sglang.srt.layers.quantization.marlin.utils import (
+            check_moe_marlin_supports_layer,
         )
 
         # Let the FP8 base method handle ROCm normalization, etc.

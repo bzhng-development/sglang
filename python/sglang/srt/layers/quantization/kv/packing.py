@@ -12,37 +12,17 @@
 # limitations under the License.
 # ==============================================================================
 
+from __future__ import annotations
+
 import torch
 
-from sglang.srt.runtime_context import get_platform
-
-E2M1_MAX = 6.0
-# E2M1 format: 1 sign bit + 2 exponent bits + 1 mantissa bit = 4 bits
-# 16 possible values: 0x0-0xF
-# Negative values: 0x8-0xF (sign bit = 1)
-# Positive values: 0x0-0x7 (sign bit = 0)
-# Keep constants as Python literals. Compiled helpers materialize them with
-# input.new_tensor(), so they follow the caller device without a global GPU tensor
-# or a CPU tensor .to(device) in the hot path.
-E2M1_VALUES = (
-    0.0,
-    0.5,
-    1.0,
-    1.5,
-    2.0,
-    3.0,
-    4.0,
-    6.0,
-    -0.0,
-    -0.5,
-    -1.0,
-    -1.5,
-    -2.0,
-    -3.0,
-    -4.0,
-    -6.0,
+from sglang.srt.layers.quantization.ops.mxfp4 import (
+    E2M1_BOUNDS,
+    E2M1_MAX,
+    E2M1_VALUES,
+    unpack_nibbles,
 )
-E2M1_BOUNDS = (0.25, 0.75, 1.25, 1.75, 2.5, 3.5, 5.0)
+from sglang.srt.runtime_context import get_platform
 
 
 class FP4MXBlock16KVQuantizeUtil:
@@ -115,10 +95,7 @@ class FP4MXBlock16KVQuantizeUtil:
         b, m, n_half = quant_tensor.shape
         n = n_half * 2
 
-        # More efficient unpacking using bit operations
-        fp4_vals = torch.empty(b, m, n, dtype=torch.uint8, device=quant_tensor.device)
-        fp4_vals[..., 0::2] = quant_tensor & 0x0F
-        fp4_vals[..., 1::2] = (quant_tensor >> 4) & 0x0F
+        fp4_vals = unpack_nibbles(quant_tensor)
 
         # Extract sign and magnitude
         sign_mask = (fp4_vals & 0x08) != 0
@@ -268,11 +245,7 @@ class NVFP4KVQuantizeUtil:
             )
             # Pure PyTorch fallback for SM90
             n = n_half * 2
-            fp4_vals = torch.empty(
-                b, m, n, dtype=torch.uint8, device=quant_tensor.device
-            )
-            fp4_vals[..., 0::2] = quant_tensor & 0x0F
-            fp4_vals[..., 1::2] = (quant_tensor >> 4) & 0x0F
+            fp4_vals = unpack_nibbles(quant_tensor)
             values = quant_tensor.new_tensor(E2M1_VALUES, dtype=torch.float32)
             float_vals = values[fp4_vals.long()]
             reshaped = float_vals.view(b, m * n // 16, 16)
