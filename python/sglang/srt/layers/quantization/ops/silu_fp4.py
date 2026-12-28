@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import os
-from typing import Tuple
 
 import torch
 
@@ -23,11 +22,13 @@ from sglang.srt.utils import print_info_once
 
 
 def _supports_fp4_input_fusion(gate_up, down) -> bool:
-    from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+    from sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4 import (
         CompressedTensorsW4A4Fp4,
     )
-    from sglang.srt.layers.quantization.fp4_utils import get_fp4_gemm_runner_backend
-    from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp4LinearMethod
+    from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4LinearMethod
+    from sglang.srt.layers.quantization.ops.fp4_dispatch import (
+        get_fp4_gemm_runner_backend,
+    )
 
     if (
         isinstance(gate_up.quant_method, ModelOptFp4LinearMethod)
@@ -80,10 +81,10 @@ def can_run_silu_fp4_quant_fusion(
 
 def silu_and_mul_fp4_quant(
     mlp: torch.nn.Module, gate_up: torch.Tensor
-) -> Tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     from flashinfer import silu_and_mul_scaled_nvfp4_experts_quantize
 
-    from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+    from sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4 import (
         CompressedTensorsW4A4Fp4,
     )
 
@@ -156,11 +157,11 @@ def can_run_geglu_fp4_quant_fusion(
 
 def gelu_tanh_and_mul_fp4_quant(
     mlp: torch.nn.Module, gate_up: torch.Tensor
-) -> Tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     from sglang.kernels.ops.quantization.gelu_tanh_fp4_quant import (
         gelu_tanh_and_mul_nvfp4_quant,
     )
-    from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+    from sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4 import (
         CompressedTensorsW4A4Fp4,
     )
 

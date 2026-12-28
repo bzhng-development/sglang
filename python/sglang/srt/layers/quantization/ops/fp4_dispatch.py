@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import Optional
 
 import torch
 
@@ -27,12 +26,12 @@ try:
 
     def _flashinfer_fp4_quantize_impl(
         input: torch.Tensor,
-        global_scale: Optional[torch.Tensor] = None,
+        global_scale: torch.Tensor | None = None,
         sf_vec_size: int = 16,
         sf_use_ue8m0: bool = False,
         is_sf_swizzled_layout: bool = True,
         is_sf_8x4_layout: bool = False,
-        enable_pdl: Optional[bool] = None,
+        enable_pdl: bool | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         return _flashinfer_fp4_quantize(
             input=input,
@@ -47,12 +46,12 @@ try:
 
     def _flashinfer_fp4_quantize_fake(
         input: torch.Tensor,
-        global_scale: Optional[torch.Tensor] = None,
+        global_scale: torch.Tensor | None = None,
         sf_vec_size: int = 16,
         sf_use_ue8m0: bool = False,
         is_sf_swizzled_layout: bool = True,
         is_sf_8x4_layout: bool = False,
-        enable_pdl: Optional[bool] = None,
+        enable_pdl: bool | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         is_column_major = input.stride(-2) == 1
         if is_column_major:
@@ -165,3 +164,8 @@ def get_fp4_gemm_runner_backend() -> Fp4GemmRunnerBackend:
     if FP4_GEMM_RUNNER_BACKEND is None:
         FP4_GEMM_RUNNER_BACKEND = Fp4GemmRunnerBackend.AUTO
     return FP4_GEMM_RUNNER_BACKEND
+
+
+def _worker_device_capability() -> tuple[int, int]:
+    # The GPU this worker runs on, which is not device 0 under --base-gpu-id.
+    return get_device_capability(torch.cuda.current_device())
