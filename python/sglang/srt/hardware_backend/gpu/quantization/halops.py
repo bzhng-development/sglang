@@ -6,8 +6,9 @@ The load-time half of the HALOps dense GEMM: the optional-package loader, the
 CUTLASS SfAtom 128x4 scale layout, and the online weight quantizer that feeds it.
 """
 
+from __future__ import annotations
+
 from functools import lru_cache
-from typing import Tuple
 
 import torch
 
@@ -69,7 +70,7 @@ def swizzle_scale_to_sfatom(scale_u8: torch.Tensor) -> torch.Tensor:
 
 def quantize_weight(
     weight: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Quantize a bf16 ``[N, K]`` weight with HALOps' ``group_wise_quant``.
 
     Returns ``(fp8 weight, SfAtom scale, row-major scale)``. SfAtom feeds

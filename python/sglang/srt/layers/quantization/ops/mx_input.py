@@ -1,12 +1,10 @@
 """Explicit input layout for a linear consuming prequantized MXFP8 activations."""
 
-from typing import Tuple, Union
+from __future__ import annotations
 
 import torch
 
-from sglang.kernels.ops.quantization.mxfp8_input import (
-    Mxfp8SwizzledInput as Mxfp8SwizzledInput,
-)
+from sglang.kernels.ops.quantization.mxfp8_input import Mxfp8SwizzledInput
 from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
 from sglang.srt.runtime_context import get_context, get_exec
 
@@ -68,7 +66,7 @@ def deepgemm_pair_takes_flashinfer() -> bool:
 
 def deepgemm_mxfp8_linear_input(
     data: torch.Tensor, scale: torch.Tensor
-) -> Union[Tuple[torch.Tensor, torch.Tensor], Mxfp8SwizzledInput]:
+) -> tuple[torch.Tensor, torch.Tensor] | Mxfp8SwizzledInput:
     """A filled producer pair as a linear's input."""
     if scale.dim() == 4:
         return Mxfp8SwizzledInput(data, scale.view(torch.uint8).view(-1))

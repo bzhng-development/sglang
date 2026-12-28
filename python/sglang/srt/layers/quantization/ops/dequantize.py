@@ -2,15 +2,13 @@
 Utilities to manage the dequantization of weights.
 """
 
-from typing import Optional
+from __future__ import annotations
 
 import torch
 
-from sglang.srt.layers.quantization.fp8_utils import (
-    block_quant_dequant,
-    inverse_transform_scale_ue8m0,
-)
-from sglang.srt.layers.quantization.kvfp4_tensor import E2M1_VALUES
+from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
+from sglang.srt.layers.quantization.ops.mxfp4 import E2M1_VALUES
+from sglang.srt.layers.quantization.ops.ue8m0 import inverse_transform_scale_ue8m0
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 NVFP4_BLOCK_SIZE = 16
@@ -53,7 +51,7 @@ def dequantize_fp8(
 def dequantize_nvfp4(
     w_q: torch.Tensor,
     w_s: torch.Tensor,
-    w_s2: Optional[torch.Tensor],
+    w_s2: torch.Tensor | None,
     out_dtype: torch.dtype = torch.bfloat16,
     high_nibble_first: bool = False,
 ) -> torch.Tensor:

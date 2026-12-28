@@ -17,7 +17,7 @@ import torch
 
 from sglang.srt.batch_invariant_ops.flashinfer_support import flashinfer_bi_supported
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.mxfp8_input import (
+from sglang.srt.layers.quantization.ops.mx_input import (
     batch_invariant_or_deterministic,
 )
 
