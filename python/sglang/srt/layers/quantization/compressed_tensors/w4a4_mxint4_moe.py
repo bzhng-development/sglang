@@ -16,10 +16,8 @@ from sglang.srt.layers.moe.utils import (
     RoutingMethodType,
     get_moe_runner_backend,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
-from sglang.srt.layers.quantization.utils import replace_parameter
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import is_flashinfer_available, next_power_of_2
@@ -35,7 +33,7 @@ if TYPE_CHECKING:
         CombineInput,
         StandardDispatchOutput,
     )
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsConfig,
     )
 
@@ -51,7 +49,7 @@ if is_flashinfer_available():
     )
 
 
-class CompressedTensorsMxInt4MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsMxInt4MoE(BaseMoEScheme):
     def __init__(
         self, quant_config: CompressedTensorsConfig, weight_quant: QuantizationArgs
     ):

@@ -19,10 +19,8 @@ from sglang.srt.layers.moe import (
     MoeRunnerConfig,
     get_moe_runner_backend,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
-from sglang.srt.layers.quantization.w4afp8 import interleave_scales
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.fp8.w4afp8 import interleave_scales
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import get_platform
 
@@ -31,7 +29,7 @@ if TYPE_CHECKING:
         CombineInput,
         StandardDispatchOutput,
     )
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsConfig,
     )
 
@@ -79,7 +77,7 @@ def _unpack_repack_int32_to_cutlass_int8(
     return out.flatten(-2).contiguous()
 
 
-class CompressedTensorsW4AFP8MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsW4AFP8MoE(BaseMoEScheme):
     """W4AFP8 MoE: INT4 weights (pack-quantized) + dynamic per-token 8-bit activations.
 
     Uses CUTLASS W4A8 grouped GEMM on Hopper (SM90), and falls back to the
@@ -350,14 +348,6 @@ class CompressedTensorsW4AFP8MoE(CompressedTensorsMoEScheme):
         self.problem_sizes2 = torch.empty(
             (num_experts, 3), dtype=torch.int32, device=device
         )
-
-    def apply(
-        self,
-        layer: torch.nn.Module,
-        dispatch_output: StandardDispatchOutput,
-    ) -> CombineInput:
-        """Run the forward pass for W4AFP8 MoE."""
-        return self.apply_weights(layer, dispatch_output)
 
     def apply_weights(
         self,

@@ -13,7 +13,7 @@ via SGLang's GPTQ Marlin ``uint4b8`` kernel across SM80/SM90/SM100+.
 from __future__ import annotations
 
 import logging
-from typing import Callable
+from collections.abc import Callable
 
 import torch
 
@@ -21,10 +21,10 @@ from sglang.srt.layers.parameter import (
     ChannelQuantScaleParameter,
     GroupQuantScaleParameter,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_wNa16 import (
+from sglang.srt.layers.quantization.compressed_tensors.wna16 import (
     CompressedTensorsWNA16,
 )
-from sglang.srt.layers.quantization.marlin_utils import MARLIN_SUPPORTED_GROUP_SIZES
+from sglang.srt.layers.quantization.marlin.utils import MARLIN_SUPPORTED_GROUP_SIZES
 
 logger = logging.getLogger(__name__)
 

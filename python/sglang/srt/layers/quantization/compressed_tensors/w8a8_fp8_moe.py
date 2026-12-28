@@ -7,6 +7,9 @@ import torch
 from compressed_tensors.quantization import QuantizationStrategy
 
 from sglang.kernels.ops.quantization.fp8_kernel import is_fp8_fnuz, scaled_fp8_quant
+from sglang.srt.hardware_backend.xpu.quantization.fp8_scaled_mm import (
+    can_use_xpu_fp8_moe,
+)
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
 from sglang.srt.layers.moe.moe_runner.flashinfer_trtllm import (
     FlashInferTrtllmFp8MoeQuantInfo,
@@ -18,21 +21,16 @@ from sglang.srt.layers.moe.utils import (
     get_moe_weight_sizes,
     route_dropped_experts_to_local,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
-from sglang.srt.layers.quantization.fp8_utils import (
-    can_use_xpu_fp8_moe,
-    normalize_e4m3fn_to_e4m3fnuz,
-)
-from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.marlin.fp8 import (
     check_lora_marlin_fp8_moe_layer,
     prepare_moe_fp8_layer_for_marlin,
 )
-from sglang.srt.layers.quantization.utils import (
+from sglang.srt.layers.quantization.ops.fp8_cast import normalize_e4m3fn_to_e4m3fnuz
+from sglang.srt.layers.quantization.ops.packing import swap_w13_to_w31
+from sglang.srt.layers.quantization.ops.weights import (
     all_close_1d,
     per_tensor_dequantize,
-    swap_w13_to_w31,
 )
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils import is_sail, is_xpu
@@ -58,7 +56,7 @@ if _use_aiter:
 logger = logging.getLogger(__name__)
 
 
-class CompressedTensorsW8A8Fp8MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsW8A8Fp8MoE(BaseMoEScheme):
     def __init__(self, weight_quant, input_quant):
         self.weight_quant = weight_quant
         self.input_quant = input_quant

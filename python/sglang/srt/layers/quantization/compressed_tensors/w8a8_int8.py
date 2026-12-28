@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
-from typing import Callable, Optional
+from __future__ import annotations
+
+from collections.abc import Callable
 
 import torch
 from compressed_tensors.quantization import QuantizationStrategy
@@ -16,10 +18,8 @@ from sglang.srt.layers.parameter import (
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsLinearScheme,
-)
-from sglang.srt.layers.quantization.utils import requantize_with_max_scale
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.ops.weights import requantize_with_max_scale
 from sglang.srt.utils import is_cpu, is_cuda
 
 __all__ = [
@@ -60,7 +60,7 @@ def _requantize_int8_with_max_scale(
     return requantized_weight, max_w_scale_channelwise
 
 
-class CompressedTensorsW8A8Int8(CompressedTensorsLinearScheme):
+class CompressedTensorsW8A8Int8(BaseLinearScheme):
     def __init__(
         self, strategy: str, is_static_input_scheme: bool, input_symmetric: bool
     ):
@@ -226,7 +226,7 @@ class CompressedTensorsW8A8Int8(CompressedTensorsLinearScheme):
             layer.azp_adj = None
 
     def apply_weights(
-        self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor]
+        self, layer: torch.nn.Module, x: torch.Tensor, bias: torch.Tensor | None
     ) -> torch.Tensor:
         # TODO: add cutlass_scaled_mm_azp support
         if _is_cpu:
@@ -310,7 +310,7 @@ class XPUCompressedTensorsW8A8Int8(CompressedTensorsW8A8Int8):
         return 20
 
     def apply_weights(
-        self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor]
+        self, layer: torch.nn.Module, x: torch.Tensor, bias: torch.Tensor | None
     ) -> torch.Tensor:
         x_q, x_scale = per_token_quant_int8(x.reshape(-1, x.shape[-1]).contiguous())
         out = int8_scaled_mm_via_int_mm(

@@ -4,13 +4,11 @@ from __future__ import annotations
 import torch
 from compressed_tensors.quantization import QuantizationStrategy
 
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_scheme import (
-    CompressedTensorsMoEScheme,
-)
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 
-class DynamicTokenInt8MoEScheme(CompressedTensorsMoEScheme):
+class DynamicTokenInt8MoEScheme(BaseMoEScheme):
     """Channelwise INT8 expert weights with dynamic per-token activations."""
 
     def _validate_quantization(self) -> None:

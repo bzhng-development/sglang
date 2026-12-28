@@ -9,9 +9,7 @@ from compressed_tensors.quantization import QuantizationStrategy
 from sglang.srt.layers.amx_utils import _amx_process_weight_after_loading
 from sglang.srt.layers.moe import MoeRunnerConfig
 from sglang.srt.layers.moe.utils import get_moe_weight_sizes
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils import use_intel_amx_backend
 
@@ -27,7 +25,7 @@ __all__ = ["CompressedTensorsW8A16Fp8MoE"]
 logger = logging.getLogger(__name__)
 
 
-class CompressedTensorsW8A16Fp8MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsW8A16Fp8MoE(BaseMoEScheme):
     """CPU-only fallback for fp8 MoE: weights stay fp8 (per-channel scale),
     activations are not quantized (weight-only dequant happens inside the
     fused_experts_cpu kernel via CPUQuantMethod.FP8_W8A16).

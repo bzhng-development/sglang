@@ -9,10 +9,8 @@ from typing import TYPE_CHECKING
 import torch
 
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsMoEScheme,
-)
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_scheme import (
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.compressed_tensors.weights import (
     register_w4a16_moe_weights,
 )
 from sglang.srt.layers.utils.common import set_weight_attrs
@@ -30,7 +28,7 @@ if TYPE_CHECKING:
     )
 
 
-class CompressedTensorsW4A16Nvfp4MoE(CompressedTensorsMoEScheme):
+class CompressedTensorsW4A16Nvfp4MoE(BaseMoEScheme):
     """Weight-only NVFP4 MoE via the FP4 Marlin runner: fp4 experts, bf16/fp16
     activations.
 
@@ -117,7 +115,7 @@ class CompressedTensorsW4A16Nvfp4MoE(CompressedTensorsMoEScheme):
         self.runner = MoeRunner(MoeRunnerBackend.MARLIN, moe_runner_config)
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
-        from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+        from sglang.srt.layers.quantization.marlin.fp4 import (
             prepare_moe_nvfp4_layer_for_marlin,
         )
 
