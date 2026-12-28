@@ -2,26 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 import torch
 
 from sglang.srt.hardware_backend.npu.quantization.moe_methods import (
     NPUW4A4MXFP4MoEMethod,
 )
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimMoEScheme
-from sglang.srt.layers.quantization.npu_mxfp4_utils import MXFP4_BLOCK_SIZE
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.modelslim.online import MXFP4_BLOCK_SIZE
 from sglang.srt.layers.utils.common import set_weight_attrs
 
-__all__ = ["ModelSlimW4A4MXFP4MoE"]
 
-
-class ModelSlimW4A4MXFP4MoE(ModelSlimMoEScheme):
+class ModelSlimW4A4MXFP4MoE(BaseMoEScheme):
     """Create one ModelSlim MXFP4 expert-weight group (w13 or w2)."""
 
     def __init__(
         self,
-        quant_config: Dict[str, Any],
+        quant_config: dict[str, Any],
         weight_prefix: str,
     ) -> None:
         if weight_prefix not in ("w13", "w2"):

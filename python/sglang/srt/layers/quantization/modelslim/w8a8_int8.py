@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-from typing import Dict, List, Optional
+from __future__ import annotations
+
+from typing import Any
 
 import torch
 
@@ -15,15 +17,15 @@ from sglang.srt.layers.parameter import (
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimLinearScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme
 
 
-class ModelSlimW8A8Int8(ModelSlimLinearScheme):
+class ModelSlimW8A8Int8(BaseLinearScheme):
     """Static/dynamic INT8, including uncompressed W8A8S via dense kernels."""
 
     def __init__(
         self,
-        quant_config: Dict[str, any],
+        quant_config: dict[str, Any],
         prefix: str,
     ):
         self.quant_config = quant_config
@@ -43,7 +45,7 @@ class ModelSlimW8A8Int8(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -120,6 +122,6 @@ class ModelSlimW8A8Int8(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         return self.kernel.apply(layer, x, bias)

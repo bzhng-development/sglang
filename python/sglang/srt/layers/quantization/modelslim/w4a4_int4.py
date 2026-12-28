@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-from typing import Dict, List, Optional
+from __future__ import annotations
+
+from typing import Any
 
 import torch
 
@@ -10,14 +12,14 @@ from sglang.srt.environ import envs
 from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     NPU_W4A4DynamicLinearMethod,
 )
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimLinearScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
 
-class ModelSlimW4A4Int4(ModelSlimLinearScheme):
+class ModelSlimW4A4Int4(BaseLinearScheme):
     def __init__(
         self,
-        quant_config: Dict[str, any],
+        quant_config: dict[str, Any],
         prefix: str,
     ):
         self.quant_config = quant_config
@@ -28,7 +30,7 @@ class ModelSlimW4A4Int4(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -77,6 +79,6 @@ class ModelSlimW4A4Int4(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         return self.kernel.apply(layer, x, bias)

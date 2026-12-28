@@ -3,7 +3,7 @@
 # Adapted from: https://github.com/vllm-project/vllm/blob/d4d2751732c3ccae162a5a0160c7d4fe05d2779a/vllm/model_executor/layers/quantization/bitsandbytes.py
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 from packaging import version
@@ -15,7 +15,7 @@ from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils.custom_op import register_custom_op
 
@@ -150,13 +150,16 @@ class BitsAndBytesConfig(QuantizationConfig):
             llm_int8_threshold=llm_int8_threshold,
         )
 
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return is_layer_skipped_bnb(prefix, self.llm_int8_skip_modules)
+
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 
         if isinstance(layer, LinearBase):
-            if is_layer_skipped_bnb(prefix, self.llm_int8_skip_modules):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             return BitsAndBytesLinearMethod(self)
         elif isinstance(layer, FusedMoE):

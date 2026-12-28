@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """ModelSlim KV cache contracts and shared parameter lifecycle."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional
 
 import torch
 
@@ -18,7 +19,7 @@ class ModelSlimKVCacheLayout:
     local_kv_heads: int
     key_dtype: torch.dtype
     value_dtype: torch.dtype
-    scale_dtype: Optional[torch.dtype] = None
+    scale_dtype: torch.dtype | None = None
 
     @property
     def bytes_per_token(self) -> int:

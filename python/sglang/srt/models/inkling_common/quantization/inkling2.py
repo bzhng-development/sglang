@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Any
 
 import torch
@@ -129,10 +131,10 @@ class Inkling2QuantConfig(QuantizationConfig):
         return ["hf_quant_config.json"]
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> "Inkling2QuantConfig":
+    def from_config(cls, config: dict[str, Any]) -> Inkling2QuantConfig:
         return cls(config)
 
-    def get_quant_method(self, layer: nn.Module, prefix: str):
+    def get_quant_method(self, layer: nn.Module, prefix: str) -> None:
         return None
 
     def quantizes_input(self, checkpoint_name: str) -> bool:

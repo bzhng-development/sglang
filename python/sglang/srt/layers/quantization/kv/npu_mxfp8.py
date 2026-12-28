@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """ModelSlim dynamic grouped Q/K with static per-channel MXFP8 V."""
 
+from __future__ import annotations
+
 import logging
 
 import torch
 
 from sglang.srt.distributed.utils import get_group_rank_size
 from sglang.srt.hardware_backend.npu.utils import is_npu_arch35
+from sglang.srt.layers.quantization.kv.modelslim import (
+    ModelSlimKVCacheLayout,
+    ModelSlimKVCacheScheme,
+)
 from sglang.srt.utils.device import is_npu
-
-from .modelslim_kv_cache import ModelSlimKVCacheLayout, ModelSlimKVCacheScheme
 
 if is_npu():
     from sgl_kernel_npu.operators import quant as npu_quant_ops

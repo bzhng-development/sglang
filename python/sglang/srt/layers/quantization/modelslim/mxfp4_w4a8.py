@@ -19,7 +19,9 @@ torch_npu for the FP4 matmul on Ascend 950 (older builds reject the NZ weight) â
 see ``NPUMXFP4W4A8OfflineLinearMethod`` for the version caveat.
 """
 
-from typing import Dict, List, Optional
+from __future__ import annotations
+
+from typing import Any
 
 import torch
 
@@ -27,7 +29,7 @@ from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     NPUMXFP4W4A8OfflineLinearMethod,
 )
 from sglang.srt.layers.parameter import GroupQuantScaleParameter, ModelWeightParameter
-from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimLinearScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme
 
 # Fixed by the msmodelslim W4A8_MXFP export format (ascendv1.py sets group_size=32).
 MXFP4_W4A8_BLOCK_SIZE = 32
@@ -35,13 +37,13 @@ MXFP4_W4A8_BLOCK_SIZE = 32
 MXFP4_W4A8_PACK_FACTOR = 2
 
 
-class ModelSlimMXFP4W4A8Scheme(ModelSlimLinearScheme):
+class ModelSlimMXFP4W4A8Scheme(BaseLinearScheme):
     """W4A8_MXFP offline scheme â€” packed-FP4 weights, MXFP8 activations."""
 
     def __init__(
         self,
-        quant_config: Optional[Dict[str, any]] = None,
-        prefix: Optional[str] = None,
+        quant_config: dict[str, Any] | None = None,
+        prefix: str | None = None,
     ):
         # quant_config / prefix accepted to match ModelSlimConfig.get_linear_scheme's
         # dispatch signature; W4A8_MXFP needs no per-layer config beyond create_weights.
@@ -52,7 +54,7 @@ class ModelSlimMXFP4W4A8Scheme(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -102,6 +104,6 @@ class ModelSlimMXFP4W4A8Scheme(ModelSlimLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         return self.kernel.apply(layer, x, bias)
