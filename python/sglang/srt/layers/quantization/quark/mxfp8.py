@@ -2,27 +2,30 @@
 """Online MXFP4 requantization of a checkpoint whose base is MXFP8-serialized and whose
 routed experts are NVFP4 (MiniMax-M3.1): only the experts are requantized."""
 
+from __future__ import annotations
+
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 
 from sglang.srt.layers.linear import LinearBase
 from sglang.srt.layers.quantization.base import QuantizeMethodBase
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.quark.quark import QuarkConfig
-from sglang.srt.layers.quantization.quark.utils import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.quark.config import QuarkConfig
+from sglang.srt.layers.quantization.quark.conversion import (
     Nvfp4SourceConfig,
     should_ignore_layer,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.runtime_context import get_platform
 
 if TYPE_CHECKING:
     from transformers import PretrainedConfig
 
 
-def is_mxfp8_base_nvfp4_moe_source(config: Dict[str, Any]) -> bool:
+def is_mxfp8_base_nvfp4_moe_source(config: dict[str, Any]) -> bool:
     """Whether `config` is an MXFP8-serialized base whose routed experts are NVFP4 in
     llm-compressor's `nvfp4-pack-quantized` layout, as MiniMax-M3.1 ships it.
 
@@ -38,7 +41,7 @@ def is_mxfp8_base_nvfp4_moe_source(config: Dict[str, Any]) -> bool:
     return moe_format == "" or "nvfp4" in moe_format
 
 
-def _subtree_excludes(names: List[str]) -> List[str]:
+def _subtree_excludes(names: list[str]) -> list[str]:
     """Exclude patterns matching each module name and every submodule of it
     (`vision_tower` -> `vision_tower.<anything>`), for producer `ignored_layers`
     lists that name whole subtrees rather than leaf projections."""
@@ -49,24 +52,27 @@ class QuarkMxfp8BaseConfig(QuarkConfig):
     """Only FusedMoE layers are requantized; every non-excluded linear layer loads
     as-is through `excluded_fp8_config` and the excludes themselves stay bf16."""
 
-    def get_quant_method(
-        self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
-        if not isinstance(layer, LinearBase):
-            return super().get_quant_method(layer, prefix)
-        if should_ignore_layer(
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        # the source excludes only bf16 modules (lm_head, embeddings, vision tower, routers)
+        return should_ignore_layer(
             prefix,
             ignore=self.exclude_layers,
             fused_mapping=self.packed_modules_mapping,
-        ):
-            # the source excludes only bf16 modules (lm_head, embeddings, vision tower, routers)
+        )
+
+    def get_quant_method(
+        self, layer: torch.nn.Module, prefix: str
+    ) -> QuantizeMethodBase | None:
+        if not isinstance(layer, LinearBase):
+            return super().get_quant_method(layer, prefix)
+        if self.is_linear_unquantized(prefix):
             return UnquantizedLinearMethod()
         return Fp8LinearMethod(quant_config=self.excluded_fp8_config)
 
     @classmethod
     def from_source(
-        cls, config: Dict[str, Any], hf_config: "PretrainedConfig"
-    ) -> "QuarkMxfp8BaseConfig":
+        cls, config: dict[str, Any], hf_config: PretrainedConfig
+    ) -> QuarkMxfp8BaseConfig:
         source_excludes = _subtree_excludes(list(config.get("ignored_layers") or []))
         quant_config = QuarkConfig._create_online_mxfp4_config(
             model_type=hf_config.model_type,

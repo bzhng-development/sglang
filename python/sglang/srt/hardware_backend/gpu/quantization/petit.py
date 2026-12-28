@@ -1,4 +1,6 @@
-from typing import Optional
+# SPDX-License-Identifier: Apache-2.0
+
+from __future__ import annotations
 
 import torch
 
@@ -11,8 +13,8 @@ except ImportError:
 
 
 def _check_petit_nvfp4_supported(
-    quant_method: str, group_size: Optional[int]
-) -> tuple[bool, Optional[str]]:
+    quant_method: str, group_size: int | None
+) -> tuple[bool, str | None]:
     if not _petit_installed:
         return (
             False,
@@ -34,7 +36,7 @@ def _check_petit_nvfp4_supported(
     return (True, None)
 
 
-def verify_petit_nvfp4_supported(quant_method: str, group_size: Optional[int]) -> None:
+def verify_petit_nvfp4_supported(quant_method: str, group_size: int | None) -> None:
     supported, error_msg = _check_petit_nvfp4_supported(quant_method, group_size)
     if not supported:
         raise ValueError(error_msg)
@@ -54,8 +56,6 @@ def prepare_nvfp4_layer_for_petit(layer: torch.nn.Module) -> None:
     )
     layer.weight_scale = torch.nn.Parameter(weight_scale, requires_grad=False)
 
-    return
-
 
 def apply_petit_nvfp4_linear(
     input: torch.Tensor,
@@ -64,7 +64,7 @@ def apply_petit_nvfp4_linear(
     weight_scale_2: torch.Tensor,
     size_n: int,
     size_k: int,
-    bias: Optional[torch.Tensor] = None,
+    bias: torch.Tensor | None = None,
 ) -> torch.Tensor:
     reshaped_x = input.reshape(-1, input.shape[-1])
     out_shape = input.shape[:-1] + (size_n,)

@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from sglang.srt.environ import envs
-from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
+from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend
 from sglang.srt.layers.moe.utils import get_moe_weight_sizes
-from sglang.srt.layers.quantization.quark.schemes import QuarkMoEScheme
-from sglang.srt.layers.quantization.utils import all_close_1d
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.ops.weights import all_close_1d
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils import (
     is_gfx95_supported,
@@ -23,6 +23,7 @@ from sglang.srt.utils import (
 from sglang.srt.utils.aiter import use_aiter
 
 if TYPE_CHECKING:
+    from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import (
         CombineInput,
         StandardDispatchOutput,
@@ -55,7 +56,7 @@ if _use_aiter and not _use_gfx1250_w4a8:
 OCP_MX_BLOCK_SIZE = 32
 
 
-class QuarkW4A8MXFp4MoE(QuarkMoEScheme):
+class QuarkW4A8MXFp4MoE(BaseMoEScheme):
     """Quark MoE scheme for MXFP4 weights with static FP8 activations."""
 
     # gfx1250 routes inside apply_weights from the raw router logits (aiter
@@ -96,10 +97,6 @@ class QuarkW4A8MXFp4MoE(QuarkMoEScheme):
             )
 
         self.with_bias = False
-
-    @classmethod
-    def get_min_capability(cls) -> int:
-        return 70
 
     def create_weights(
         self,
@@ -376,8 +373,8 @@ class QuarkW4A8MXFp4MoE(QuarkMoEScheme):
         # Mirror native MXFP4 post-load shuffling. The default
         # `SGLANG_USE_AITER_MOE_GU_ITLV=1` path uses the gate-up-aware
         # a16w4 layout; the `=0` fallback keeps the separated gate/up layout.
-        # The Quark loader (`_load_quark_experts_weights` in
-        # `python/sglang/srt/models/gpt_oss.py`) already writes the
+        # The Quark loader (`_load_gptoss_quark_expert_weights` in
+        # `quark/gptoss.py`) already writes the
         # SEPARATED-layout `[g0..g_{N-1}, u0..u_{N-1}]` buffer per expert,
         # which is exactly the starting state the native path is in after
         # its post-load `.view(e, n//2, 2, k).permute(0, 2, 1, 3)` step.

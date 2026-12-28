@@ -1,285 +1,57 @@
 # SPDX-License-Identifier: Apache-2.0
 
+from __future__ import annotations
+
 import fnmatch
 import logging
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
 from sglang.srt.layers.linear import LinearBase
-from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.base import (  # noqa: E501
+from sglang.srt.layers.quantization.base import (
+    BaseMoEScheme,
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
     SchemeLinearMethodMixin,
 )
-from sglang.srt.layers.quantization.fp8 import (
-    Fp8Config,
-    Fp8LinearMethod,
-    Fp8MoEMethod,
-)
-from sglang.srt.layers.quantization.kv_cache import BaseKVCacheMethod
-from sglang.srt.layers.quantization.quark.schemes import (
-    QuarkLinearScheme,
-    QuarkMoEScheme,
-    QuarkW4A4MXFP4,
-    QuarkW4A4MXFp4MoE,
-    QuarkW4A8MXFp4MoE,
-    QuarkW4A16Int4,
-    QuarkW8A8Fp8,
-    QuarkW8A8FP8MoE,
-)
-from sglang.srt.layers.quantization.quark.utils import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.kv.scales import CheckpointKVScales
+from sglang.srt.layers.quantization.quark.conversion import (
     Nvfp4SourceConfig,
     deep_compare,
     should_ignore_layer,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.quark.source import (
+    _build_excluded_fp8_config,
+    _build_mixed_precision_layer_quant_config,
+    _detect_nvfp4_source,
+    _mixed_precision_layer_map,
+    _parse_nvfp4_excludes,
+)
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4 import QuarkW4A4MXFP4
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import QuarkW4A4MXFp4MoE
+from sglang.srt.layers.quantization.quark.w4a8_mxfp4_moe import QuarkW4A8MXFp4MoE
+from sglang.srt.layers.quantization.quark.w4a16_int4 import QuarkW4A16Int4
+from sglang.srt.layers.quantization.quark.w8a8_fp8 import QuarkW8A8Fp8
+from sglang.srt.layers.quantization.quark.w8a8_fp8_moe import QuarkW8A8FP8MoE
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.runtime_context import get_exec
-from sglang.srt.utils import (
-    get_device_capability,
-    is_gfx95_supported,
-    is_hip,
-)
+from sglang.srt.utils import get_device_capability, is_gfx95_supported, is_hip
 from sglang.srt.utils.aiter import use_aiter
 
 if TYPE_CHECKING:
     from transformers import PretrainedConfig
 
+    from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
-
-__all__ = ["QuarkLinearMethod", "QuarkFusedMoEMethod"]
-
-
-def _parse_nvfp4_excludes(hf_quant_config: Dict[str, Any]) -> List[str]:
-    """Extract NVFP4 producer-declared excludes as `re:` patterns.
-
-    Reads the producer-specific key:
-      - `ignore`          - ModelOpt (config.json)
-      - `exclude_modules` - ModelOpt hf_quant_config.json
-      - `exclude`         - AMD Quark export
-
-    Entries are usually fnmatch-style (literal strings work too), but ModelOpt
-    `ignore` lists may already carry `re:`-prefixed regexes (e.g.
-    `re:.*linear_attn\\.in_proj_a$`); those are passed through untouched.
-    Wrapping an already-`re:` entry with another `re:` + `fnmatch.translate`
-    yields a pattern that never matches, silently un-excluding the layer.
-    Returns [] if no key present.
-    """
-    pats = (
-        hf_quant_config.get("ignore")
-        or hf_quant_config.get("exclude_modules")
-        or hf_quant_config.get("exclude")
-        or []
-    )
-    return [p if p.startswith("re:") else "re:" + fnmatch.translate(p) for p in pats]
-
-
-def _detect_nvfp4_source(config: Dict[str, Any]) -> Optional["Nvfp4SourceConfig"]:
-    """Return an Nvfp4SourceConfig if `config` (the checkpoint's
-    quantization_config dict) describes a supported NVFP4 source, else None.
-
-    Handles two producers:
-      - ModelOpt:  quant_method in {modelopt, modelopt_fp4, nvfp4}
-                   with quant_algo NVFP4/FP4 (or unspecified).
-      - AMD Quark: quant_method == "quark". global_quant_config.weight is a
-                   2-element list [fp4_per_group_gs16, fp8_e4m3_per_tensor].
-
-    compressed-tensors NVFP4 is not supported at this time.
-    """
-    quant_method = config.get("quant_method", "")
-    quant_algo = (config.get("quant_algo") or "").upper()
-
-    if quant_method in ("modelopt", "modelopt_fp4", "nvfp4") and quant_algo in (
-        "",
-        "NVFP4",
-        "FP4",
-    ):
-        return Nvfp4SourceConfig()
-    if quant_method == "quark":
-        gqc = config.get("global_quant_config", {})
-        weight = gqc.get("weight")
-        if not (isinstance(weight, list) and len(weight) == 2):
-            return None
-        w0, w1 = weight
-        is_nvfp4_weight = (
-            isinstance(w0, dict)
-            and w0.get("dtype") == "fp4"
-            and w0.get("qscheme") == "per_group"
-            and w0.get("group_size") == 16
-            and not w0.get("is_dynamic")
-        )
-        is_nvfp4_scale_2 = (
-            isinstance(w1, dict)
-            and w1.get("dtype") == "fp8_e4m3"
-            and w1.get("qscheme") == "per_tensor"
-            and not w1.get("is_dynamic")
-        )
-        if is_nvfp4_weight and is_nvfp4_scale_2:
-            return Nvfp4SourceConfig()
-        return None
-    if quant_method in ("compressed-tensors", "compressed_tensors"):
-        raise NotImplementedError(
-            "Online MXFP4 requantization from compressed-tensors NVFP4 "
-            "checkpoints is not supported at this time."
-        )
-    return None
-
-
-# Target quant specs used when synthesizing a per-layer config for a
-# MIXED_PRECISION source. The MXFP4 spec is the online-requant target shape
-# recognized by `_is_mx_fp4`; the FP8 spec is the per-tensor W8A8 shape
-# recognized by `_is_fp8_w8a8` (no requantization).
-_MXFP4_TARGET_SPEC: Dict[str, Any] = {
-    "weight": {
-        "dtype": "fp4",
-        "qscheme": "per_group",
-        "group_size": 32,
-        "is_dynamic": False,
-        "scale_format": "e8m0",
-    },
-    "input_tensors": {
-        "dtype": "fp4",
-        "qscheme": "per_group",
-        "group_size": 32,
-        "is_dynamic": True,
-        "scale_format": "e8m0",
-    },
-    "output_tensors": None,
-    "bias": None,
-}
-
-
-def _fp8_per_tensor_spec(is_dynamic_input: bool) -> Dict[str, Any]:
-    return {
-        "weight": {
-            "dtype": "fp8_e4m3",
-            "qscheme": "per_tensor",
-            "is_dynamic": False,
-        },
-        "input_tensors": {
-            "dtype": "fp8_e4m3",
-            "qscheme": "per_tensor",
-            "is_dynamic": is_dynamic_input,
-        },
-        "output_tensors": None,
-        "bias": None,
-    }
-
-
-def _fp8_is_dynamic_from_config_groups(
-    config_groups: Any,
-) -> bool:
-    """Return whether FP8 activation quantization is dynamic, from config_groups.
-
-    Reads the `input_activations.dynamic` field of the first config_group whose
-    `num_bits` is 8, and falls back to True (dynamic) when none exists or the
-    format is not a recognised dict-of-dicts.
-    """
-    if not isinstance(config_groups, dict):
-        return True
-    for group in config_groups.values():
-        if not isinstance(group, dict):
-            continue
-        input_act = group.get("input_activations") or {}
-        if input_act.get("num_bits") == 8:
-            return bool(input_act.get("dynamic", True))
-    return True
-
-
-def _mixed_precision_layer_map(config: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """Return {layer_name: quant_algo} for a MIXED_PRECISION source, else None.
-
-    Reads ModelOpt's per-layer `quantized_layers` map (from
-    hf_quant_config.json or config.json's quantization_config). Only the
-    quant_algo string per layer is needed;
-    """
-    if (config.get("quant_algo") or "").upper() != "MIXED_PRECISION":
-        return None
-    quantized_layers = config.get("quantized_layers")
-    if not isinstance(quantized_layers, dict) or not quantized_layers:
-        return None
-    layer_map: Dict[str, str] = {}
-    for name, info in quantized_layers.items():
-        if isinstance(info, dict):
-            layer_map[name] = str(info.get("quant_algo", "")).upper()
-    return layer_map
-
-
-def _build_mixed_precision_layer_quant_config(
-    layer_map: Dict[str, str],
-    config_groups: Optional[Dict[str, Any]] = None,
-) -> tuple[Dict[str, Any], bool]:
-    """Collapse a per-layer {name: quant_algo} map into a compact
-    `layer_quant_config` keyed by fnmatch glob patterns.
-    """
-    # suffix tail -> set of algos seen (to detect inconsistency)
-    tail_algos: Dict[str, set] = {}
-    for name, algo in layer_map.items():
-        # Suffix after the last `.layers.<idx>.` (or the whole name if
-        # unindexed); this is the part shared across all layer indices.
-        tail = re.split(r"\.layers\.\d+\.", name, maxsplit=1)[-1]
-        tail_algos.setdefault(tail, set()).add(algo)
-
-    fp8_is_dynamic = _fp8_is_dynamic_from_config_groups(config_groups or {})
-    fp8_spec = _fp8_per_tensor_spec(is_dynamic_input=fp8_is_dynamic)
-
-    layer_quant_config: Dict[str, Any] = {}
-    has_nvfp4 = False
-    for tail, algos in tail_algos.items():
-        if len(algos) != 1:
-            raise NotImplementedError(
-                f"MIXED_PRECISION layer group {tail!r} has inconsistent "
-                f"quant algos across layers: {sorted(algos)}. SGLang requires "
-                "all layers in a group to share one algo."
-            )
-        algo = next(iter(algos))
-        pattern = "*" + tail
-        if algo in ("NVFP4", "W4A16_NVFP4"):
-            layer_quant_config[pattern] = _MXFP4_TARGET_SPEC
-            has_nvfp4 = True
-        elif algo == "FP8":
-            layer_quant_config[pattern] = fp8_spec
-        else:
-            raise NotImplementedError(
-                f"MIXED_PRECISION layer group {tail!r} uses unsupported "
-                f"quant algo {algo!r}; online requantization supports NVFP4 "
-                "(-> MXFP4) and FP8 (kept as-is) only."
-            )
-    return layer_quant_config, has_nvfp4
-
-
-def _build_excluded_fp8_config(config: Dict[str, Any]) -> Optional["Fp8Config"]:
-    """Build a load-as-is `Fp8Config` for the excluded layers of a
-    mixed-precision NVFP4 source, or None if excluded layers are bf16.
-
-    Two producer conventions are handled:
-
-    - FP8-serialized base (``quant_method == "fp8"``, e.g.
-      DeepSeek-V4-Pro-NVFP4): the routed experts are NVFP4 (requantized to
-      MXFP4) while attn / shared_experts stay FP8 and are listed in the
-      excludes. Those FP8 layers load through `Fp8LinearMethod`;
-      ``weight_block_size`` selects block (e.g. ``[128, 128]``) vs per-tensor
-      (``None``), so a single config covers either granularity - and a
-      checkpoint carrying only per-tensor or only block layers is handled
-      without any per-layer probing.
-
-    - ModelOpt mixed base (``quant_method`` in {modelopt, modelopt_mixed},
-      e.g. Qwen3.5-397B-A17B-NVFP4-V2): FP8 layers are enumerated in the
-      per-layer ``quantized_layers`` map (loaded via `QuarkW8A8Fp8`), not in
-      the excludes, so the excludes are genuinely bf16 -> None.
-    """
-    if config.get("quant_method") != "fp8":
-        return None
-    # Fp8Config.from_config reads quant_method/activation_scheme/
-    # weight_block_size/packed_modules_mapping straight off the checkpoint's
-    # quantization_config dict, which is exactly what `config` carries here.
-    return Fp8Config.from_config(config)
-
+    from sglang.srt.model_loader.auto_loader import WeightsMapper
 
 logger = logging.getLogger(__name__)
 
@@ -328,14 +100,14 @@ class QuarkConfig(QuantizationConfig):
     def __init__(
         self,
         quant_config: dict[str, Any] | None = None,
-        hf_config: "PretrainedConfig | None" = None,
-        kv_cache_group: Optional[list[str]] = None,
-        kv_cache_config: Optional[dict[str, Any]] = None,
+        hf_config: PretrainedConfig | None = None,
+        kv_cache_group: list[str] | None = None,
+        kv_cache_config: dict[str, Any] | None = None,
         pack_method: str = "reorder",
         is_prequantized: bool = False,
-        online_scheme: Optional[str] = None,
-        dequantization_config: Optional[QuantizationConfig] = None,
-        excluded_fp8_config: Optional[Fp8Config] = None,
+        online_scheme: str | None = None,
+        dequantization_config: Fp8Config | Nvfp4SourceConfig | None = None,
+        excluded_fp8_config: Fp8Config | None = None,
     ):
         super().__init__()
         if kv_cache_group is None:
@@ -404,7 +176,7 @@ class QuarkConfig(QuantizationConfig):
     def get_name(self) -> str:
         return "quark"
 
-    def apply_weight_name_mapper(self, hf_to_sglang_mapper):
+    def apply_weight_name_mapper(self, hf_to_sglang_mapper: WeightsMapper) -> None:
         mapped = hf_to_sglang_mapper.apply_list(self.exclude_layers)
         expanded = []
         for name in mapped:
@@ -430,9 +202,9 @@ class QuarkConfig(QuantizationConfig):
 
     @staticmethod
     def _get_block_fp8_config(
-        layer_quant_config: Optional[dict[str, Any]],
+        layer_quant_config: dict[str, Any] | None,
         packed_modules_mapping: dict[str, list[str]],
-    ) -> Optional[Fp8Config]:
+    ) -> Fp8Config | None:
         if layer_quant_config is None:
             return None
 
@@ -478,7 +250,7 @@ class QuarkConfig(QuantizationConfig):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional["QuantizeMethodBase"]:
+    ) -> QuantizeMethodBase | None:
         # Check if the layer is skipped for quantization.
         if should_ignore_layer(
             prefix,
@@ -494,7 +266,7 @@ class QuarkConfig(QuantizationConfig):
                     return Fp8LinearMethod(quant_config=self.excluded_fp8_config)
                 return UnquantizedLinearMethod()
             elif isinstance(layer, RadixAttention):
-                return QuarkKVCacheMethod(self)
+                return self._get_kv_cache_method()
             return None
 
         from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
@@ -533,7 +305,7 @@ class QuarkConfig(QuantizationConfig):
 
         if isinstance(layer, RadixAttention):
             self._online_quantized_layers.add(prefix)
-            return QuarkKVCacheMethod(self)
+            return self._get_kv_cache_method()
 
         if isinstance(layer, FusedMoE):
             self._online_quantized_layers.add(prefix)
@@ -544,8 +316,33 @@ class QuarkConfig(QuantizationConfig):
 
         return None
 
+    @staticmethod
+    def validate_kv_cache_config(kv_cache_config: dict[str, Any] | None) -> None:
+        """Raise unless the checkpoint's KV cache scheme is per-tensor fp8_e4m3."""
+        if kv_cache_config is None:
+            return
+
+        dtype = kv_cache_config.get("dtype")
+        if dtype != "fp8_e4m3":
+            raise NotImplementedError(
+                "Currently supported kv cache quantization is "
+                f"dtype=fp8_e4m3, however received {dtype}"
+            )
+
+        qscheme = kv_cache_config.get("qscheme")
+        if qscheme != "per_tensor":
+            raise NotImplementedError(
+                "Only support per-tensor scaling factor "
+                "for quark KV cache. "
+                f"Expected qscheme: per_tensor, found qscheme: {qscheme}"
+            )
+
+    def _get_kv_cache_method(self) -> CheckpointKVScales:
+        self.validate_kv_cache_config(self.kv_cache_config)
+        return CheckpointKVScales(self)
+
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> "QuarkConfig":
+    def from_config(cls, config: dict[str, Any]) -> QuarkConfig:
         # Requantization dispatch is gated on requantization_method, NOT on
         # quant_method. Quark-exported NVFP4 carries quant_method="quark" too
         if config.get("requantization_method") == "quark_mxfp4":
@@ -588,11 +385,14 @@ class QuarkConfig(QuantizationConfig):
                     excluded_fp8_config=excluded_fp8_config,
                 )
 
-            from sglang.srt.layers.quantization.quark import mxfp8_base
+            from sglang.srt.layers.quantization.quark.mxfp8 import (
+                QuarkMxfp8BaseConfig,
+                is_mxfp8_base_nvfp4_moe_source,
+            )
 
             # ROCm only: CUDA keeps raising for this source below
-            if _is_hip and mxfp8_base.is_mxfp8_base_nvfp4_moe_source(config):
-                return mxfp8_base.QuarkMxfp8BaseConfig.from_source(config, hf_config)
+            if _is_hip and is_mxfp8_base_nvfp4_moe_source(config):
+                return QuarkMxfp8BaseConfig.from_source(config, hf_config)
 
             nvfp4_src = _detect_nvfp4_source(config)
             if nvfp4_src is not None:
@@ -714,9 +514,9 @@ class QuarkConfig(QuantizationConfig):
     @staticmethod
     def _create_online_mxfp4_config(
         model_type: str,
-        source_excludes: Optional[list[str]] = None,
-        layer_quant_config: Optional[dict[str, Any]] = None,
-        packed_modules_mapping: Optional[dict[str, list[str]]] = None,
+        source_excludes: list[str] | None = None,
+        layer_quant_config: dict[str, Any] | None = None,
+        packed_modules_mapping: dict[str, list[str]] | None = None,
     ) -> dict[str, Any]:
         """
         Create a synthetic quant_config for online MXFP4 quantization.
@@ -815,8 +615,8 @@ class QuarkConfig(QuantizationConfig):
 
     def _is_fp8_w8a8(
         self,
-        weight_quant: Optional[dict[str, Any]],
-        input_quant: Optional[dict[str, Any]],
+        weight_quant: dict[str, Any] | None,
+        input_quant: dict[str, Any] | None,
     ) -> bool:
         # Confirm weights and input quantized.
         if weight_quant is None or input_quant is None:
@@ -846,8 +646,8 @@ class QuarkConfig(QuantizationConfig):
 
     def _is_int4_w4a16(
         self,
-        weight_quant: Optional[dict[str, Any]],
-        input_quant: Optional[dict[str, Any]],
+        weight_quant: dict[str, Any] | None,
+        input_quant: dict[str, Any] | None,
     ) -> bool:
         # Weight-only int4 runs on ROCm only (Triton skinny GEMM); activations stay
         # fp16/bf16.
@@ -872,8 +672,8 @@ class QuarkConfig(QuantizationConfig):
 
     def _is_mx_fp4(
         self,
-        weight_quant: Optional[dict[str, Any]],
-        input_quant: Optional[dict[str, Any]],
+        weight_quant: dict[str, Any] | None,
+        input_quant: dict[str, Any] | None,
     ) -> bool:
         # Confirm weights and input quantized.
         if weight_quant is None or input_quant is None:
@@ -923,8 +723,8 @@ class QuarkConfig(QuantizationConfig):
 
     def _is_mx_w4a8(
         self,
-        weight_quant: Optional[dict[str, Any]],
-        input_quant: Optional[dict[str, Any]],
+        weight_quant: dict[str, Any] | None,
+        input_quant: dict[str, Any] | None,
     ) -> bool:
         if weight_quant is None or input_quant is None:
             return False
@@ -1039,7 +839,9 @@ class QuarkConfig(QuantizationConfig):
             )
         return configs[0]
 
-    def _get_scheme_from_config(self, config: dict[str, Any]) -> "QuarkLinearScheme":
+    def _get_scheme_from_config(
+        self, config: dict[str, Any]
+    ) -> QuarkW4A4MXFP4 | QuarkW4A16Int4 | QuarkW8A8Fp8:
         if config.get("output_tensors") or config.get("bias"):
             raise NotImplementedError(
                 "Currently, Quark models with output_tensors "
@@ -1072,8 +874,7 @@ class QuarkConfig(QuantizationConfig):
 
     def get_linear_scheme(
         self, layer: torch.nn.Module, layer_name: str
-    ) -> "QuarkLinearScheme":
-
+    ) -> QuarkW4A4MXFP4 | QuarkW4A16Int4 | QuarkW8A8Fp8:
         layer_quant_config = self._find_matched_config(layer_name, layer)
 
         # Find the quant_scheme
@@ -1089,8 +890,8 @@ class QuarkConfig(QuantizationConfig):
         self,
         module: torch.nn.Module,
         layer_name: str,
-        quantize_shared_expert_online: Optional[bool] = None,
-    ) -> "QuarkMoEScheme":
+        quantize_shared_expert_online: bool | None = None,
+    ) -> BaseMoEScheme:
         # None means "work it out from the module". get_quant_method passes the
         # answer it already computed so the scan behind it is not repeated.
         if quantize_shared_expert_online is None:
@@ -1361,6 +1162,8 @@ class QuarkConfig(QuantizationConfig):
 
 
 class QuarkLinearMethod(SchemeLinearMethodMixin, LinearMethodBase):
+    requires_weight_loader_v2 = True
+
     def __init__(self, quantization_config: QuarkConfig):
         self.quantization_config = quantization_config
         self.quant_config = quantization_config
@@ -1383,7 +1186,7 @@ class QuarkFusedMoEMethod(FusedMoEMethodBase):
         **extra_weight_attrs,
     ):
         """
-        Use the QuarkMoEScheme associated with the layer to create
+        Use the MoE scheme associated with the layer to create
         the necessary parameters for the layer. See FusedMoEMethodBase for param
         details
         """
@@ -1407,10 +1210,10 @@ class QuarkFusedMoEMethod(FusedMoEMethodBase):
     def apply(
         self,
         layer: torch.nn.Module,
-        dispatch_output: "StandardDispatchOutput",
+        dispatch_output: StandardDispatchOutput,
     ):
         """
-        Use the output of create_weights and the QuarkMoEScheme
+        Use the output of create_weights and the MoE scheme
         associated with the layer to apply the forward pass with the
         fused MoE layer. See FusedMoEMethodBase for param details
 
@@ -1419,38 +1222,3 @@ class QuarkFusedMoEMethod(FusedMoEMethodBase):
         if scheme is None:
             raise ValueError("A scheme must be defined for each layer")
         return scheme.apply_weights(layer, dispatch_output)
-
-
-class QuarkKVCacheMethod(BaseKVCacheMethod):
-    """
-    Supports loading kv-cache scaling factors from quark checkpoints.
-    """
-
-    def __init__(self, quant_config: QuarkConfig):
-        self.validate_kv_cache_config(quant_config.kv_cache_config)
-        super().__init__(quant_config)
-
-    @staticmethod
-    def validate_kv_cache_config(kv_cache_config: Optional[dict[str, Any]]):
-        """
-        Validator for the kv cache configuration. Useful for controlling the
-        kv cache quantization schemes, that are being supported in vLLM
-        :param kv_cache_config: the quark kv cache scheme
-        """
-        if kv_cache_config is None:
-            return
-
-        dtype = kv_cache_config.get("dtype")
-        if dtype != "fp8_e4m3":
-            raise NotImplementedError(
-                "Currently supported kv cache quantization is "
-                f"dtype=fp8_e4m3, however received {dtype}"
-            )
-
-        qscheme = kv_cache_config.get("qscheme")
-        if qscheme != "per_tensor":
-            raise NotImplementedError(
-                "Only support per-tensor scaling factor "
-                "for quark KV cache. "
-                f"Expected qscheme: per_tensor, found qscheme: {qscheme}"
-            )

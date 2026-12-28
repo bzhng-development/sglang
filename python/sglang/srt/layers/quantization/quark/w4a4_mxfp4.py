@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
+from __future__ import annotations
+
 import logging
 import threading
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 import torch
 
@@ -14,18 +17,19 @@ from sglang.srt.layers.parameter import (
     PerTensorScaleParameter,
 )
 from sglang.srt.layers.quantization.base import (
+    BaseLinearScheme,
     CopyNumelCounter,
     LinearMethodBase,
-    QuantizationConfig,
 )
-from sglang.srt.layers.quantization.dequantization import (
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.ops.dequantize import (
     copy_missing_attrs,
     dequantize_fp8,
     dequantize_nvfp4,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.quark.schemes import QuarkLinearScheme
-from sglang.srt.layers.quantization.quark.utils import Nvfp4SourceConfig
+from sglang.srt.layers.quantization.ops.mxfp4 import E2M1_VALUES
+from sglang.srt.layers.quantization.quark.conversion import Nvfp4SourceConfig
 from sglang.srt.utils import is_hip
 from sglang.srt.utils.custom_op import direct_register_custom_op
 from sglang.srt.utils.device import is_gfx95_supported, is_gfx1250_supported
@@ -120,26 +124,6 @@ def _asm_fp4_prequantized_input(
 # the fp4 kernel at all.
 _dequant_linear_to_bf16 = is_gfx1250_supported()
 
-# MXFP4 (OCP MX FP4 / e2m1) decode table, indexed by the 4-bit code.
-_MXFP4_VALUES = [
-    0.0,
-    0.5,
-    1.0,
-    1.5,
-    2.0,
-    3.0,
-    4.0,
-    6.0,
-    -0.0,
-    -0.5,
-    -1.0,
-    -1.5,
-    -2.0,
-    -3.0,
-    -4.0,
-    -6.0,
-]
-
 
 def _dequant_mxfp4_to_bf16(
     weight: torch.Tensor, weight_scale: torch.Tensor
@@ -148,7 +132,7 @@ def _dequant_mxfp4_to_bf16(
     ``(N, K//32)`` uint8 into a dense bf16 weight ``(N, K)``."""
     N, k_packed = weight.shape
     K = k_packed * 2
-    lut = torch.tensor(_MXFP4_VALUES, device=weight.device, dtype=torch.float32)
+    lut = torch.tensor(E2M1_VALUES, device=weight.device, dtype=torch.float32)
     lo = (weight & 0xF).long()
     hi = (weight >> 4).long()
     vals = torch.empty(N, K, device=weight.device, dtype=torch.float32)
@@ -378,7 +362,7 @@ logger = logging.getLogger(__name__)
 OCP_MX_BLOCK_SIZE = 32
 
 
-class QuarkW4A4MXFP4(QuarkLinearScheme):
+class QuarkW4A4MXFP4(BaseLinearScheme):
     # PackedvLLMParameter / ModelWeightParameter (online and NVFP4->MXFP4
     # paths) only implement the v2 loader API.
     requires_weight_loader_v2 = True
@@ -388,7 +372,7 @@ class QuarkW4A4MXFP4(QuarkLinearScheme):
         weight_quant_spec: dict[str, Any],
         input_quant_spec: dict[str, Any],
         is_checkpoint_mxfp4_serialized: bool = True,
-        dequantization_config: QuantizationConfig | None = None,
+        dequantization_config: Fp8Config | Nvfp4SourceConfig | None = None,
     ):
         self.out_dtype = torch.get_default_dtype()
         self.qscheme = "per_group"
@@ -864,7 +848,7 @@ class QuarkW4A4MXFP4(QuarkLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         # bf16 fallback: FP4 weights were dequantized to bf16 at load time
         # because this HW cannot run the fp4 GEMM. Run a plain bf16 linear.
@@ -1024,7 +1008,7 @@ class AiterMxfp4OnlineLinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         from aiter import gemm_a4w4, per_1x32_f4_quant_hip
         from aiter.ops.triton.gemm_afp4wfp4 import gemm_afp4wfp4_preshuffle

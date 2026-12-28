@@ -1,24 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any, Callable, Optional, cast
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, cast
 
 import torch
 from torch.nn import Parameter
 
 from sglang.kernels.ops.quantization.fp8_kernel import is_fp8_fnuz
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+    use_aiter_bpreshuffle_gemm,
+)
 from sglang.srt.layers.parameter import (
     ChannelQuantScaleParameter,
     ModelWeightParameter,
     PerTensorScaleParameter,
 )
-from sglang.srt.layers.quantization.fp8_utils import (
-    apply_fp8_linear,
-    cutlass_fp8_supported,
-    normalize_e4m3fn_to_e4m3fnuz,
-    use_aiter_bpreshuffle_gemm,
-)
-from sglang.srt.layers.quantization.quark.schemes import QuarkLinearScheme
-from sglang.srt.layers.quantization.utils import requantize_with_max_scale
+from sglang.srt.layers.quantization.base import BaseLinearScheme
+from sglang.srt.layers.quantization.ops.fp8_cast import normalize_e4m3fn_to_e4m3fnuz
+from sglang.srt.layers.quantization.ops.fp8_dispatch import cutlass_fp8_supported
+from sglang.srt.layers.quantization.ops.fp8_linear import apply_fp8_linear
+from sglang.srt.layers.quantization.ops.weights import requantize_with_max_scale
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils import is_hip
 from sglang.srt.utils.aiter import use_aiter
@@ -34,14 +37,14 @@ if _use_aiter:
     from sglang.kernels.ops.gemm.smallm_fp8_gfx950 import smallm_fp8_gemm_enabled
 
 
-class QuarkW8A8Fp8(QuarkLinearScheme):
+class QuarkW8A8Fp8(BaseLinearScheme):
     def __init__(
-        self, weight_config: dict[str, Any], input_config: Optional[dict[str, Any]]
+        self, weight_config: dict[str, Any], input_config: dict[str, Any] | None
     ):
         self.cutlass_fp8_supported = cutlass_fp8_supported()
         self.weight_qscheme = cast(str, weight_config.get("qscheme"))
         self.is_static_input_scheme: bool = False
-        self.input_qscheme: Optional[str] = None
+        self.input_qscheme: str | None = None
         if input_config is not None:
             self.is_static_input_scheme = not cast(bool, input_config.get("is_dynamic"))
             self.input_qscheme = cast(str, input_config.get("qscheme"))
@@ -191,7 +194,7 @@ class QuarkW8A8Fp8(QuarkLinearScheme):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         # Activations must be a plain bf16 tensor: per-channel FP8 (weight_scale
         # [N, 1]) is gated off the aiter fused RMSNorm+quant kernel upstream by
