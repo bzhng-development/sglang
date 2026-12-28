@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 from torch.nn.parameter import Parameter
@@ -22,9 +22,11 @@ from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.compressed_tensors.utils import should_ignore_layer
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import register_w8a8_moe_weights
+from sglang.srt.layers.quantization.compressed_tensors.matching import (
+    should_ignore_layer,
+)
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.ops.weights import register_w8a8_moe_weights
 from sglang.srt.utils import (
     cpu_has_amx_support,
     is_cpu,
@@ -71,11 +73,11 @@ class W8A8Int8Config(QuantizationConfig):
     - Activation: dynamic, per-token, symmetric
     """
 
-    def __init__(self, quant_config: Dict[str, Any] = {}):
+    def __init__(self, quant_config: dict[str, Any] = {}):
         super().__init__()
         self.quant_description = quant_config
         self.is_dynamic = quant_config.get("is_dynamic", False)
-        ignore = cast(List[str], quant_config.get("ignore", []))
+        ignore = cast(list[str], quant_config.get("ignore", []))
         self.ignore = ignore if ignore is not None else []
         packed_modules_mapping = quant_config.get("packed_modules_mapping", {})
         self.packed_modules_mapping = (
@@ -83,7 +85,7 @@ class W8A8Int8Config(QuantizationConfig):
         )
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.float16, torch.bfloat16]
 
     @classmethod
@@ -91,35 +93,37 @@ class W8A8Int8Config(QuantizationConfig):
         return 75
 
     @classmethod
-    def get_name(self) -> str:
+    def get_name(cls) -> str:
         return "w8a8_int8"
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
-        filenames = []
-        return filenames
+    def get_config_filenames(cls) -> list[str]:
+        return []
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> W8A8Int8Config:
+    def from_config(cls, config: dict[str, Any]) -> W8A8Int8Config:
         return cls(config)
 
     def get_quant_method(
         self,
         layer: torch.nn.Module,
         prefix: str,
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
-        if should_ignore_layer(
-            prefix, ignore=self.ignore, fused_mapping=self.packed_modules_mapping
-        ):
+        if self.is_linear_unquantized(prefix):
             return UnquantizedLinearMethod()
         if isinstance(layer, LinearBase):
             return W8A8Int8LinearMethod(self)
         elif isinstance(layer, FusedMoE):
             return W8A8Int8MoEMethod(self)
         return None
+
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return should_ignore_layer(
+            prefix, ignore=self.ignore, fused_mapping=self.packed_modules_mapping
+        )
 
 
 class W8A8Int8LinearMethod(LinearMethodBase):
@@ -142,7 +146,7 @@ class W8A8Int8LinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -172,7 +176,7 @@ class W8A8Int8LinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ):
         if use_intel_amx_backend(layer) or _is_cpu_arm64:
             return torch.ops.sgl_kernel.int8_scaled_mm_with_quant(
