@@ -4,11 +4,9 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 
-from sglang.srt.layers.quantization.halops_mxfp8 import (
+from sglang.srt.hardware_backend.gpu.quantization.halops import (
     HALOPS_BIAS_M_ALIGN,
     HALOPS_K_ALIGN,
     HALOPS_MODE,
@@ -35,8 +33,8 @@ def _flashinfer_fallback(
     *,
     input: torch.Tensor,
     weight: torch.Tensor,
-    weight_scale_fallback: Optional[torch.Tensor],
-    bias: Optional[torch.Tensor],
+    weight_scale_fallback: torch.Tensor | None,
+    bias: torch.Tensor | None,
 ) -> torch.Tensor:
     """Serve an MXFP8 linear no HALOps tile can take, via FlashInfer CUTLASS.
 
@@ -53,7 +51,7 @@ def _flashinfer_fallback(
 
     from flashinfer import block_scale_interleave
 
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.layers.quantization.ops.fp8_block import (
         flashinfer_mxfp8_blockscaled_linear,
     )
 
@@ -82,9 +80,9 @@ def halops_w8a8_mxfp8_linear_with_fallback(
     input: torch.Tensor,
     weight: torch.Tensor,
     weight_scale: torch.Tensor,
-    input_scale: Optional[torch.Tensor] = None,
-    bias: Optional[torch.Tensor] = None,
-    weight_scale_fallback: Optional[torch.Tensor] = None,
+    input_scale: torch.Tensor | None = None,
+    bias: torch.Tensor | None = None,
+    weight_scale_fallback: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """MXFP8 dense linear via HALOps ``dense_gemm`` (Blackwell SM100).
 

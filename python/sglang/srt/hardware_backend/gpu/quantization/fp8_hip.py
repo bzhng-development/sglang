@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import functools
 import logging
-from typing import Optional
 
 import torch
 
@@ -98,7 +97,7 @@ def process_dense_weights(method, layer: torch.nn.Module, scale_u8) -> None:
 
 
 def apply_dense(
-    method, layer: torch.nn.Module, x, bias: Optional[torch.Tensor]
+    method, layer: torch.nn.Module, x, bias: torch.Tensor | None
 ) -> torch.Tensor:
     """Fp8LinearMethod.apply on a gfx950 route. x is a bf16 tensor, an (fp8, scale)
     tuple from a fused quant kernel, or one of the wrappers the fused producers emit."""
@@ -189,8 +188,8 @@ def _prepare_flydsl_mxfp8(layer: torch.nn.Module) -> None:
 def _apply_flydsl_mxfp8(
     layer: torch.nn.Module,
     x: torch.Tensor,
-    bias: Optional[torch.Tensor],
-    input_scale: Optional[torch.Tensor],
+    bias: torch.Tensor | None,
+    input_scale: torch.Tensor | None,
 ) -> torch.Tensor:
     """The aiter route's GEMM on mxfp8_flydsl_gfx95."""
     xq, xs = mxfp8_operand(x, input_scale)
@@ -207,8 +206,8 @@ def _apply_native(
     method,
     layer: torch.nn.Module,
     x: torch.Tensor,
-    bias: Optional[torch.Tensor],
-    input_scale: Optional[torch.Tensor] = None,
+    bias: torch.Tensor | None,
+    input_scale: torch.Tensor | None = None,
     input_on_fp8_grid: bool = False,
 ) -> torch.Tensor:
     """The native route (mxfp8_native_amd_gfx95); a layer whose shape the native

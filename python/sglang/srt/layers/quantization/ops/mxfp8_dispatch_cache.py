@@ -4,6 +4,8 @@ Keep FlashInfer's output allocation, autotuner and kernel invocation intact.
 Only reuse the stateless CuTe runner and validation of identical metadata.
 """
 
+from __future__ import annotations
+
 from functools import lru_cache
 from inspect import Parameter, signature
 
