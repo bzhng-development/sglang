@@ -1,22 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
 
+from __future__ import annotations
+
 import logging
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Optional
-
-
-@dataclass
-class Nvfp4SourceConfig:
-    """Dispatch marker for online NVFP4 -> MXFP4 re-quantization, carried on
-    `QuarkConfig.dequantization_config` to represent an NVFP4 source
-    Only ModelOpt / AMD Quark NVFP4 (per-tensor `weight_scale_2`
-    that multiplies the per-block scale) is supported."""
-
+from typing import Any
 
 import torch
+from torch import nn
+
+from sglang.srt.environ import envs
+from sglang.srt.layers.quantization.ops.mxfp4 import E2M1_VALUES
+from sglang.srt.utils import log_info_on_rank0
 
 try:
     from aiter.ops.triton.quant import dynamic_mxfp4_quant
@@ -28,12 +26,16 @@ except ImportError:
         )
 
     dynamic_mxfp4_quant = raise_aiter_import_error
-from torch import nn
-
-from sglang.srt.environ import envs
-from sglang.srt.utils import log_info_on_rank0
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class Nvfp4SourceConfig:
+    """Dispatch marker for online NVFP4 -> MXFP4 re-quantization, carried on
+    `QuarkConfig.dequantization_config` to represent an NVFP4 source
+    Only ModelOpt / AMD Quark NVFP4 (per-tensor `weight_scale_2`
+    that multiplies the per-block scale) is supported."""
 
 
 def deep_compare(dict1: Any, dict2: Any) -> bool:
@@ -50,7 +52,7 @@ def deep_compare(dict1: Any, dict2: Any) -> bool:
 
 
 def should_ignore_layer(
-    layer_name: Optional[str],
+    layer_name: str | None,
     ignore: Iterable[str],
     fused_mapping: Mapping[str, list[str]] = MappingProxyType({}),
 ) -> bool:
@@ -126,25 +128,14 @@ def check_equal_or_regex_match(layer_name: str, targets: Iterable[str]) -> bool:
     return False
 
 
-def _is_equal_or_regex_match(
-    value: str, target: str, check_contains: bool = False
-) -> bool:
+def _is_equal_or_regex_match(value: str, target: str) -> bool:
     """
     Checks whether a value is exactly equal or a regex match for target
-    if target starts with 're:'. If check_contains is set to True,
-    additionally checks if the target string is contained within the value.
+    if target starts with 're:'.
     """
-
     if target.startswith("re:"):
-        pattern = target[3:]
-        if re.match(pattern, value):
-            return True
-    elif check_contains:
-        if target.lower() in value.lower():
-            return True
-    elif target == value:
-        return True
-    return False
+        return re.match(target[3:], value) is not None
+    return target == value
 
 
 # utility for tensor dims > 2 cases
@@ -164,25 +155,7 @@ def mxfp4_to_f32(x, is_3d):
         x[:, ::2] = x[:, ::2] & 0xF
         x[:, 1::2] = x[:, 1::2] >> 4
 
-    mxfp4_list = [
-        0.0,
-        0.5,
-        1.0,
-        1.5,
-        2.0,
-        3.0,
-        4.0,
-        6.0,
-        -0.0,
-        -0.5,
-        -1.0,
-        -1.5,
-        -2.0,
-        -3.0,
-        -4.0,
-        -6.0,
-    ]
-    mxfp4_in_f32 = torch.tensor(mxfp4_list, dtype=torch.float32, device="cuda")
+    mxfp4_in_f32 = torch.tensor(E2M1_VALUES, dtype=torch.float32, device="cuda")
     return mxfp4_in_f32[x.long()]
 
 

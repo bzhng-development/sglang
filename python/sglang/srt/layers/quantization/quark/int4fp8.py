@@ -1,5 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+from __future__ import annotations
+
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 from tqdm import tqdm
@@ -10,22 +14,22 @@ from sglang.srt.layers.int4fp8_utils import (
     quantize_fp8_scale_tensorwise,
     quantize_int4_scale_columnwise,
 )
-from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
+from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend
 from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import BAR_FORMAT, is_hip
 
 if TYPE_CHECKING:
+    from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import DispatchOutput
 
 _is_hip = is_hip()
-
 
 if _is_hip:
     from aiter.ops.shuffle import shuffle_weight
@@ -85,7 +89,7 @@ class QuarkInt4Fp8Config(QuantizationConfig):
         )
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.float16, torch.bfloat16]
 
     @classmethod
@@ -93,22 +97,22 @@ class QuarkInt4Fp8Config(QuantizationConfig):
         return 70
 
     @classmethod
-    def get_name(self) -> str:
+    def get_name(cls) -> str:
         return "quark_int4fp8_moe"
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return []
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> "QuarkInt4Fp8Config":
+    def from_config(cls, config: dict[str, Any]) -> QuarkInt4Fp8Config:
         return cls()
 
     def get_quant_method(
         self,
         layer: torch.nn.Module,
         prefix: str,
-    ) -> Optional["QuantizeMethodBase"]:
+    ) -> QuantizeMethodBase | None:
         # TODO: fix circular imports issues in sglang forcing us to import here instead of at
         # the top of file.
         from sglang.srt.layers.linear import LinearBase
@@ -251,7 +255,6 @@ class QuarkInt4Fp8MoEMethod(FusedMoEMethodBase):
         # the top of file.
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoeWeightScaleSupported
 
-        # print("intermediate_size_per_partition", intermediate_size_per_partition)
         # fused moe logic already hands TP logic.
         self.w13_shard_size = intermediate_size_per_partition
         self.w2_shard_size = intermediate_size_per_partition
@@ -421,7 +424,7 @@ class QuarkInt4Fp8MoEMethod(FusedMoEMethodBase):
     def apply(
         self,
         layer: torch.nn.Module,
-        dispatch_output: "DispatchOutput",
+        dispatch_output: DispatchOutput,
     ) -> torch.Tensor:
         from sglang.srt.layers.moe.moe_runner.aiter import (
             AiterMoeQuantInfo,

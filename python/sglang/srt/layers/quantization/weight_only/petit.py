@@ -2,14 +2,20 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 # Adapted from https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/layers/quantization/modelopt.py
 
+from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import regex as re
 import torch
 from torch.nn.parameter import Parameter
 
+from sglang.srt.hardware_backend.gpu.quantization.petit import (
+    apply_petit_nvfp4_linear,
+    prepare_nvfp4_layer_for_petit,
+    verify_petit_nvfp4_supported,
+)
 from sglang.srt.layers.linear import LinearBase
 from sglang.srt.layers.parameter import ModelWeightParameter, PerTensorScaleParameter
 from sglang.srt.layers.quantization.base import (
@@ -17,13 +23,8 @@ from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.petit_utils import (
-    apply_petit_nvfp4_linear,
-    prepare_nvfp4_layer_for_petit,
-    verify_petit_nvfp4_supported,
-)
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.utils import is_hip
 
 _is_hip = is_hip()
@@ -39,9 +40,9 @@ class PetitNvFp4Config(QuantizationConfig):
     def __init__(
         self,
         is_checkpoint_nvfp4_serialized: bool = False,
-        kv_cache_quant_algo: str = None,
-        group_size: int = None,
-        exclude_modules: List[str] = None,
+        kv_cache_quant_algo: str | None = None,
+        group_size: int | None = None,
+        exclude_modules: list[str] | None = None,
     ) -> None:
         self.is_checkpoint_nvfp4_serialized = is_checkpoint_nvfp4_serialized
         if is_checkpoint_nvfp4_serialized:
@@ -55,7 +56,7 @@ class PetitNvFp4Config(QuantizationConfig):
         return "petit_nvfp4"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.bfloat16, torch.half]
 
     @classmethod
@@ -64,11 +65,11 @@ class PetitNvFp4Config(QuantizationConfig):
         return 90
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return ["hf_quant_config.json"]
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> "PetitNvFp4Config":
+    def from_config(cls, config: dict[str, Any]) -> PetitNvFp4Config:
         quant_config = cls.get_from_keys(config, ["quantization"])
         quant_method = quant_config["quant_algo"]
         group_size = quant_config.get("group_size", None)
@@ -98,31 +99,27 @@ class PetitNvFp4Config(QuantizationConfig):
         )
 
     @classmethod
-    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> Optional[str]:
-        can_convert = cls.is_petit_nvfp4_compatible(hf_quant_cfg)
-        if can_convert:
-            return cls.get_name()
-        return None
-
-    @classmethod
-    def is_petit_nvfp4_compatible(cls, quant_config: Dict[str, Any]) -> bool:
+    def is_petit_nvfp4_compatible(cls, quant_config: dict[str, Any]) -> bool:
         quant_method = quant_config.get("quant_method", "").lower()
         return _is_hip and quant_method == "modelopt"
 
-    def is_layer_excluded(self, prefix: str, exclude_modules: list):
+    def is_layer_excluded(self, prefix: str, exclude_modules: list[str]) -> bool:
         for pattern in exclude_modules:
             regex_str = pattern.replace(".", r"\.").replace("*", r".*")
             if re.fullmatch(regex_str, prefix):
                 return True
         return False
 
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return is_layer_skipped(prefix, self.exclude_modules) or self.is_layer_excluded(
+            prefix, self.exclude_modules
+        )
+
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional["QuantizeMethodBase"]:
+    ) -> QuantizeMethodBase | None:
         if isinstance(layer, LinearBase):
-            if is_layer_skipped(prefix, self.exclude_modules) or self.is_layer_excluded(
-                prefix, self.exclude_modules
-            ):
+            if self.is_linear_unquantized(prefix):
                 return UnquantizedLinearMethod()
             return PetitNvFp4LinearMethod(self)
         return None
@@ -143,6 +140,8 @@ class PetitNvFp4LinearMethod(LinearMethodBase):
     Args: quant_config: The ModelOpt quantization config.
     """
 
+    requires_weight_loader_v2 = True
+
     def __init__(self, quant_config: PetitNvFp4Config):
         self.quant_config = quant_config
 
@@ -150,7 +149,7 @@ class PetitNvFp4LinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -232,7 +231,7 @@ class PetitNvFp4LinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         return apply_petit_nvfp4_linear(
             input=x,

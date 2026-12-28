@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
+from __future__ import annotations
+
 import functools
 import inspect
 import logging
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 import torch
 from torch.nn import Parameter
 
 from sglang.srt.layers.parameter import GroupQuantScaleParameter, PackedvLLMParameter
-from sglang.srt.layers.quantization.quark.schemes import QuarkLinearScheme
+from sglang.srt.layers.quantization.base import BaseLinearScheme
 from sglang.srt.utils import is_gfx115_supported
 
 __all__ = ["QuarkW4A16Int4"]
@@ -37,7 +40,7 @@ def _gluon_small_m_available() -> bool:
 
 def _gfx115_w4a16_gemm(
     x: torch.Tensor, weight: torch.Tensor, scale: torch.Tensor
-) -> Optional[torch.Tensor]:
+) -> torch.Tensor | None:
     """gfx115x WMMA GEMMs for symmetric group-128 weights: the Gluon small-M GEMM for at
     most 16 rows (decode, speculative verify) and the prefill GEMM from 256 rows; None
     elsewhere, leaving the skinny GEMM."""
@@ -53,14 +56,14 @@ def _gfx115_w4a16_gemm(
     return None
 
 
-class QuarkW4A16Int4(QuarkLinearScheme):
+class QuarkW4A16Int4(BaseLinearScheme):
     """Quark weight-only int4 (AWQ-packed, signed codes, per-group scales) on ROCm,
     through the Triton skinny GEMM (gfx115x WMMA GEMMs where they apply)."""
 
     SUPPORTED_GROUP_SIZES = (32, 64, 128)
 
     def __init__(
-        self, weight_config: dict[str, Any], input_config: Optional[dict[str, Any]]
+        self, weight_config: dict[str, Any], input_config: dict[str, Any] | None
     ):
         self.group_size = weight_config.get("group_size")
         self.pack_factor = 8
@@ -158,7 +161,10 @@ class QuarkW4A16Int4(QuarkLinearScheme):
         )
 
     def apply_weights(
-        self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor]
+        self,
+        layer: torch.nn.Module,
+        x: torch.Tensor,
+        bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         reshaped_x = x.reshape(-1, x.shape[-1]).contiguous()
         out_shape = x.shape[:-1] + (layer.weight.shape[0],)

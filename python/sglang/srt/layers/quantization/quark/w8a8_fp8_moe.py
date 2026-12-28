@@ -8,16 +8,20 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from sglang.kernels.ops.quantization.fp8_kernel import is_fp8_fnuz, scaled_fp8_quant
-from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, MoeRunnerConfig
+from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend
 from sglang.srt.layers.moe.moe_runner.triton import TritonMoeQuantInfo
-from sglang.srt.layers.quantization.fp8_utils import normalize_e4m3fn_to_e4m3fnuz
-from sglang.srt.layers.quantization.quark.schemes import QuarkMoEScheme
-from sglang.srt.layers.quantization.utils import all_close_1d, per_tensor_dequantize
+from sglang.srt.layers.quantization.base import BaseMoEScheme
+from sglang.srt.layers.quantization.ops.fp8_cast import normalize_e4m3fn_to_e4m3fnuz
+from sglang.srt.layers.quantization.ops.weights import (
+    all_close_1d,
+    per_tensor_dequantize,
+)
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.utils import print_info_once
 from sglang.srt.utils.aiter import use_aiter
 
 if TYPE_CHECKING:
+    from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import (
         CombineInput,
         StandardDispatchOutput,
@@ -33,7 +37,7 @@ if _use_aiter:
     from aiter.ops.shuffle import shuffle_weight
 
 
-class QuarkW8A8FP8MoE(QuarkMoEScheme):
+class QuarkW8A8FP8MoE(BaseMoEScheme):
     def __init__(self, weight_config: dict[str, Any], input_config: dict[str, Any]):
         self.is_static_input_scheme: bool = False
         self.input_qscheme = None
@@ -48,11 +52,6 @@ class QuarkW8A8FP8MoE(QuarkMoEScheme):
         self.weight_qscheme = weight_config.get("qscheme")
         self.is_weight_per_channel = self.weight_qscheme == "per_channel"
         self.out_dtype = torch.get_default_dtype()
-
-    @classmethod
-    def get_min_capability(cls) -> int:
-        # lovelace and up
-        return 89
 
     def create_weights(
         self,
