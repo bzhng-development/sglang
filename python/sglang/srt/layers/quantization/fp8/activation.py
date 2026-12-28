@@ -33,7 +33,7 @@ def aiter_takes_fp8_group_input(linear) -> bool:
     """Whether ``linear`` runs aiter's bpreshuffle block-FP8 GEMM, so it can take
     a pre-quantized ``(fp8, 1x128 group scale)`` input. Valid only after weight
     loading, which is where the bpreshuffle is applied."""
-    from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+    from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
     method = getattr(linear, "quant_method", None)
     weight = getattr(linear, "weight", None)
@@ -68,8 +68,8 @@ def deepgemm_takes_fp8_group_input(linear) -> bool:
         is_supported_rmsnorm_fp8_group_quant_hidden_size,
     )
     from sglang.srt.layers import deep_gemm_wrapper
-    from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+    from sglang.srt.layers.quantization.ops.fp8_block import (
         _deepgemm_block_fp8_supported,
         deepgemm_w8a8_block_fp8_linear_with_fallback,
     )
@@ -250,8 +250,8 @@ class DenseSiluAndMulQuant:
 
         from sglang.srt.layers import deep_gemm_wrapper
         from sglang.srt.layers.linear import RowParallelLinear
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+        from sglang.srt.layers.quantization.ops.fp8_block import (
             _deepgemm_block_fp8_supported,
             deepgemm_w8a8_block_fp8_linear_with_fallback,
         )
@@ -283,7 +283,7 @@ class DenseSiluAndMulQuant:
 
     def _rocm_candidate(self, down_proj: RowParallelLinear) -> bool:
         from sglang.srt.layers.linear import RowParallelLinear
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
         method = self.quant_method
         return (
@@ -437,11 +437,11 @@ class DenseSiluAndMulQuant:
         act_fn: SiluAndMul,
         down_proj: RowParallelLinear,
     ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
-        from sglang.srt.layers.activation import SiluAndMul
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
             emit_transposed_bpreshuffle_scale,
             view_aiter_fused_rms_transposed_fp8_scale,
         )
+        from sglang.srt.layers.activation import SiluAndMul
 
         if self.aiter_enabled is None:
             self.aiter_enabled = bool(

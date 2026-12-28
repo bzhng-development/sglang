@@ -4,10 +4,9 @@
 from __future__ import annotations
 
 from copy import copy
-from typing import Optional
 
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 from sglang.srt.model_loader.auto_loader import WeightsMapper
 
 # idempotent rewrite for HF vision QKV names (`attn.qkv` -> `attn.qkv_proj`),
@@ -24,7 +23,7 @@ VISION_ATTN_QKV_MAPPER = WeightsMapper(
 
 def _expand_fp8_ignored_layers(
     ignored_layers: list[str],
-    vision_name_mapper: Optional[WeightsMapper],
+    vision_name_mapper: WeightsMapper | None,
 ) -> list[str]:
     # keep original entries and add mapped aliases idempotently so derived
     # classes with hf_to_sglang_mapper=None (e.g. Qwen3.5/3.6) still skip
@@ -56,14 +55,14 @@ def _expand_fp8_ignored_layers(
 
 
 def resolve_vision_quant_config(
-    quant_config: Optional[QuantizationConfig],
+    quant_config: QuantizationConfig | None,
     *,
     allow_serialized_fp8: bool = False,
     pass_through_other: bool = False,
-    vision_name_mapper: Optional[WeightsMapper] = None,
+    vision_name_mapper: WeightsMapper | None = None,
     preserved_types: tuple[type[QuantizationConfig], ...] = (),
-    preserved_name_mapper: Optional[WeightsMapper] = None,
-) -> Optional[QuantizationConfig]:
+    preserved_name_mapper: WeightsMapper | None = None,
+) -> QuantizationConfig | None:
     """Resolve the quantization config forwarded to a VLM vision encoder.
 
     1. Non-MXFP8 ``Fp8Config`` is forwarded for online FP8, and for serialized

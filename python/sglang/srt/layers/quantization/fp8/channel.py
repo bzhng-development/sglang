@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import torch
 from torch.nn.parameter import Parameter
@@ -20,17 +20,17 @@ from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.fp8_utils import (
-    apply_fp8_linear,
-    cutlass_fp8_supported,
-    input_to_float8,
-    normalize_e4m3fn_to_e4m3fnuz,
-)
-from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+from sglang.srt.layers.quantization.marlin.fp8 import (
     check_lora_marlin_fp8_moe_layer,
     prepare_moe_fp8_layer_for_marlin,
 )
-from sglang.srt.layers.quantization.utils import register_w8a8_moe_weights
+from sglang.srt.layers.quantization.ops.fp8_cast import (
+    input_to_float8,
+    normalize_e4m3fn_to_e4m3fnuz,
+)
+from sglang.srt.layers.quantization.ops.fp8_dispatch import cutlass_fp8_supported
+from sglang.srt.layers.quantization.ops.fp8_linear import apply_fp8_linear
+from sglang.srt.layers.quantization.ops.weights import register_w8a8_moe_weights
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import (
@@ -64,7 +64,7 @@ class W8A8Fp8Config(QuantizationConfig):
         self.is_checkpoint_fp8_serialized = is_checkpoint_fp8_serialized
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.float16, torch.bfloat16]
 
     @classmethod
@@ -76,11 +76,11 @@ class W8A8Fp8Config(QuantizationConfig):
         return "w8a8_fp8"
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return []
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> W8A8Fp8Config:
+    def from_config(cls, config: dict[str, Any]) -> W8A8Fp8Config:
         quant_method = cls.get_from_keys(config, ["quant_method"])
         is_checkpoint_fp8_serialized = (
             "compressed-tensors" in quant_method or "w8a8_fp8" in quant_method
@@ -91,7 +91,7 @@ class W8A8Fp8Config(QuantizationConfig):
         self,
         layer: torch.nn.Module,
         prefix: str,
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
@@ -100,6 +100,9 @@ class W8A8Fp8Config(QuantizationConfig):
         elif isinstance(layer, FusedMoE):
             return W8A8FP8MoEMethod(self)
         return None
+
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return False
 
 
 class W8A8Fp8LinearMethod(LinearMethodBase):
@@ -143,7 +146,7 @@ class W8A8Fp8LinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         input_size_per_partition: int,
-        output_partition_sizes: List[int],
+        output_partition_sizes: list[int],
         input_size: int,
         output_size: int,
         params_dtype: torch.dtype,
@@ -183,7 +186,7 @@ class W8A8Fp8LinearMethod(LinearMethodBase):
         self,
         layer: torch.nn.Module,
         x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
+        bias: torch.Tensor | None = None,
     ):
         return apply_fp8_linear(
             x,
