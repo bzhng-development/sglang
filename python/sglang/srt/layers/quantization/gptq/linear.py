@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -12,22 +12,14 @@ from sglang.srt.layers.parameter import (
     PackedvLLMParameter,
     RowvLLMParameter,
 )
+from sglang.srt.layers.quantization.base import BaseLinearScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
 
-from .gptq_scheme import GPTQLinearSchemeBase
-
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.gptq.gptq import GPTQConfig
-
-__all__ = [
-    "GPTQLinearScheme",
-    "GPTQAscendLinearScheme",
-    "GPTQXPULinearScheme",
-    "GPTQTritonLinearScheme",
-]
+    from sglang.srt.layers.quantization.gptq.config import GPTQConfig
 
 
-class GPTQLinearScheme(GPTQLinearSchemeBase):
+class GPTQLinearScheme(BaseLinearScheme):
     def __init__(self, quant_config: GPTQConfig):
         self.quant_config = quant_config
         self.use_v2_format = quant_config.checkpoint_format == "gptq_v2"
@@ -162,7 +154,7 @@ class GPTQLinearScheme(GPTQLinearSchemeBase):
         self.kernel.process_weights_after_loading(layer)
 
     def apply_weights(
-        self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor]
+        self, layer: torch.nn.Module, x: torch.Tensor, bias: torch.Tensor | None
     ):
         return self.kernel.apply(layer, x, bias)
 

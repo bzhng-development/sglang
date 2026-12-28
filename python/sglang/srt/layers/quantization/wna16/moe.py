@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import functools
 import logging
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -17,17 +18,16 @@ from sglang.srt.layers.moe import (
     get_moe_runner_backend,
 )
 from sglang.srt.layers.moe.moe_runner.triton import TritonMoeQuantInfo
-from sglang.srt.layers.quantization.awq import AWQConfig
+from sglang.srt.layers.quantization.awq.config import AWQConfig
 from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
 )
-from sglang.srt.layers.quantization.gptq import GPTQConfig, GPTQMarlinConfig
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedFusedMoEMethod,
-    UnquantizedLinearMethod,
-)
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.gptq.config import GPTQConfig, GPTQMarlinConfig
+from sglang.srt.layers.quantization.matching import is_layer_skipped_substring
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import get_exec, get_lora, get_parallel
 from sglang.srt.utils import get_device_capability, is_xpu
@@ -52,8 +52,8 @@ class MoeWNA16Config(QuantizationConfig):
         group_size: int,
         has_zp: bool,
         lm_head_quantized: bool,
-        modules_to_not_convert: Optional[List[str]],
-        full_config: Dict[str, Any],
+        modules_to_not_convert: list[str] | None,
+        full_config: dict[str, Any],
     ) -> None:
         super().__init__()
         self.weight_bits = weight_bits
@@ -64,8 +64,7 @@ class MoeWNA16Config(QuantizationConfig):
         self.linear_quant_method = linear_quant_method
         self.full_config = full_config
         self.use_marlin = False
-        self._gptq_config: Optional[GPTQConfig | GPTQMarlinConfig] = None
-        # Avoid circular import
+        self._gptq_config: GPTQConfig | GPTQMarlinConfig | None = None
 
         if self.linear_quant_method == "gptq":
             self.use_marlin = GPTQMarlinConfig.is_gptq_marlin_compatible(full_config)
@@ -107,7 +106,7 @@ class MoeWNA16Config(QuantizationConfig):
         return "moe_wna16"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.bfloat16, torch.half]
 
     @classmethod
@@ -115,11 +114,11 @@ class MoeWNA16Config(QuantizationConfig):
         return 70
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return ["quantize_config.json"]
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> MoeWNA16Config:
+    def from_config(cls, config: dict[str, Any]) -> MoeWNA16Config:
         quant_method = cls.get_from_keys(config, ["quant_method"])
         weight_bits = cls.get_from_keys(config, ["bits"])
         group_size = cls.get_from_keys(config, ["group_size"])
@@ -146,13 +145,13 @@ class MoeWNA16Config(QuantizationConfig):
         )
 
     @classmethod
-    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> Optional[str]:
+    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> str | None:
         if user_quant == "moe_wna16" and cls.is_moe_wna16_compatible(hf_quant_cfg):
             return cls.get_name()
         return None
 
     @classmethod
-    def is_moe_wna16_compatible(cls, quant_config: Dict[str, Any]):
+    def is_moe_wna16_compatible(cls, quant_config: dict[str, Any]):
         # Extract data from quant config.
         quant_method = quant_config.get("quant_method", "").lower()
         num_bits = quant_config.get("bits")
@@ -164,7 +163,6 @@ class MoeWNA16Config(QuantizationConfig):
             if all(capability is None for capability in capability_tuple)
             else capability_tuple[0] * 10 + capability_tuple[1]
         )
-        # Avoid circular import
         awq_min_capability = AWQConfig.get_min_capability()
 
         gptq_compatible = quant_method == "gptq" and not desc_act and num_bits in [4, 8]
@@ -180,16 +178,23 @@ class MoeWNA16Config(QuantizationConfig):
     def uses_checkpoint_tensor_manifest(self) -> bool:
         return self._gptq_config is not None
 
-    def _get_gptq_config(self) -> Optional[GPTQConfig | GPTQMarlinConfig]:
+    def _get_gptq_config(self) -> GPTQConfig | GPTQMarlinConfig | None:
         if self._gptq_config is None:
             return None
         if self.packed_modules_mapping:
             self._gptq_config.packed_modules_mapping = self.packed_modules_mapping
         return self._gptq_config
 
-    def set_checkpoint_tensor_names(
-        self, tensor_names: Optional[Iterable[str]]
-    ) -> None:
+    def _get_awq_config(self) -> AWQConfig:
+        awq_config = AWQConfig.from_config(self.full_config)
+        # Keep the mapping models update at init (Gemma 4 K=V layers).
+        if self.packed_modules_mapping:
+            awq_config.update_packed_modules_mapping(
+                {**awq_config.packed_modules_mapping, **self.packed_modules_mapping}
+            )
+        return awq_config
+
+    def set_checkpoint_tensor_names(self, tensor_names: Iterable[str] | None) -> None:
         if self._gptq_config is not None:
             self._gptq_config.set_checkpoint_tensor_names(tensor_names)
 
@@ -197,7 +202,7 @@ class MoeWNA16Config(QuantizationConfig):
         if self._gptq_config is not None:
             self._gptq_config.apply_weight_name_mapper(hf_to_sglang_mapper)
 
-    def update_packed_modules_mapping(self, mapping: Dict[str, List[str]]) -> None:
+    def update_packed_modules_mapping(self, mapping: dict[str, list[str]]) -> None:
         super().update_packed_modules_mapping(mapping)
         if self._gptq_config is not None:
             self._gptq_config.packed_modules_mapping = mapping
@@ -206,16 +211,18 @@ class MoeWNA16Config(QuantizationConfig):
         gptq_config = self._get_gptq_config()
         if gptq_config is not None:
             return gptq_config.is_linear_unquantized(prefix)
-        return super().is_linear_unquantized(prefix)
+        return is_layer_skipped_substring(
+            prefix, self.modules_to_not_convert
+        ) or self._get_awq_config().is_linear_unquantized(prefix)
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         # avoid circular import
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 
-        if is_layer_skipped_quant(prefix, self.modules_to_not_convert):
+        if is_layer_skipped_substring(prefix, self.modules_to_not_convert):
             if isinstance(layer, FusedMoE):
                 return UnquantizedFusedMoEMethod()
             return UnquantizedLinearMethod()
@@ -223,25 +230,12 @@ class MoeWNA16Config(QuantizationConfig):
             if self.linear_quant_method == "gptq":
                 return self._get_gptq_config().get_quant_method(layer, prefix)
             elif self.linear_quant_method == "awq":
-                awq_config = AWQConfig.from_config(self.full_config)
-                # Keep the mapping models update at init (Gemma 4 K=V layers).
-                if self.packed_modules_mapping:
-                    awq_config.update_packed_modules_mapping(
-                        {
-                            **awq_config.packed_modules_mapping,
-                            **self.packed_modules_mapping,
-                        }
-                    )
-                return awq_config.get_quant_method(layer, prefix)
+                return self._get_awq_config().get_quant_method(layer, prefix)
             else:
                 raise ValueError("moe_wna16 only support gptq and awq.")
         elif isinstance(layer, FusedMoE):
             return MoeWNA16Method(self)
         return None
-
-
-def is_layer_skipped_quant(prefix: str, modules_to_not_convert: List[str]):
-    return any(module_name in prefix for module_name in modules_to_not_convert)
 
 
 @functools.cache
@@ -254,7 +248,7 @@ def _xpu_int4_moe_kernel_supported() -> bool:
         return False
 
 
-def _local_expert_ids(layer, expert_id: int) -> List[int]:
+def _local_expert_ids(layer, expert_id: int) -> list[int]:
     """This rank's slots for checkpoint expert ``expert_id``, as the layer maps it.
 
     The qzeros are written here rather than through the layer's weight loader,

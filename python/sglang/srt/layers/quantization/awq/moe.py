@@ -7,21 +7,18 @@ import torch
 
 from sglang.srt.layers.moe.moe_runner import MoeRunner, MoeRunnerConfig
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, get_moe_runner_backend
+from sglang.srt.layers.quantization.base import BaseMoEScheme
 from sglang.srt.layers.utils.common import set_weight_attrs
-
-from .awq_scheme import AWQMoESchemeBase
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import (
         CombineInput,
         StandardDispatchOutput,
     )
-    from sglang.srt.layers.quantization.awq.awq import AWQConfig, AWQMarlinConfig
-
-__all__ = ["AWQMoEScheme", "AWQAscendMoEScheme"]
+    from sglang.srt.layers.quantization.awq.config import AWQConfig, AWQMarlinConfig
 
 
-class AWQMoEScheme(AWQMoESchemeBase):
+class AWQMoEScheme(BaseMoEScheme):
     def __init__(self, quant_config: AWQMarlinConfig):
         self.quant_config = quant_config
         if self.quant_config.weight_bits != 4:

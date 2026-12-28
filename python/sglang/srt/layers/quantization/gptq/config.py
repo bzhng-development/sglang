@@ -1,42 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from copy import deepcopy
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Union
+from typing import TYPE_CHECKING, Any
 
 import torch
 
-from sglang.srt.layers.moe import MoeRunnerConfig
 from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     LinearMethodBase,
     QuantizationConfig,
     QuantizeMethodBase,
+    SchemeLinearMethodMixin,
 )
-from sglang.srt.layers.quantization.marlin_utils import check_marlin_supported
-from sglang.srt.layers.quantization.utils import (
+from sglang.srt.layers.quantization.gptq.cpu import (
+    GPTQIntelAMXLinearScheme,
+    GPTQIntelAMXMoEScheme,
+)
+from sglang.srt.layers.quantization.gptq.linear import (
+    GPTQAscendLinearScheme,
+    GPTQLinearScheme,
+    GPTQTritonLinearScheme,
+    GPTQXPULinearScheme,
+)
+from sglang.srt.layers.quantization.gptq.marlin import GPTQMarlinLinearScheme
+from sglang.srt.layers.quantization.gptq.moe import (
+    GPTQMarlinMoEScheme,
+    GPTQMoEAscendScheme,
+)
+from sglang.srt.layers.quantization.marlin.utils import check_marlin_supported
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types
+from sglang.srt.layers.quantization.wna16.dynamic import (
     get_dynamic_override,
     get_linear_quant_method,
-    get_scalar_types,
     override_config,
     resolve_dynamic_fused_shards,
 )
 from sglang.srt.utils import is_hip
 
-from .schemes import (
-    GPTQAscendLinearScheme,
-    GPTQIntelAMXLinearScheme,
-    GPTQIntelAMXMoEScheme,
-    GPTQLinearScheme,
-    GPTQMarlinLinearScheme,
-    GPTQMarlinMoEScheme,
-    GPTQMoEAscendScheme,
-    GPTQTritonLinearScheme,
-    GPTQXPULinearScheme,
-)
-
 if TYPE_CHECKING:
+    from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import (
         CombineInput,
         StandardDispatchOutput,
@@ -47,7 +53,7 @@ logger = logging.getLogger(__name__)
 _, scalar_types = get_scalar_types()
 
 
-def check_marlin_format(hf_quant_cfg: Dict[str, Any]) -> bool:
+def check_marlin_format(hf_quant_cfg: dict[str, Any]) -> bool:
     # compat: gptqmodel and autogptq (eol) main use checkpoint_format: str
     # compat: autogptq <=0.7.1 is_marlin_format: bool
     return hf_quant_cfg.get("checkpoint_format") == "marlin" or hf_quant_cfg.get(
@@ -58,7 +64,7 @@ def check_marlin_format(hf_quant_cfg: Dict[str, Any]) -> bool:
 _MOE_EXPERT_PROJECTIONS = ("gate_proj", "up_proj", "down_proj")
 
 
-def _moe_expert_modules(quant_config, layer: torch.nn.Module, prefix: str) -> List[str]:
+def _moe_expert_modules(quant_config, layer: torch.nn.Module, prefix: str) -> list[str]:
     manifest = getattr(quant_config, "_checkpoint_tensor_manifest", None)
     if manifest is not None:
         head = prefix.lstrip(".") + "."
@@ -118,8 +124,8 @@ class _CheckpointTensorManifest:
     def from_tensor_names(
         cls, tensor_names: Iterable[str]
     ) -> _CheckpointTensorManifest:
-        weight_modules: Set[str] = set()
-        qweight_modules: Set[str] = set()
+        weight_modules: set[str] = set()
+        qweight_modules: set[str] = set()
         for name in tensor_names:
             if name.endswith(".weight"):
                 weight_modules.add(name.removesuffix(".weight"))
@@ -133,7 +139,7 @@ class _CheckpointTensorManifest:
     def with_weight_name_mapper(
         self, hf_to_sglang_mapper: WeightsMapper
     ) -> _CheckpointTensorManifest:
-        def _map_set(modules: frozenset[str]) -> Set[str]:
+        def _map_set(modules: frozenset[str]) -> set[str]:
             mapped_set = set(modules)
             for mod in modules:
                 mapped = hf_to_sglang_mapper._map_name(f"{mod}.weight")
@@ -146,7 +152,7 @@ class _CheckpointTensorManifest:
             _map_set(self.qweight_modules),
         )
 
-    def classify_module(self, target: str) -> Optional[str]:
+    def classify_module(self, target: str) -> str | None:
         raw_target = target.lstrip(".")
         has_dense = raw_target in self.weight_modules
         has_quant = raw_target in self.qweight_modules
@@ -178,11 +184,9 @@ class _CheckpointTensorManifest:
 class _GPTQCheckpointMixin:
     """Shared checkpoint-manifest & packed-shard resolution for GPTQ configs."""
 
-    _checkpoint_tensor_manifest: Optional[_CheckpointTensorManifest] = None
+    _checkpoint_tensor_manifest: _CheckpointTensorManifest | None = None
 
-    def set_checkpoint_tensor_names(
-        self, tensor_names: Optional[Iterable[str]]
-    ) -> None:
+    def set_checkpoint_tensor_names(self, tensor_names: Iterable[str] | None) -> None:
         if tensor_names is None:
             self._checkpoint_tensor_manifest = None
         else:
@@ -231,9 +235,9 @@ class _GPTQCheckpointMixin:
 
     def _resolve_unquantized_linear_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> tuple[bool, Optional[QuantizeMethodBase]]:
+    ) -> tuple[bool, QuantizeMethodBase | None]:
         from sglang.srt.layers.linear import LinearBase
-        from sglang.srt.layers.quantization.unquant import (
+        from sglang.srt.layers.quantization.dense.linear import (
             UnquantizedEmbeddingMethod,
             UnquantizedLinearMethod,
         )
@@ -265,11 +269,11 @@ class GPTQConfig(_GPTQCheckpointMixin, QuantizationConfig):
         group_size: int,
         desc_act: bool,
         lm_head_quantized: bool,
-        dynamic: Dict[str, Dict[str, Union[int, bool]]],
+        dynamic: dict[str, dict[str, int | bool]],
         checkpoint_format: str = "",
         true_sequential: bool = False,
         static_groups: bool = False,
-        packed_modules_mapping: Optional[Dict[str, List[str]]] = None,
+        packed_modules_mapping: dict[str, list[str]] | None = None,
         is_sym: bool = False,
     ) -> None:
         # GPTQModel use `dynamic` config property to allow per module
@@ -333,7 +337,7 @@ class GPTQConfig(_GPTQCheckpointMixin, QuantizationConfig):
         return "gptq"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.half]
 
     @classmethod
@@ -342,11 +346,11 @@ class GPTQConfig(_GPTQCheckpointMixin, QuantizationConfig):
         return 60
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return ["quantize_config.json"]
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> GPTQConfig:
+    def from_config(cls, config: dict[str, Any]) -> GPTQConfig:
         dynamic = cls.get_from_keys_or(config, ["dynamic"], default={})
         dynamic = {} if dynamic is None else dynamic
 
@@ -379,7 +383,7 @@ class GPTQConfig(_GPTQCheckpointMixin, QuantizationConfig):
 
     def _get_scheme_linear_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.linear import LinearBase
 
         if not isinstance(layer, LinearBase):
@@ -396,7 +400,7 @@ class GPTQConfig(_GPTQCheckpointMixin, QuantizationConfig):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, FusedMoE):
@@ -424,7 +428,7 @@ class GPTQAscendConfig(GPTQConfig):
     """Config class for GPTQ on Ascend NPU."""
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.half, torch.bfloat16]
 
     @classmethod
@@ -435,7 +439,7 @@ class GPTQAscendConfig(GPTQConfig):
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, FusedMoE):
@@ -457,12 +461,12 @@ class CPUGPTQConfig(GPTQConfig):
     """CPU Config class for GPTQ on Intel CPU with AMX."""
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.half, torch.bfloat16]
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, FusedMoE):
@@ -497,12 +501,12 @@ class GPTQXPUConfig(GPTQConfig):
         return obj
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.half, torch.bfloat16]
 
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 
         if isinstance(layer, FusedMoE):
@@ -516,9 +520,9 @@ class GPTQXPUConfig(GPTQConfig):
 
     def _get_moe_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
-        from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Config
-        from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+    ) -> QuantizeMethodBase | None:
+        from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Config
 
         experts = _moe_expert_modules(self, layer, prefix)
         layer_dense = self.is_linear_unquantized(prefix)
@@ -600,9 +604,9 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
         desc_act: bool,
         is_sym: bool,
         lm_head_quantized: bool,
-        dynamic: Dict[str, Dict[str, Union[int, bool]]],
-        full_config: Dict[str, Any],
-        packed_modules_mapping: Optional[Dict[str, List[str]]] = None,
+        dynamic: dict[str, dict[str, int | bool]],
+        full_config: dict[str, Any],
+        packed_modules_mapping: dict[str, list[str]] | None = None,
     ) -> None:
         super().__init__()
         if packed_modules_mapping is not None:
@@ -668,7 +672,7 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
         return "gptq_marlin"
 
     @classmethod
-    def get_supported_act_dtypes(cls) -> List[torch.dtype]:
+    def get_supported_act_dtypes(cls) -> list[torch.dtype]:
         return [torch.half, torch.bfloat16]
 
     @classmethod
@@ -676,11 +680,11 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
         return 80
 
     @classmethod
-    def get_config_filenames(cls) -> List[str]:
+    def get_config_filenames(cls) -> list[str]:
         return ["quantize_config.json"]
 
     @classmethod
-    def from_config(cls, config: Dict[str, Any]) -> GPTQMarlinConfig:
+    def from_config(cls, config: dict[str, Any]) -> GPTQMarlinConfig:
         dynamic = cls.get_from_keys_or(config, ["dynamic"], default={})
         dynamic = {} if dynamic is None else dynamic
 
@@ -704,14 +708,12 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
         )
 
     @classmethod
-    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> Optional[str]:
+    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> str | None:
         is_marlin_format = check_marlin_format(hf_quant_cfg)
 
         can_convert = cls.is_gptq_marlin_compatible(hf_quant_cfg)
 
-        is_valid_user_quant = (
-            user_quant is None or user_quant == "marlin" or user_quant == "gptq_marlin"
-        )
+        is_valid_user_quant = user_quant is None or user_quant == "gptq_marlin"
 
         if not is_marlin_format and can_convert and is_valid_user_quant:
             msg = (
@@ -730,18 +732,13 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
             )
         return None
 
-    def is_linear_unquantized(self, prefix: str) -> bool:
-        # Base implementation probes with LinearBase(1, 1), which fails Marlin
-        # tile alignment and would falsely report quantized layers as unquantized.
-        return super().is_linear_unquantized(prefix)
-
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
-    ) -> Optional[QuantizeMethodBase]:
+    ) -> QuantizeMethodBase | None:
         # Delay the import to avoid circular dependency
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-        from sglang.srt.layers.quantization.marlin_utils import (
+        from sglang.srt.layers.quantization.marlin.utils import (
             verify_marlin_supports_layer,
         )
 
@@ -768,7 +765,7 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
         return GPTQMarlinMoEScheme(self)
 
     @classmethod
-    def is_gptq_marlin_compatible(cls, quant_config: Dict[str, Any]):
+    def is_gptq_marlin_compatible(cls, quant_config: dict[str, Any]):
         quant_method = quant_config.get("quant_method", "").lower()
         num_bits = quant_config.get("bits")
         group_size = quant_config.get("group_size")
@@ -793,7 +790,12 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
             return False
 
 
-class _GPTQLinearMethodBase(LinearMethodBase):
+class _GPTQLinearMethodBase(SchemeLinearMethodMixin, LinearMethodBase):
+    requires_weight_loader_v2 = True
+
+    def __init__(self, quant_config: GPTQConfig | GPTQMarlinConfig) -> None:
+        self.quant_config = quant_config
+
     def create_weights(
         self,
         layer: torch.nn.Module,
@@ -806,41 +808,29 @@ class _GPTQLinearMethodBase(LinearMethodBase):
     ) -> None:
         if layer.scheme is None:
             layer.scheme = self.quant_config.get_linear_scheme(layer)
-        weight_loader = extra_weight_attrs.get("weight_loader")
-        layer.scheme.create_weights(
-            layer=layer,
-            input_size_per_partition=input_size_per_partition,
-            output_partition_sizes=output_partition_sizes,
-            input_size=input_size,
-            output_size=output_size,
-            params_dtype=params_dtype,
-            weight_loader=weight_loader,
+        super().create_weights(
+            layer,
+            input_size_per_partition,
+            output_partition_sizes,
+            input_size,
+            output_size,
+            params_dtype,
+            **extra_weight_attrs,
         )
-
-    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
-        layer.scheme.process_weights_after_loading(layer)
 
 
 class GPTQLinearMethod(_GPTQLinearMethodBase):
-    """Linear method for GPTQ.
+    """Linear method for GPTQ."""
 
-    Args:
-        quant_config: The GPTQ quantization config.
-    """
 
-    def __init__(self, quant_config: GPTQConfig):
-        self.quant_config = quant_config
-
-    def apply(
-        self,
-        layer: torch.nn.Module,
-        x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
-    ) -> torch.Tensor:
-        return layer.scheme.apply_weights(layer, x, bias)
+class GPTQMarlinLinearMethod(_GPTQLinearMethodBase):
+    """Linear method for GPTQ Marlin."""
 
 
 class _GPTQMoEMethodBase(FusedMoEMethodBase):
+    def __init__(self, quant_config: GPTQConfig | GPTQMarlinConfig) -> None:
+        self.quant_config = quant_config
+
     def create_weights(
         self,
         layer: torch.nn.Module,
@@ -861,65 +851,16 @@ class _GPTQMoEMethodBase(FusedMoEMethodBase):
             **extra_weight_attrs,
         )
 
+    def create_moe_runner(
+        self, layer: torch.nn.Module, moe_runner_config: MoeRunnerConfig
+    ):
+        layer.scheme.create_moe_runner(layer, moe_runner_config)
+
     def get_moe_runner_backend(self, layer):
         return layer.scheme.get_moe_runner_backend(layer)
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
         layer.scheme.process_weights_after_loading(layer)
-
-
-class GPTQMoEMethod(_GPTQMoEMethodBase):
-    def __init__(self, quant_config: GPTQConfig):
-        super().__init__()
-        self.quant_config = quant_config
-
-    def create_moe_runner(
-        self,
-        layer: torch.nn.Module,
-        moe_runner_config: MoeRunnerConfig,
-        **extra_weight_attrs,
-    ):
-        layer.scheme.create_moe_runner(layer, moe_runner_config)
-
-    def apply(
-        self,
-        layer: torch.nn.Module,
-        dispatch_output: StandardDispatchOutput,
-    ) -> torch.Tensor:
-        return layer.scheme.apply_weights(layer, dispatch_output)
-
-
-class GPTQMarlinLinearMethod(_GPTQLinearMethodBase):
-    """Linear method for GPTQ Marlin.
-
-    Args:
-        quant_config: The GPTQ Marlin quantization config.
-    """
-
-    _kernel_backends_being_used: set[str] = set()
-
-    def __init__(self, quant_config: GPTQMarlinConfig) -> None:
-        self.quant_config = quant_config
-
-    def apply(
-        self,
-        layer: torch.nn.Module,
-        x: torch.Tensor,
-        bias: Optional[torch.Tensor] = None,
-    ) -> torch.Tensor:
-        return layer.scheme.apply_weights(layer, x, bias)
-
-
-class GPTQMarlinMoEMethod(_GPTQMoEMethodBase):
-    """MoE Marlin method with quantization."""
-
-    def __init__(self, quant_config: GPTQMarlinConfig) -> None:
-        self.quant_config = quant_config
-
-    def create_moe_runner(
-        self, layer: torch.nn.Module, moe_runner_config: MoeRunnerConfig
-    ):
-        layer.scheme.create_moe_runner(layer, moe_runner_config)
 
     def apply(
         self,
@@ -927,3 +868,11 @@ class GPTQMarlinMoEMethod(_GPTQMoEMethodBase):
         dispatch_output: StandardDispatchOutput,
     ) -> CombineInput:
         return layer.scheme.apply_weights(layer, dispatch_output)
+
+
+class GPTQMoEMethod(_GPTQMoEMethodBase):
+    """Ascend and Intel AMX MoE method for GPTQ."""
+
+
+class GPTQMarlinMoEMethod(_GPTQMoEMethodBase):
+    """MoE method for GPTQ Marlin."""

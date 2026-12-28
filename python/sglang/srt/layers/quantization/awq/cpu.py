@@ -9,15 +9,12 @@ from sglang.srt.hardware_backend.cpu.quantization.awq_kernels import (
     AWQIntelAMXLinearKernel,
     AWQIntelAMXMoEKernel,
 )
-from sglang.srt.layers.moe import MoeRunnerConfig
-
-from .awq_linear import AWQLinearScheme
-from .awq_moe import AWQMoEScheme
+from sglang.srt.layers.quantization.awq.linear import AWQLinearScheme
+from sglang.srt.layers.quantization.awq.moe import AWQMoEScheme
 
 if TYPE_CHECKING:
-    from sglang.srt.layers.quantization.awq.awq import AWQConfig
-
-__all__ = ["AWQIntelAMXLinearScheme", "AWQIntelAMXMoEScheme"]
+    from sglang.srt.layers.moe import MoeRunnerConfig
+    from sglang.srt.layers.quantization.awq.config import AWQConfig
 
 
 class AWQIntelAMXLinearScheme(AWQLinearScheme):
