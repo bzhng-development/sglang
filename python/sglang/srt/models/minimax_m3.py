@@ -31,6 +31,7 @@ from sglang.kernels.ops.activation.swiglu_mxfp8_swizzled import (
     swiglu_oai_mxfp8_deepgemm,
 )
 from sglang.kernels.ops.gemm.tiny_gemm import tiny_router_gemm_max_tokens
+from sglang.kernels.ops.quantization.mxfp8_input import Mxfp8SwizzledInput
 from sglang.srt.batch_overlap.two_batch_overlap import model_forward_stages
 from sglang.srt.configs.model_config import (
     get_minimax_sparse_disable_value_layer_ids,
@@ -76,12 +77,11 @@ from sglang.srt.layers.moe.utils import (
     get_num_fused_shared_experts,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.batch_invariant_quant import (
+from sglang.srt.layers.quantization.modelopt.minimax import MiniMaxM3Nvfp4MoE
+from sglang.srt.layers.quantization.ops.batch_invariant import (
     use_flashinfer_bi_quantizers,
 )
-from sglang.srt.layers.quantization.minimax_m3_nvfp4 import MiniMaxM3Nvfp4MoE
-from sglang.srt.layers.quantization.mxfp8_input import (
-    Mxfp8SwizzledInput,
+from sglang.srt.layers.quantization.ops.mx_input import (
     accepts_mxfp8_deepgemm_input,
     accepts_mxfp8_swizzled_input,
     deepgemm_mxfp8_linear_input,
@@ -1423,7 +1423,7 @@ class MiniMaxM3Attention(nn.Module):
     def maybe_build_fused_qkv_index(self) -> None:
         if not self._fuse_qkv_index_enabled or self._fused_qkv_index is not None:
             return
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
         qp, ip = self.qkv_proj, self.index_qkv_proj
         qm = qp.quant_method
@@ -2551,7 +2551,7 @@ class MiniMaxM3SparseForCausalLM(nn.Module):
 
     def precompile_kernels_after_loading(self) -> None:
         if _uses_push_plane_fusion():
-            from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+            from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
                 register_fused_all_reduce_comm,
             )
 

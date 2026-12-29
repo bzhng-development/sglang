@@ -88,7 +88,7 @@ class MarlinPairProvider(PairRowDomainProvider):
         top_k: int,
         workspace=None,
     ) -> MarlinRowState:
-        from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
+        from sglang.srt.layers.quantization.marlin.utils import marlin_make_workspace
 
         block_size_m = self._block_size_m(
             hidden_states.shape[0], top_k, self.quant_info.num_local_experts

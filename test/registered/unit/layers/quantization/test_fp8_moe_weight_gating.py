@@ -39,7 +39,7 @@ class _RecordingLayer:
 
 
 def _create_weights(is_gated: bool, block_quant: bool):
-    from sglang.srt.layers.quantization import fp8 as fp8_quant
+    from sglang.srt.layers.quantization.fp8 import moe as fp8_quant
 
     layer = _RecordingLayer(is_gated)
     quant_config = MagicMock(
@@ -134,7 +134,7 @@ class TestModelOptFp8MoEIntermediatePadding(CustomTestCase):
         self._check_unaligned(is_gated=True)
 
     def _check_unaligned(self, is_gated):
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.fp8 import (
             _pad_modelopt_fp8_moe_weights,
         )
 
@@ -150,7 +150,7 @@ class TestModelOptFp8MoEIntermediatePadding(CustomTestCase):
                     torch.testing.assert_close(weight.float(), snapshot, rtol=0, atol=0)
 
     def test_aligned_weights_retain_identity(self):
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.fp8 import (
             _pad_modelopt_fp8_moe_weights,
         )
 
@@ -165,7 +165,7 @@ class TestModelOptFp8MoEIntermediatePadding(CustomTestCase):
                     self.assertIs(actual[1], w2)
 
     def test_repeated_padding_retains_identity(self):
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.fp8 import (
             _pad_modelopt_fp8_moe_weights,
         )
 
@@ -183,7 +183,7 @@ class TestModelOptFp8MoEIntermediatePadding(CustomTestCase):
 
     def test_post_load_pads_both_backends_without_changing_scales_or_logical_size(self):
         from sglang.srt.layers.moe import MoeRunnerBackend
-        from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp8MoEMethod
+        from sglang.srt.layers.quantization.modelopt.fp8 import ModelOptFp8MoEMethod
 
         for backend in (
             MoeRunnerBackend.TRITON,
@@ -249,7 +249,7 @@ class TestFallbackWeightPadding(CustomTestCase):
         )
         self.enterContext(
             patch(
-                "sglang.srt.layers.quantization.modelopt_quant.cutlass_fp8_supported",
+                "sglang.srt.layers.quantization.modelopt.fp8.cutlass_fp8_supported",
                 return_value=False,
             )
         )
@@ -267,7 +267,7 @@ class TestFallbackWeightPadding(CustomTestCase):
     @staticmethod
     def _build_layer(logical_size, tp_size, rank, presharded, is_gated):
         from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.fp8 import (
             ModelOptFp8Config,
             ModelOptFp8MoEMethod,
         )

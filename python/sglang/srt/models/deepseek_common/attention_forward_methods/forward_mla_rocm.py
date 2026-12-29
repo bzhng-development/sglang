@@ -20,6 +20,15 @@ from sglang.kernels.ops.quantization.fp8_kernel import (
     per_token_group_quant_mla_deep_gemm_masked_fp8,
 )
 from sglang.srt.environ import envs
+from sglang.srt.hardware_backend.gpu.quantization.bf16_hip import (
+    a16w16_bmm,
+    a16w16_linear,
+)
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+    emit_transposed_bpreshuffle_scale,
+    materialize_bpreshuffle_fp8_scale_tuple,
+    view_aiter_fused_rms_transposed_fp8_scale_tuple,
+)
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.attention.dsa.dcp_a2a_comm_hip import (
     dcp_a2a_lse_reduce_or_fallback_hip,
@@ -38,13 +47,7 @@ from sglang.srt.layers.dcp.layout import (
 from sglang.srt.layers.dcp.prefill_route import DcpOwnedRoute
 from sglang.srt.layers.layer_boundary import get_attn_tp_context
 from sglang.srt.layers.logits_processor import get_in_autotune_dummy_run
-from sglang.srt.layers.quantization.fp8_utils import (
-    emit_transposed_bpreshuffle_scale,
-    materialize_bpreshuffle_fp8_scale_tuple,
-    view_aiter_fused_rms_transposed_fp8_scale_tuple,
-)
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.unquant_hip import a16w16_bmm, a16w16_linear
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.layers.rotary_embedding.base import RotaryEmbedding
 from sglang.srt.layers.rotary_embedding.rope_variant import (
     DeepseekScalingRotaryEmbedding,
@@ -159,16 +162,18 @@ if _use_aiter:
     )
 
 if _use_aiter_gfx95:
+    from aiter.ops.triton.batched_gemm_afp4wfp4_pre_quant import (
+        batched_gemm_afp4wfp4_pre_quant,
+    )
     from aiter.ops.triton.fused_fp8_quant import (
         fused_flatten_fp8_group_quant,
         fused_rms_fp8_group_quant,
     )
-
-    from sglang.srt.layers.quantization.rocm_mxfp4_utils import (
-        batched_gemm_afp4wfp4_pre_quant,
+    from aiter.ops.triton.fused_mxfp4_quant import (
         fused_flatten_mxfp4_quant,
         fused_rms_mxfp4_quant,
     )
+
     from sglang.srt.layers.rocm_linear_utils import (
         fused_fp8_bmm_rope_cat_and_cache_mla,
         fused_qk_rope_cat_and_cache_mla,

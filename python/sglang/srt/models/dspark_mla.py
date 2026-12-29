@@ -35,12 +35,14 @@ from sglang.srt.layers.linear import (
     RowParallelLinear,
 )
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.ops.fp8_block import (
     deepgemm_w8a8_block_fp8_linear_with_fallback,
+)
+from sglang.srt.layers.quantization.ops.ue8m0 import (
     quant_weight_ue8m0,
     transform_scale_ue8m0,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import RotaryEmbedding, get_rope
 from sglang.srt.layers.rotary_embedding.rope_variant import (

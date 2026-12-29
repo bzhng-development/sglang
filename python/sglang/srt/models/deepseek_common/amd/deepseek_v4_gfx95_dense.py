@@ -19,8 +19,11 @@ from sglang.kernels.ops.quantization.mxfp8_amd_gfx95 import (
     Mxfp8Activation,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.fp8_utils import resolve_block_fp8_mxfp8_backend
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+    resolve_block_fp8_mxfp8_backend,
+)
 from sglang.srt.runtime_context import get_exec
 from sglang.srt.utils import is_gfx95_supported, is_hip
 from sglang.srt.utils.aiter import use_aiter

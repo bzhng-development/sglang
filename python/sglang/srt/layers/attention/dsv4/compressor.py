@@ -175,7 +175,7 @@ class Compressor(BaseFusedOp):
                 return kv_score.float()
             return linear_bf16_fp32(x, weight)
 
-        from sglang.srt.layers.quantization.gguf import fused_mul_mat_gguf
+        from sglang.srt.layers.quantization.gguf.gguf import fused_mul_mat_gguf
 
         return fused_mul_mat_gguf(
             x,

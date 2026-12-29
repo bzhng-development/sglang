@@ -245,7 +245,7 @@ class WeightCacheModelLoader(BaseModelLoader):
         return spec, publication, backend
 
     def _prepare_install(self, model_config, cache_data):
-        from sglang.srt.model_loader.loader import _get_quantization_config
+        from sglang.srt.model_loader.quantization import build_quant_config
 
         # Older daemons omit this field. No correction is needed in that case.
         nbytes = cache_data.get("preloaded_weights_bytes")
@@ -258,7 +258,7 @@ class WeightCacheModelLoader(BaseModelLoader):
             )
         if not isinstance(cache_data.get("entries"), dict):
             raise RuntimeError("Invalid weight cache entries")
-        quant_config = _get_quantization_config(model_config, self.load_config)
+        quant_config = build_quant_config(model_config, self.load_config)
         return cache_data, nbytes, quant_config
 
     def _install_from_cache(self, model, cache_data, tic):

@@ -15,9 +15,7 @@ from sglang.test.test_utils import CustomTestCase
 
 class TestCPUFP8KVCacheMethod(CustomTestCase):
     def test_static_scale_quantize_and_store(self):
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-            CPUFP8KVCacheMethod,
-        )
+        from sglang.srt.layers.quantization.kv.method import CPUFP8KVCacheMethod
 
         method = CPUFP8KVCacheMethod()
         buffers = method.create_buffers(4, 2, 8, 1, "cpu")
@@ -52,9 +50,7 @@ class TestCPUFP8KVCacheMethod(CustomTestCase):
         self.assertEqual(method.compute_cell_size(2, 8, 1, 4), 128)
 
     def test_defaults_to_unit_scales(self):
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-            CPUFP8KVCacheMethod,
-        )
+        from sglang.srt.layers.quantization.kv.method import CPUFP8KVCacheMethod
 
         method = CPUFP8KVCacheMethod()
         buffers = method.create_buffers(1, 1, 8, 1, "cpu")
@@ -100,9 +96,7 @@ class TestNVFP4KVCacheMethod(CustomTestCase):
         )
 
     def test_sm100_scale_loading_preserves_uncalibrated_fallback(self):
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-            NVFP4KVCacheMethod,
-        )
+        from sglang.srt.layers.quantization.kv.fp4 import NVFP4KVCacheMethod
 
         attention = SimpleNamespace(
             layer_id=0,
@@ -115,7 +109,7 @@ class TestNVFP4KVCacheMethod(CustomTestCase):
         method = NVFP4KVCacheMethod(num_layers=1, device="cpu")
 
         with patch(
-            "sglang.srt.layers.quantization.fp4_kv_cache_quant_method.get_platform",
+            "sglang.srt.layers.quantization.kv.fp4.get_platform",
             return_value=SimpleNamespace(is_sm100=True),
         ):
             method.load_scales_from_model(model)
@@ -123,9 +117,7 @@ class TestNVFP4KVCacheMethod(CustomTestCase):
         self.assertEqual(method.get_bmm_scales(0), (1.0, 1.0))
 
     def test_sm100_scale_loading_converts_calibrated_checkpoint_scales(self):
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-            NVFP4KVCacheMethod,
-        )
+        from sglang.srt.layers.quantization.kv.fp4 import NVFP4KVCacheMethod
 
         attention = SimpleNamespace(
             layer_id=0,
@@ -138,7 +130,7 @@ class TestNVFP4KVCacheMethod(CustomTestCase):
         method = NVFP4KVCacheMethod(num_layers=1, device="cpu")
 
         with patch(
-            "sglang.srt.layers.quantization.fp4_kv_cache_quant_method.get_platform",
+            "sglang.srt.layers.quantization.kv.fp4.get_platform",
             return_value=SimpleNamespace(is_sm100=True),
         ):
             method.load_scales_from_model(model)
@@ -150,8 +142,8 @@ class TestNVFP4KVCacheMethod(CustomTestCase):
 
 class TestFP4E4M3Block16KVCacheMethod(CustomTestCase):
     def test_properties_and_buffers(self):
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-            FP4E4M3Block16KVCacheMethod,
+        from sglang.srt.layers.quantization.kv.fp4 import FP4E4M3Block16KVCacheMethod
+        from sglang.srt.layers.quantization.kv.method import (
             get_kv_cache_quant_method,
             resolve_kv_cache_quant,
         )
@@ -178,9 +170,7 @@ class TestFP4E4M3Block16KVCacheMethod(CustomTestCase):
         )
 
     def test_dequantize_nibble_order_and_scale(self):
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-            FP4E4M3Block16KVCacheMethod,
-        )
+        from sglang.srt.layers.quantization.kv.fp4 import FP4E4M3Block16KVCacheMethod
 
         codes = torch.full((1, 1, 8), 0x71, dtype=torch.uint8)
         codes[0, 0, 1] = 0xA3
@@ -196,9 +186,7 @@ class TestFP4MXBlock16KVQuantizeUtil(CustomTestCase):
     """Test the existing block-16 FP4 FP4MXBlock16KVQuantizeUtil roundtrip."""
 
     def test_roundtrip_cpu(self):
-        from sglang.srt.layers.quantization.kvfp4_tensor import (
-            FP4MXBlock16KVQuantizeUtil,
-        )
+        from sglang.srt.layers.quantization.kv.packing import FP4MXBlock16KVQuantizeUtil
 
         x = torch.randn(4, 8, 128, dtype=torch.bfloat16)
         packed, scales = FP4MXBlock16KVQuantizeUtil.batched_quantize(x)
@@ -217,10 +205,8 @@ class TestNVFP4KVQuantizeUtilSM90Dequantize(CustomTestCase):
     _SM90 = SimpleNamespace(is_sm90=True, is_sm100=False, is_sm120=False)
 
     def test_dequantize_matches_reference_for_every_shape(self):
-        from sglang.srt.layers.quantization.kvfp4_tensor import (
-            E2M1_VALUES,
-            NVFP4KVQuantizeUtil,
-        )
+        from sglang.srt.layers.quantization.kv.packing import NVFP4KVQuantizeUtil
+        from sglang.srt.layers.quantization.ops.mxfp4 import E2M1_VALUES
         from sglang.test.quant_ref_utils import nvfp4_kv_quantize
 
         global_scale = torch.tensor([0.5])
@@ -238,7 +224,7 @@ class TestNVFP4KVQuantizeUtilSM90Dequantize(CustomTestCase):
             ).view(b, m, n)
 
             with patch(
-                "sglang.srt.layers.quantization.kvfp4_tensor.get_platform",
+                "sglang.srt.layers.quantization.kv.packing.get_platform",
                 return_value=self._SM90,
             ):
                 out = NVFP4KVQuantizeUtil.dequantize(

@@ -12,13 +12,16 @@ from sglang.srt.distributed.parallel_state import (
     init_distributed_environment,
     initialize_model_parallel,
 )
+from sglang.srt.hardware_backend.xpu.quantization.fp8_scaled_mm import (
+    can_use_xpu_fp8_moe,
+)
 from sglang.srt.layers.dp_attention import initialize_dp_attention
 from sglang.srt.layers.moe.moe_runner import MoeRunnerConfig
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w4a16_mxfp4_moe import (
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_mxfp4_moe import (
     CompressedTensorsW4A16Mxfp4MoE,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
-from sglang.srt.layers.quantization.fp8_utils import can_use_xpu_fp8_moe
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 from sglang.srt.models.gemma4_causal import Gemma4ForCausalLM
 from sglang.srt.runtime_context import SpawnRanks, publish, reset_context
 from sglang.srt.server_args import ServerArgs

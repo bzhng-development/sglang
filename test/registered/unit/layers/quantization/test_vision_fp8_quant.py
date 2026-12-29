@@ -15,15 +15,17 @@ from sglang.srt.layers.linear import (
     ReplicatedLinear,
     RowParallelLinear,
 )
-from sglang.srt.layers.quantization import fp8 as fp8_mod
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.vision import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8 import config as fp8_config
+from sglang.srt.layers.quantization.fp8 import linear as fp8_linear
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,
 )
+from sglang.srt.layers.quantization.matching import is_layer_skipped
+from sglang.srt.layers.quantization.modelslim.config import ModelSlimConfig
 from sglang.srt.layers.rotary_embedding import base as rope_base
 from sglang.srt.models.qwen2_5_vl import Qwen2_5_VLForConditionalGeneration
 from sglang.srt.models.qwen3_vl import (
@@ -268,7 +270,10 @@ class TestOnlineFp8AlignmentGuard(CustomTestCase):
         online_cfg = resolve_vision_quant_config(
             Fp8Config(is_checkpoint_fp8_serialized=False, activation_scheme="dynamic")
         )
-        with patch.object(fp8_mod, "_use_marlin_fp8", return_value=False):
+        with (
+            patch.object(fp8_config, "_use_marlin_fp8", return_value=False),
+            patch.object(fp8_linear, "_use_marlin_fp8", return_value=False),
+        ):
             for tp_size, expect_mlp_fp8 in (
                 (1, True),
                 (2, False),
@@ -301,14 +306,14 @@ class TestOnlineFp8AlignmentGuard(CustomTestCase):
                     )
                 )
                 with (
-                    patch.object(fp8_mod, "_is_cuda", True),
+                    patch.object(fp8_linear, "_is_cuda", True),
                     patch.object(
-                        fp8_mod,
+                        fp8_linear,
                         "can_auto_enable_marlin_fp8",
                         return_value=(mode == "auto_a100"),
                     ),
                     envs.SGLANG_FORCE_FP8_MARLIN.override(mode == "force_env"),
-                    self.assertLogs(fp8_mod.logger, level="INFO") as logs,
+                    self.assertLogs(fp8_config.logger, level="INFO") as logs,
                 ):
                     qkv1, proj1, fc1_1, fc2_1 = _build_qwen3_block_linears(
                         online_cfg, tp_size=1
@@ -420,7 +425,10 @@ class TestQwen3VLMoeVisionModelFp8(CustomTestCase):
             )
 
     def test_online_fp8_quantizes_expected_vision_linears_only(self):
-        with patch.object(fp8_mod, "_use_marlin_fp8", return_value=False):
+        with (
+            patch.object(fp8_config, "_use_marlin_fp8", return_value=False),
+            patch.object(fp8_linear, "_use_marlin_fp8", return_value=False),
+        ):
             vit = self._build_vision(
                 Fp8Config(
                     is_checkpoint_fp8_serialized=False, activation_scheme="dynamic"

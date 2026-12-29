@@ -82,10 +82,10 @@ def test_hyv4_flash_expert_weight_loading(monkeypatch, precision):
     from sglang.srt.configs.hy_v4_dfly import flatten_dfly_config_groups
     from sglang.srt.configs.hy_v4_flash import HYV4FlashConfig
     from sglang.srt.layers.moe import initialize_moe_config
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsConfig,
     )
-    from sglang.srt.layers.quantization.fp8 import Fp8Config
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
     from sglang.srt.layers.rotary_embedding import base as rope_base
     from sglang.srt.models.hunyuan_v4_flash import HYV4FlashForConditionalGeneration
     from sglang.srt.runtime_context import get_context, get_device, get_parallel
@@ -230,7 +230,7 @@ def test_hyv4_flash_expert_weight_loading(monkeypatch, precision):
             return
 
         pytest.importorskip(
-            "sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w4a8_fp8",
+            "sglang.srt.layers.quantization.compressed_tensors.w4a8_fp8",
             reason="Mixed INT4/FP8 loading requires compressed-tensors W4A8 FP8 support",
         )
         model = HYV4FlashForConditionalGeneration(cfg, quant_config=ct_quant)

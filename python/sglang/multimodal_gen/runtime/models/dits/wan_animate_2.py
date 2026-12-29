@@ -22,9 +22,7 @@ from sglang.multimodal_gen.runtime.distributed.parallelism.sequence import (
     gather_seq,
     shard_seq,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.models.dits.wan_animate_2_block import (
     WanAnimate2TransformerBlock,
     _InContextLayout,

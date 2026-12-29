@@ -22,7 +22,7 @@ from sglang.kernels.spec import KernelBackend
 from sglang.multimodal_gen.runtime.layers.activation import SiluAndMul
 from sglang.multimodal_gen.runtime.layers.layernorm import apply_qk_norm_rope
 from sglang.multimodal_gen.runtime.layers.lora.linear import BaseLayerWithLoRA
-from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
+from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
     FLUX3_PRIMS_TS_CAPABILITIES,
     Flux3PrimsTsRole,
 )

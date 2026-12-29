@@ -20,7 +20,8 @@ from sglang.srt.hardware_backend.npu.quantization.moe_utils import (
 )
 from sglang.srt.hardware_backend.npu.utils import npu_format_cast
 from sglang.srt.layers.moe.utils import get_moe_runner_backend
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 from sglang.srt.runtime_context import get_exec
 
 

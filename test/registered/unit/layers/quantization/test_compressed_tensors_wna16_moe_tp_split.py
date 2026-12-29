@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.wna16_moe import (
     CompressedTensorsWNA16TritonMoE,
 )
 from sglang.test.ci.ci_register import register_cpu_ci

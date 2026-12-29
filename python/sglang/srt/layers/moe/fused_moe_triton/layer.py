@@ -66,17 +66,19 @@ from sglang.srt.layers.quantization.base import (
     FusedMoEMethodBase,
     QuantizationConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsFusedMoEMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w4a4_mxint4_moe import (
     CompressedTensorsMxInt4MoE,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
-from sglang.srt.layers.quantization.fp8_utils import quantize_block_fp8_weight_to_mxfp4
-from sglang.srt.layers.quantization.minimax_m3_nvfp4 import MiniMaxM3Nvfp4MoE
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptNvFp4FusedMoEMethod
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
+from sglang.srt.layers.quantization.modelopt.minimax import MiniMaxM3Nvfp4MoE
+from sglang.srt.layers.quantization.ops.fp8_cast import (
+    quantize_block_fp8_weight_to_mxfp4,
+)
 from sglang.srt.model_executor.runner_backend_utils.tc_piecewise_cuda_graph import (
     get_tc_piecewise_forward_context,
     is_in_tc_piecewise_cuda_graph,
@@ -369,7 +371,7 @@ def _validate_hpc_ops_quant_method(quant_method) -> None:
     """
     if not get_moe_runner_backend().is_hpc_ops():
         return
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
     if isinstance(quant_method, (Fp8MoEMethod, Mxfp4MoEMethod)):
         return
@@ -394,7 +396,7 @@ def _validate_deepep_v2_quant_method(quant_method) -> None:
     if isinstance(quant_method, UnquantizedFusedMoEMethod):
         return
 
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
     if isinstance(quant_method, Mxfp4MoEMethod) and quant_method.use_deep_gemm:
         return

@@ -30,7 +30,7 @@ from sglang.srt.layers.attention.triton_backend import (
     ForwardMetadata,
     TritonAttnBackend,
 )
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
+from sglang.srt.layers.quantization.kv.fp4 import (
     FP4E4M3Block16KVCacheMethod,
     FP4MXBlock16KVCacheMethod,
 )

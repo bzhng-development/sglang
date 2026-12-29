@@ -155,7 +155,7 @@ def test_quant_info_takes_one_global_scale_per_expert_and_refuses_untied():
 
 
 def _cutedsl_nvfp4_layer(*, scale_stride=1, **layer_kwargs):
-    from sglang.srt.layers.quantization.modelopt_quant import (
+    from sglang.srt.layers.quantization.modelopt.fp4_moe import (
         ModelOptNvFp4FusedMoEMethod,
     )
 

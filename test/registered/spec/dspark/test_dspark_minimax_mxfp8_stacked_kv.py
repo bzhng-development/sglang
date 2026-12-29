@@ -4,7 +4,8 @@ from types import MethodType, SimpleNamespace
 import torch
 
 from sglang.srt.layers.layernorm import GemmaRMSNorm
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.models.dspark_minimax import (
     DSparkMiniMaxAttention,

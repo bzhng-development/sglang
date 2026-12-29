@@ -7,7 +7,7 @@ from sglang.multimodal_gen.configs.models.dits.krea2 import Krea2DitConfig
 from sglang.multimodal_gen.configs.pipeline_configs import krea2
 from sglang.multimodal_gen.configs.pipeline_configs.krea2 import Krea2PipelineConfig
 from sglang.multimodal_gen.runtime.layers.linear import UnquantizedLinearMethod
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     Fp8Config,
     Fp8LinearMethod,
 )

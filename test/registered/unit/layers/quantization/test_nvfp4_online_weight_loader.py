@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-from sglang.srt.layers.quantization.nvfp4_online import (
+from sglang.srt.layers.quantization.modelopt.online import (
     ModelOptNvFp4OnlineFusedMoEMethod,
 )
 from sglang.srt.model_loader.weight_utils import (

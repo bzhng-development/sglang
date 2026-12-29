@@ -8,7 +8,7 @@ from torch import nn
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 from sglang.srt.runtime_context import get_lora
 
 

@@ -31,10 +31,10 @@ from sglang.srt.distributed.device_communicators.custom_all_reduce_v2 import (
 )
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.communication import gemma4_ar_fusion as fusion_glue
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_block import (
     deepgemm_w8a8_block_fp8_linear_with_fallback,
-    requant_weight_ue8m0,
 )
+from sglang.srt.layers.quantization.ops.ue8m0 import requant_weight_ue8m0
 from sglang.srt.runtime_context import get_parallel
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.kernels.utils import multigpu_pytest_main

@@ -13,7 +13,7 @@ from safetensors import safe_open
 
 if TYPE_CHECKING:
     from sglang.multimodal_gen.configs.models.dits.flux3 import Flux3DiTConfig
-    from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
+    from sglang.multimodal_gen.runtime.layers.quantization.base import (
         QuantizationConfig,
     )
     from sglang.multimodal_gen.runtime.pipelines.flux3_image_package import (
@@ -55,9 +55,9 @@ def resolve_flux3_image_dit_quant_config(
     quantization: str | None = None,
     ignored_layers: list[str] | None = None,
 ) -> QuantizationConfig | None:
-    from sglang.multimodal_gen.runtime.layers.quantization import (
+    from sglang.multimodal_gen.runtime.layers.quantization.registry import (
         ONLINE_QUANTIZATIONS,
-        get_quantization_config,
+        config_type,
     )
     from sglang.multimodal_gen.runtime.loader.quantization import (
         get_quant_config_from_safetensors_metadata,
@@ -71,7 +71,7 @@ def resolve_flux3_image_dit_quant_config(
             "FLUX.3 checkpoint already has quantization metadata; "
             "do not also set --quantization"
         )
-    quant_cls = get_quantization_config(quantization)
+    quant_cls = config_type(quantization)
     if quantization in ONLINE_QUANTIZATIONS:
         return quant_cls(ignored_layers=ignored_layers)
     return quant_cls()
@@ -82,7 +82,7 @@ def build_flux3_image_fp8r_quant_config(
     quant_config_path: str | Path,
 ) -> QuantizationConfig:
     """Translate BFL's sidecar/header FP8R contract to SGLang rowwise FP8."""
-    from sglang.multimodal_gen.runtime.layers.quantization.rowwise_fp8 import (
+    from sglang.multimodal_gen.runtime.layers.quantization.fp8.rowwise import (
         BF16_FORMAT,
         FP8_FORMAT,
         RowwiseFp8Error,
@@ -383,16 +383,16 @@ def select_flux3_image_quant_config(
     Rowwise FP8 and ModelOpt NVFP4 get FLUX.3 methods that own the packed-QKV
     metadata and PrimsTS weight preparation; other configs pass through.
     """
-    from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
-        Flux3ModelOptFp4Config,
-        Flux3PrimsTsConfigMixin,
-        Flux3RowwiseFp8Config,
+    from sglang.multimodal_gen.runtime.layers.quantization.fp8.rowwise import (
+        RowwiseFp8Config,
     )
     from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
         ModelOptFp4Config,
     )
-    from sglang.multimodal_gen.runtime.layers.quantization.rowwise_fp8 import (
-        RowwiseFp8Config,
+    from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
+        Flux3ModelOptFp4Config,
+        Flux3PrimsTsConfigMixin,
+        Flux3RowwiseFp8Config,
     )
 
     if quant_config is None:
@@ -427,7 +427,7 @@ def load_flux3_image_dit(
     server_args,
 ):
     """Load a strict FLUX.3 package checkpoint through the standard lifecycle."""
-    from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
+    from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
         Flux3PrimsTsConfigMixin,
     )
     from sglang.multimodal_gen.runtime.loader.fsdp_load import maybe_load_fsdp_model

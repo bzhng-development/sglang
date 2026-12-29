@@ -6,11 +6,9 @@ import torch
 from torch import nn
 
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization import modelopt_quant
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptFp4Config,
-    ModelOptNvFp4FusedMoEMethod,
-)
+from sglang.srt.layers.quantization.modelopt import fp4_moe
+from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
 from sglang.srt.models.ergo import _load_experts
 from sglang.test.ci.ci_register import register_cpu_ci
 
@@ -20,14 +18,14 @@ register_cpu_ci(est_time=12, suite="base-a-test-cpu")
 class TestErgoNvfp4ExpertLoader(unittest.TestCase):
     def test_global_input_scales_and_local_packed_weights(self):
         with (
-            patch.object(modelopt_quant, "is_cuda", return_value=False),
+            patch.object(fp4_moe, "is_cuda", return_value=False),
             patch.object(
-                modelopt_quant,
+                fp4_moe,
                 "get_platform",
                 return_value=SimpleNamespace(is_blackwell=True),
             ),
             patch.object(
-                modelopt_quant,
+                fp4_moe,
                 "get_moe_runner_backend",
                 return_value=MoeRunnerBackend.FLASHINFER_TRTLLM,
             ),

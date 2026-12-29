@@ -12,7 +12,7 @@ from sglang.srt.layers.linear import (
 )
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptMixedPrecisionConfig
+from sglang.srt.layers.quantization.modelopt.mixed import ModelOptMixedPrecisionConfig
 from sglang.srt.runtime_context import (
     get_context,
     get_exec,
@@ -125,7 +125,7 @@ class TestModelOptGGML(CustomTestCase):
 
     def test_uncombined_expert_output_request_is_rejected(self):
         """The helper combines outputs, so it must reject no_combine."""
-        from sglang.srt.layers.quantization.modelopt_ggml import ModelOptGGMLMoEMethod
+        from sglang.srt.layers.quantization.modelopt.ggml import ModelOptGGMLMoEMethod
 
         layer = torch.nn.Module()
         method = ModelOptGGMLMoEMethod("IQ2_XXS")
@@ -219,7 +219,7 @@ class TestModelOptGGML(CustomTestCase):
                 )
 
     def _expert_layer(self, *, gated=False):
-        from sglang.srt.layers.quantization.modelopt_ggml import ModelOptGGMLMoEMethod
+        from sglang.srt.layers.quantization.modelopt.ggml import ModelOptGGMLMoEMethod
 
         layer = torch.nn.Module()
         layer.moe_ep_size = 1

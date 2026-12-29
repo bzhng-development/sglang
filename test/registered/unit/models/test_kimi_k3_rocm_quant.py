@@ -10,8 +10,8 @@ from unittest import mock
 
 import torch
 
-from sglang.srt.layers.quantization.quark.quark import QuarkLinearMethod
-from sglang.srt.layers.quantization.quark.schemes import QuarkW8A8Fp8
+from sglang.srt.layers.quantization.quark.config import QuarkLinearMethod
+from sglang.srt.layers.quantization.quark.w8a8_fp8 import QuarkW8A8Fp8
 from sglang.srt.models import kimi_k3_rocm_quant
 from sglang.srt.models.kimi_k3 import _is_unquantized_mergeable
 from sglang.srt.models.kimi_k3_rocm_quant import (

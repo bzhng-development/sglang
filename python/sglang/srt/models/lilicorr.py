@@ -10,11 +10,11 @@ from torch import nn
 from sglang.kernels.ops.speculative.lilicorr import lilicorr_sample_path
 from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.layers.linear import LinearBase, ReplicatedLinear
-from sglang.srt.layers.quantization.fp4_utils import get_fp4_gemm_runner_backend
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.modelopt.fp4 import (
     ModelOptFp4LinearMethod,
     ModelOptNvFp4A16LinearMethod,
 )
+from sglang.srt.layers.quantization.ops.fp4_dispatch import get_fp4_gemm_runner_backend
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.models.dflash import DFlashDraftModel
 from sglang.srt.runtime_context import get_parallel

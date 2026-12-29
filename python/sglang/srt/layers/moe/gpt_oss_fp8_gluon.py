@@ -18,7 +18,7 @@ def _require(condition: bool, message: str) -> None:
 
 
 def _is_per_tensor_fp8(quant_method) -> bool:
-    from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     return (
         isinstance(quant_method, Fp8MoEMethod)

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.configs.shared_experts import SharedExpertsConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 from sglang.srt.runtime_context import (
     get_context,
     get_flags,

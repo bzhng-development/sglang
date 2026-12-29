@@ -20,12 +20,12 @@ from transformers import DeepseekV3Config
 
 from sglang.srt.layers.linear import LinearBase
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.linear import (
     UnquantizedEmbeddingMethod,
     UnquantizedLinearMethod,
 )
 from sglang.srt.layers.vocab_parallel_embedding import VocabParallelEmbedding
-from sglang.srt.model_loader import loader
+from sglang.srt.model_loader import quantization
 from sglang.srt.models.dflash import DFlashDraftModel
 from sglang.srt.models.kimi_k25_eagle3 import Eagle3DeepseekV2ForCausalLM
 from sglang.srt.models.registry import ModelRegistry
@@ -103,15 +103,17 @@ def _predict(model_class, hf_config, loader_quant_config):
     """``built_quant_config`` for ``model_class`` over a loader config."""
     with (
         patch.object(
-            loader, "_get_quantization_config", return_value=loader_quant_config
+            quantization, "build_quant_config", return_value=loader_quant_config
         ),
         patch.object(
-            loader,
+            quantization,
             "get_model_architecture",
             return_value=(model_class, model_class.__name__),
         ),
     ):
-        return loader.built_quant_config(SimpleNamespace(hf_config=hf_config), None)
+        return quantization.built_quant_config(
+            SimpleNamespace(hf_config=hf_config), None
+        )
 
 
 class _ContextTestCase(CustomTestCase):

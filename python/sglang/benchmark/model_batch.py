@@ -86,9 +86,9 @@ from sglang.srt.hardware_backend.mlx.runtime import use_mlx
 from sglang.srt.hf_transformers import get_tokenizer
 from sglang.srt.layers.dp_attention import require_mlp_sync, require_mlp_tp_gather
 from sglang.srt.layers.moe import initialize_moe_config
-from sglang.srt.layers.quantization.fp4_utils import initialize_fp4_gemm_config
-from sglang.srt.layers.quantization.fp8_utils import initialize_fp8_gemm_config
-from sglang.srt.layers.quantization.unquant import initialize_bf16_gemm_config
+from sglang.srt.layers.quantization.dense.bf16 import initialize_bf16_gemm_config
+from sglang.srt.layers.quantization.ops.fp4_dispatch import initialize_fp4_gemm_config
+from sglang.srt.layers.quantization.ops.fp8_dispatch import initialize_fp8_gemm_config
 from sglang.srt.managers.req import Req
 from sglang.srt.managers.schedule_batch import ScheduleBatch
 from sglang.srt.managers.scheduler_components.dp_attn import prepare_mlp_sync_batch_raw

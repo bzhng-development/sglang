@@ -19,10 +19,8 @@ from sglang.kernels.arch import current_arch
 from sglang.srt.layers.moe import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
-from sglang.srt.layers.quantization.quark.schemes import quark_w4a4_mxfp4_moe
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
-    QuarkW4A4MXFp4MoE,
-)
+from sglang.srt.layers.quantization.quark import w4a4_mxfp4_moe
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import QuarkW4A4MXFp4MoE
 from sglang.srt.utils import is_hip
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase
@@ -99,14 +97,14 @@ def _to_rank_local(topk_ids: torch.Tensor, rank: int) -> torch.Tensor:
 def _w4a16_enabled_on(arch: str) -> bool:
     props = SimpleNamespace(gcnArchName=arch)
     with mock.patch("torch.cuda.get_device_properties", return_value=props):
-        return importlib.reload(quark_w4a4_mxfp4_moe)._use_triton_w4a16
+        return importlib.reload(w4a4_mxfp4_moe)._use_triton_w4a16
 
 
 @unittest.skipUnless(is_hip(), "needs a ROCm build")
 class TestQuarkMxfp4MoeW4A16Gate(unittest.TestCase):
     def setUp(self):
         # Re-import with the real device so later tests see the real gate.
-        self.addCleanup(importlib.reload, quark_w4a4_mxfp4_moe)
+        self.addCleanup(importlib.reload, w4a4_mxfp4_moe)
 
     def test_gfx942_uses_the_w4a16_path(self):
         # gfx942 (CDNA3) has no FP4 MoE kernel, so it joins consumer RDNA on W4A16.
@@ -146,9 +144,9 @@ class TestQuarkMxfp4MoeW4A16RowOrder(CustomTestCase):
             w13_weight=SimpleNamespace(shape=(NUM_EXPERTS, 2 * 768, 6144 // 2))
         )
         with (
-            mock.patch.object(quark_w4a4_mxfp4_moe, "_arch", "gfx942"),
+            mock.patch.object(w4a4_mxfp4_moe, "_arch", "gfx942"),
             mock.patch.object(
-                quark_w4a4_mxfp4_moe,
+                w4a4_mxfp4_moe,
                 "batch_invariant_or_deterministic",
                 return_value=False,
             ),
@@ -166,7 +164,7 @@ class TestQuarkMxfp4MoeW4A16RowOrder(CustomTestCase):
         self.assertEqual(len(logged), 1)
         self.assertIn("interleaved", logged[0])
         # The order the weight processing names today is not what declines a layer.
-        _, logged = self._prepared(quark_w4a4_mxfp4_moe._W4A16_W13_ROWS)
+        _, logged = self._prepared(w4a4_mxfp4_moe._W4A16_W13_ROWS)
         self.assertNotIn("w13 rows", " ".join(logged))
 
 
@@ -175,7 +173,7 @@ class TestQuarkMxfp4MoeW4A16RowOrder(CustomTestCase):
 )
 class TestQuarkMxfp4MoeW4A16ExpertParallel(unittest.TestCase):
     def setUp(self):
-        patcher = mock.patch.object(quark_w4a4_mxfp4_moe, "_use_triton_w4a16", True)
+        patcher = mock.patch.object(w4a4_mxfp4_moe, "_use_triton_w4a16", True)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.weights = _random_weights(seed=0)
@@ -317,7 +315,7 @@ class TestQuarkMxfp4MoeW4A16SmallBatchKernel(CustomTestCase):
     def test_only_batches_up_to_the_row_limit_take_the_kernel(self):
         scheme, layer = self._covered()
         self.assertIsNotNone(scheme._w4a16_experts)
-        limit = quark_w4a4_mxfp4_moe._W4A16_EXPERTS_GFX942_MAX_ROWS
+        limit = w4a4_mxfp4_moe._W4A16_EXPERTS_GFX942_MAX_ROWS
         small, large = self._batch(limit), self._batch(limit + 1)
 
         with self._kernel_calls() as kernel:
@@ -384,7 +382,7 @@ class TestQuarkMxfp4MoeW4A16SmallBatchKernel(CustomTestCase):
             with (
                 self.subTest(case=name),
                 mock.patch.object(
-                    quark_w4a4_mxfp4_moe,
+                    w4a4_mxfp4_moe,
                     "batch_invariant_or_deterministic",
                     return_value=deterministic,
                 ),

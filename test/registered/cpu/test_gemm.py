@@ -7,8 +7,9 @@ import torch.nn as nn
 
 from sglang.kernels.ops.gemm import fp8_scaled_mm_cpu
 from sglang.kernels.ops.quantization import fp8_linear_prepack_cpu
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.utils import requantize_with_max_scale
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.ops.weights import requantize_with_max_scale
 from sglang.srt.model_executor.cpu_graph_runner import register_fake_ops
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.cpu_test_utils import (

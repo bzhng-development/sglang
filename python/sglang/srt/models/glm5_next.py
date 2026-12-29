@@ -82,15 +82,16 @@ from sglang.srt.layers.moe.utils import (
     is_moe_input_scattered_across_dp_ranks,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.fp8_utils import (
-    cutlass_fp8_supported,
-    use_triton_w8a8_fp8_kernel,
-)
-from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.vision import (
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,
+)
+from sglang.srt.layers.quantization.matching import is_layer_skipped
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+    cutlass_fp8_supported,
+    use_triton_w8a8_fp8_kernel,
 )
 from sglang.srt.layers.radix_linear_attention import RadixLinearAttention
 from sglang.srt.layers.rotary_embedding import get_rope
@@ -2051,7 +2052,7 @@ class Glm5NextForConditionalGeneration(nn.Module):
 
     @staticmethod
     def _quark_mxfp4_shared_fusion_disable_reason(text_config, quant_config):
-        from sglang.srt.layers.quantization.quark.utils import (
+        from sglang.srt.layers.quantization.quark.conversion import (
             deep_compare,
             should_ignore_layer,
         )

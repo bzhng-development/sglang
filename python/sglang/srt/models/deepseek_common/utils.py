@@ -150,8 +150,12 @@ def is_wint4afp8_or_wint4a16_config(
     if quant_config.get_name() == "w4afp8":
         return True
 
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsConfig,
+    )
+    from sglang.srt.layers.quantization.compressed_tensors.select import (
+        is_wint4abf16,
+        is_wint4afp8,
     )
 
     if not isinstance(quant_config, CompressedTensorsConfig):
@@ -162,9 +166,11 @@ def is_wint4afp8_or_wint4a16_config(
         weight_quant = scheme.get("weights")
         input_quant = scheme.get("input_activations")
         scheme_format = scheme.get("format")
-        if quant_config._is_wint4afp8(
+        if scheme_format is None:
+            scheme_format = quant_config.quant_format
+        if is_wint4afp8(weight_quant, input_quant, scheme_format) or is_wint4abf16(
             weight_quant, input_quant, scheme_format
-        ) or quant_config._is_wint4abf16(weight_quant, input_quant, scheme_format):
+        ):
             return True
     return False
 

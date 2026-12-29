@@ -20,7 +20,7 @@ from sglang.srt.distributed.device_communicators.vocab_gather import make_vocab_
 from sglang.srt.environ import envs
 from sglang.srt.layers.linear import ReplicatedLinear
 from sglang.srt.layers.logits_processor import should_apply_lm_head_quant_method
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.bf16 import (
     sm12x_bf16_lm_head,
     sm12x_bf16_lm_head_applies,
 )
@@ -113,7 +113,7 @@ def _mxfp8_weight_matmul(
 ) -> torch.Tensor:
     from flashinfer import mm_mxfp8, mxfp8_quantize
 
-    from sglang.srt.layers.quantization.batch_invariant_quant import (
+    from sglang.srt.layers.quantization.ops.batch_invariant import (
         use_flashinfer_bi_quantizers,
     )
 

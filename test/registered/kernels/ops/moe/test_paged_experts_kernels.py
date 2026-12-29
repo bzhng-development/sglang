@@ -1538,11 +1538,11 @@ class TestFusedHostCopyMarlin(CustomTestCase):
     FORMAT = "nvfp4"
 
     def setUp(self):
-        from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
-        from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+        from sglang.srt.layers.quantization.marlin.fp4 import (
             prepare_moe_mxfp4_layer_for_marlin,
             prepare_moe_nvfp4_layer_for_marlin,
         )
+        from sglang.srt.layers.quantization.marlin.utils import marlin_make_workspace
         from sglang.test.test_marlin_utils import (
             make_mxfp4_weight_and_ref,
             make_nvfp4_weight_and_ref,

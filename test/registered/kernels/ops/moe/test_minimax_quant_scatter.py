@@ -26,7 +26,7 @@ from sglang.srt.layers.moe.moe_runner.deep_gemm import (
     pre_permute_standard_to_deep_gemm,
 )
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.ue8m0 import (
     quant_weight_ue8m0,
     transform_scale_ue8m0,
 )

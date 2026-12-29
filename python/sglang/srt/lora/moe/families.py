@@ -82,9 +82,7 @@ CONFIG_QUANTIZATIONS = (*_CONFIG_FAMILIES, _COMPRESSED_TENSORS, "modelopt_mixed"
 
 def _compressed_tensors_family(model_config: ModelConfig) -> str | None:
     """Return a family only if all config groups agree on a supported FP8 format."""
-    from sglang.srt.model_loader.checkpoint_quantization import (
-        resolve_checkpoint_quant_spec,
-    )
+    from sglang.srt.configs.checkpoint_quantization import resolve_checkpoint_quant_spec
 
     spec = resolve_checkpoint_quant_spec(model_config.hf_config)
     if spec is None:
@@ -121,7 +119,7 @@ def family_of_config(model_config: ModelConfig) -> str | None:
 
 
 def family_of_layer(base_layer: FusedMoE) -> str:
-    from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+    from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 
     quant_method = base_layer.quant_method
     if isinstance(quant_method, UnquantizedFusedMoEMethod):
@@ -136,7 +134,7 @@ def family_of_layer(base_layer: FusedMoE) -> str:
     # FP16 would fail silently: Marlin takes half, but the stage buffers are BF16.
     if base_layer.params_dtype != torch.bfloat16:
         raise NotImplementedError("Quantized MoE LoRA requires BF16 activations.")
-    from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     if isinstance(quant_method, Fp8MoEMethod):
         # Expert metadata takes precedence over the dense FP8 format.
@@ -157,24 +155,22 @@ def family_of_layer(base_layer: FusedMoE) -> str:
                 "MoE LoRA on FP8 requires resident float8_e4m3fn weights"
             )
         return "fp8"
-    from sglang.srt.layers.quantization.modelopt_quant import (
+    from sglang.srt.layers.quantization.modelopt.fp4_moe import (
         ModelOptNvFp4FusedMoEMethod,
     )
 
     if isinstance(quant_method, ModelOptNvFp4FusedMoEMethod):
         return "nvfp4"
-    from sglang.srt.layers.quantization.mxfp4_marlin_moe import (
-        Mxfp4MarlinMoEMethod,
-    )
+    from sglang.srt.layers.quantization.mxfp4.marlin import Mxfp4MarlinMoEMethod
 
     if isinstance(quant_method, Mxfp4MarlinMoEMethod):
         return "mxfp4"
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsFusedMoEMethod,
     )
 
     if isinstance(quant_method, CompressedTensorsFusedMoEMethod):
-        from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8_moe import (
+        from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe import (
             CompressedTensorsW8A8Fp8MoE,
         )
 
@@ -186,7 +182,7 @@ def family_of_layer(base_layer: FusedMoE) -> str:
                 f"this layer's scheme is {type(scheme).__name__}"
             )
         return _COMPRESSED_TENSORS_FP8_FAMILIES[scheme.weight_quant.strategy]
-    from sglang.srt.layers.quantization.w8a8_fp8 import W8A8FP8MoEMethod
+    from sglang.srt.layers.quantization.fp8.channel import W8A8FP8MoEMethod
 
     if isinstance(quant_method, W8A8FP8MoEMethod):
         return "fp8_channel"

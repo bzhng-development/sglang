@@ -15,7 +15,7 @@ def _layer(
     in_f: int, out_f: int, bias: bool, params_dtype: torch.dtype = torch.bfloat16
 ):
     from sglang.multimodal_gen.runtime.layers.linear import RowParallelLinear
-    from sglang.multimodal_gen.runtime.layers.quantization.mxfp8 import MXFP8Config
+    from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8 import MXFP8Config
 
     return RowParallelLinear(
         in_f,

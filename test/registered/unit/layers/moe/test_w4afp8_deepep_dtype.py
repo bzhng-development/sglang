@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.layers.moe.token_dispatcher.deepep import DeepEPLLDispatchOutput
-from sglang.srt.layers.quantization import w4afp8
+from sglang.srt.layers.quantization.fp8 import w4afp8
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 

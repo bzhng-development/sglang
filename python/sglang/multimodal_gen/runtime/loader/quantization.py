@@ -14,42 +14,41 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     LinearBase,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization import (
-    QuantizationConfig,
-    get_quantization_config,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.layers.quantization.comfy.fp8 import ComfyFp8Config
 from sglang.multimodal_gen.runtime.layers.quantization.comfy.nvfp4 import (
     ComfyNvfp4Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
-    ConvRotInt8Config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a4_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a4_config import (
     KitchenW4A4Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a8_config import (
     KitchenW4A8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.mxfp8 import MXFP8Config
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
+    ConvRotInt8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8 import MXFP8Config
+from sglang.multimodal_gen.runtime.layers.quantization.registry import config_type
 from sglang.multimodal_gen.runtime.layers.vocab_parallel_embedding import (
     UnquantizedEmbeddingMethod,
     VocabParallelEmbedding,
 )
 from sglang.multimodal_gen.runtime.utils.logging_utils import init_logger
+from sglang.srt.configs.checkpoint_quantization import (
+    canonicalize_modelopt_quant_algo,
+    resolve_checkpoint_quant_spec,
+    unwrap_modelopt_quant_config,
+)
 from sglang.srt.layers.linear import LinearBase as SrtLinearBase
-from sglang.srt.layers.modelopt_utils import canonicalize_modelopt_quant_algo
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.linear import (
     UnquantizedEmbeddingMethod as SrtUnquantizedEmbeddingMethod,
 )
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.linear import (
     UnquantizedLinearMethod as SrtUnquantizedLinearMethod,
 )
 from sglang.srt.layers.vocab_parallel_embedding import (
     VocabParallelEmbedding as SrtVocabParallelEmbedding,
-)
-from sglang.srt.model_loader.checkpoint_quantization import (
-    resolve_checkpoint_quant_spec,
 )
 from sglang.srt.model_loader.post_load import stage_module_for_post_load
 from sglang.srt.utils import is_npu
@@ -480,19 +479,15 @@ def resolve_comfy_checkpoint_quantization(
 def normalize_flat_modelopt_quant_config(
     quant_cfg: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """Fill required diffusers fields for flat ModelOpt component configs."""
+    """Flatten a ModelOpt component config and fill the fields diffusers requires."""
     if not isinstance(quant_cfg, dict) or quant_cfg.get("quant_method") != "modelopt":
         return quant_cfg
 
-    quant_algo = str(
-        quant_cfg.get("quant_algo")
-        or quant_cfg.get("quantization", {}).get("quant_algo")
-        or ""
-    ).upper()
+    normalized = unwrap_modelopt_quant_config(quant_cfg)
+    quant_algo = str(normalized.get("quant_algo") or "").upper()
     if not quant_algo:
         return quant_cfg
 
-    normalized = dict(quant_cfg)
     normalized.setdefault("quant_type", quant_algo)
     return normalized
 
@@ -559,11 +554,7 @@ def _resolve_quant_method_name(quant_cfg: dict) -> str:
     if quant_method not in modelopt_methods:
         return quant_method
 
-    quant_algo = (
-        quant_cfg.get("quant_algo")
-        or quant_cfg.get("quantization", {}).get("quant_algo")
-        or ""
-    ).upper()
+    quant_algo = (quant_cfg.get("quant_algo") or "").upper()
     if quant_method != "modelopt" and not quant_algo:
         # Preserve explicit legacy configs that select the backend directly.
         # When an algorithm is present below, validate that it agrees.
@@ -602,7 +593,7 @@ def _load_quant_cls(quant_cfg: dict):
     quant_method = _resolve_quant_method_name(quant_cfg)
     if not quant_method:
         raise ValueError("Missing quant_method in quantization config.")
-    return get_quantization_config(quant_method)
+    return config_type(quant_method)
 
 
 def find_quant_modelslim_config(model_config, component_model_path):
@@ -675,7 +666,7 @@ def handle_fp8_metadata_format(quant_config_dict):
 def _get_serialized_quant_config(
     file_path: str, quant_config_dict: dict
 ) -> Optional[QuantizationConfig]:
-    from sglang.multimodal_gen.runtime.layers.quantization.rowwise_fp8 import (
+    from sglang.multimodal_gen.runtime.layers.quantization.fp8.rowwise import (
         FP8_FORMAT,
         build_rowwise_fp8_config_from_metadata,
     )
@@ -743,6 +734,7 @@ def get_quant_config_from_safetensors_metadata(
 
     if not quant_config_dict:
         return None
+    quant_config_dict = unwrap_modelopt_quant_config(quant_config_dict)
 
     quant_config = _get_serialized_quant_config(file_path, quant_config_dict)
     if quant_config is not None:
@@ -970,7 +962,7 @@ def build_nvfp4_config_from_safetensors_list(
     )
 
     try:
-        quant_cls = get_quantization_config("modelopt_fp4")
+        quant_cls = config_type("modelopt_fp4")
         checkpoint_uses_swizzled_scales = (
             checkpoint_uses_packed_qkv or checkpoint_uses_comfy_quant
         )

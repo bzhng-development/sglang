@@ -700,7 +700,7 @@ def slice_gemm(
 ) -> torch.Tensor:
     """``x @ weight.T`` for this rank's row block of a TP-sharded weight: the
     sharded MoE front's [block | gate_up] (fp32 out) and the up_proj slice."""
-    from sglang.srt.layers.quantization.unquant import get_bf16_gemm_backend
+    from sglang.srt.layers.quantization.dense.bf16 import get_bf16_gemm_backend
     from sglang.srt.model_executor.runner_utils.capture_mode import (
         get_is_capture_mode,
     )

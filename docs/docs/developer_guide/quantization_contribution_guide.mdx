@@ -16,7 +16,7 @@ Follow the architecture proposed in [Quantization Modifications](https://github.
 - **Scheme**: owns quantized weight creation, weight loading, post-processing, and quantized layer wiring for Linear, MoE, embedding, or other module types.
 - **Backend kernel**: wraps hardware-specific execution, layout conversion, kernel selection, and kernel calls for GPU (CUDA/HIP/XPU), NPU, or other backends.
 
-Avoid putting config parsing, weight loading, and backend kernel calls in a single monolithic file. If a method needs multiple formats or backends, add a package under `python/sglang/srt/layers/quantization/<method>/` and split schemes into `schemes/`.
+Avoid putting config parsing, weight loading, and backend kernel calls in a single monolithic file. If a method needs multiple formats or backends, add a package under `python/sglang/srt/layers/quantization/<method>/` with one module per scheme.
 
 ## Recommended File Layout
 
@@ -24,15 +24,22 @@ Use this layout for a quantization method that has multiple schemes or backend-s
 
 ```text
 python/sglang/srt/layers/quantization/<method>/
-  __init__.py
-  <method>.py
-  schemes/
-    __init__.py
-    <method>_scheme.py
-    <method>_linear.py
-    <method>_moe.py
-    <method>_<variant>.py
+  config.py
+  linear.py
+  moe.py
+  <scheme>.py
+  <scheme>_moe.py
 ```
+
+These directories have no `__init__.py`: import a class from the module that defines it, such as `quantization.awq.config`. Importing the `quantization` package itself loads no method.
+
+Code shared by several methods has its own home:
+
+- `base.py`: the config and method base classes.
+- `matching.py`: matching layer names against ignore lists and fused modules.
+- `ops/`: shared kernel dispatch, packing, and dequantization.
+- `dense/`: unquantized linear and MoE layers.
+- `kv/`: KV cache quantization.
 
 Backend kernels should live under the hardware backend they target:
 
@@ -45,10 +52,10 @@ Keep shared method selection in the quantization package and keep backend import
 
 ## Adding or Refactoring a Quantization Method
 
-1. Define the config entry point and register it through `python/sglang/srt/layers/quantization/registry.py` when needed.
-2. Add explicit scheme selection helpers such as `get_linear_scheme` and `get_moe_scheme`.
+1. Define the config class and add its `"<module>:<class>"` entry to `python/sglang/srt/layers/quantization/registry.py`. The registry imports the module only when the method is used, and `--quantization` takes its choices from the registry.
+2. Add explicit scheme selection helpers such as `get_linear_scheme` and `get_moe_scheme`. If the method can leave a linear layer unquantized, override `is_linear_unquantized(prefix)` with a check that builds no layer.
 3. Move layer-specific weight creation and weight loading into scheme classes.
-4. Move GPU (CUDA/HIP/XPU), NPU, or other hardware kernel calls into backend kernel modules.
+4. Move GPU (CUDA/HIP/XPU), NPU, or other hardware kernel calls into backend kernel modules. Set `requires_weight_loader_v2` on a linear method whose weights need the v2 loader, and `supports_embedding` on a method that implements embedding lookup.
 5. Keep Linear, MoE, embedding, and non-linear module handling explicit. Do not assign a Linear quantization method to a module type that needs different semantics.
 6. Preserve compatibility for existing quantized checkpoints and runtime flags.
 7. Validate both config parsing and execution paths touched by the change using existing tests or model launches; add a new unit test only if it meets [`.claude/rules/unit-test-admission.md`](https://github.com/sgl-project/sglang/blob/main/.claude/rules/unit-test-admission.md), and register hardware-specific tests on their own backend suite rather than `base-a-test-cpu`.

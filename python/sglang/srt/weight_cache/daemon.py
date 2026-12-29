@@ -393,9 +393,15 @@ class WeightCacheDaemon:
         )
 
         from sglang.srt.layers.moe import initialize_moe_config
-        from sglang.srt.layers.quantization.fp4_utils import initialize_fp4_gemm_config
-        from sglang.srt.layers.quantization.fp8_utils import initialize_fp8_gemm_config
-        from sglang.srt.layers.quantization.unquant import initialize_bf16_gemm_config
+        from sglang.srt.layers.quantization.dense.bf16 import (
+            initialize_bf16_gemm_config,
+        )
+        from sglang.srt.layers.quantization.ops.fp4_dispatch import (
+            initialize_fp4_gemm_config,
+        )
+        from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+            initialize_fp8_gemm_config,
+        )
         from sglang.srt.model_executor.model_runner_components.load_model_utils import (
             prepare_model_config_for_construction,
         )

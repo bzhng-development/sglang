@@ -17,27 +17,25 @@ from sglang.srt.layers.linear import (
     MergedColumnParallelLinear,
     RowParallelLinear,
 )
-from sglang.srt.layers.quantization.gptq.gptq import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.gptq.config import (
     GPTQConfig,
     GPTQLinearMethod,
     GPTQMarlinConfig,
     GPTQMarlinLinearMethod,
 )
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.marlin.utils import (
     check_marlin_supports_layer,
     verify_marlin_supports_layer,
 )
-from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Config, MoeWNA16Method
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.utils import (
+from sglang.srt.layers.quantization.wna16.dynamic import (
     get_dynamic_override,
     validate_quant_param_compatibility,
 )
+from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Config, MoeWNA16Method
 from sglang.srt.model_loader.auto_loader import WeightsMapper
-from sglang.srt.model_loader.weight_utils import (
-    get_quant_config,
-    inspect_safetensors_tensor_names,
-)
+from sglang.srt.model_loader.quantization import quant_config_from_checkpoint
+from sglang.srt.model_loader.weight_utils import inspect_safetensors_tensor_names
 from sglang.srt.models.qwen3_5 import (
     Qwen3_5ForCausalLM,
     Qwen3_5ForConditionalGeneration,
@@ -339,7 +337,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
             }
         )
         with patch(
-            "sglang.srt.layers.quantization.marlin_utils.verify_marlin_supports_layer",
+            "sglang.srt.layers.quantization.marlin.utils.verify_marlin_supports_layer",
             wraps=verify_marlin_supports_layer,
         ) as mock_verify:
             skipped = dyn_config.get_quant_method(
@@ -358,7 +356,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
             )
 
     def test_checkpoint_manifest_drives_gptq_unquant_init(self):
-        """End-to-end get_quant_config detects dense vs quantized shards from safetensors metadata (#38854)."""
+        """End-to-end quant_config_from_checkpoint detects dense vs quantized shards from safetensors metadata (#38854)."""
         # Case 1: #38854-style checkpoint whose `dynamic` omits `in_proj_b`/`in_proj_a`,
         # while `model.safetensors.index.json` stores them as BF16 `.weight`.
         quant_dict = {
@@ -392,7 +390,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
                 is_draft_model=False,
                 is_draft_quantization_explicit=False,
             )
-            quant_config = get_quant_config(
+            quant_config = quant_config_from_checkpoint(
                 model_config, LoadConfig(), Qwen3_5ForCausalLM.packed_modules_mapping
             )
 
@@ -473,7 +471,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
                 is_draft_model=False,
                 is_draft_quantization_explicit=False,
             )
-            file_cfg = get_quant_config(
+            file_cfg = quant_config_from_checkpoint(
                 model_config, LoadConfig(), Qwen3_5ForCausalLM.packed_modules_mapping
             )
             tensor_names = inspect_safetensors_tensor_names(model_path)
@@ -599,7 +597,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
             prefix="model.layers.0.linear_attn.in_proj_ba",
         )
         with patch(
-            "sglang.srt.layers.quantization.gptq.schemes.gptq_marlin.verify_marlin_supported"
+            "sglang.srt.layers.quantization.gptq.marlin.verify_marlin_supported"
         ):
             quant_ba = MergedColumnParallelLinear(
                 input_size=256,
@@ -670,7 +668,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
             with (
                 self.subTest(cpu_mode=cpu_mode),
                 patch(
-                    "sglang.srt.layers.quantization.gptq.schemes.gptq_linear.GPTQLinearScheme._init_kernel",
+                    "sglang.srt.layers.quantization.gptq.linear.GPTQLinearScheme._init_kernel",
                     return_value=SimpleNamespace(),
                 ),
                 patch("sglang.srt.models.qwen3_5._is_cpu", cpu_mode),
@@ -711,7 +709,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
         # Direct _load_fused_module_from_checkpoint check on CPU with qzeros (Qwen3Next path)
         with (
             patch(
-                "sglang.srt.layers.quantization.gptq.schemes.gptq_linear.GPTQLinearScheme._init_kernel",
+                "sglang.srt.layers.quantization.gptq.linear.GPTQLinearScheme._init_kernel",
                 return_value=SimpleNamespace(),
             ),
             patch("sglang.srt.layers.linear._is_cpu", True),
@@ -786,7 +784,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
             )
 
         with patch(
-            "sglang.srt.layers.quantization.moe_wna16.GPTQMarlinConfig.is_gptq_marlin_compatible",
+            "sglang.srt.layers.quantization.wna16.moe.GPTQMarlinConfig.is_gptq_marlin_compatible",
             return_value=True,
         ):
             marlin_cfg = _make_wna16_gptq_config()
@@ -809,7 +807,7 @@ class TestQwen35GdnGptqUnquantFallback(CustomTestCase):
             )
 
         with patch(
-            "sglang.srt.layers.quantization.moe_wna16.get_device_capability",
+            "sglang.srt.layers.quantization.wna16.moe.get_device_capability",
             return_value=(8, 0),
         ):
             awq_cfg = MoeWNA16Config.from_config(

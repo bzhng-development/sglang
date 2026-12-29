@@ -25,7 +25,7 @@ def uses_stage_local_draft_weights() -> bool:
 
 
 def stage_local_draft_weight_mapper():
-    from sglang.srt.layers.quantization.modelslim.modelslim import (
+    from sglang.srt.layers.quantization.modelslim.names import (
         remap_dspark_weight_name_npu,
     )
 

@@ -17,7 +17,7 @@ from sglang.kernels.ops.speculative.verify_sampling import (
 )
 from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
 from sglang.srt.layers.dp_attention import get_dp_tp_group
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.layers.sampler import top_p_normalize_probs_torch
 from sglang.srt.layers.sampling_renorm import (
     min_p_renorm_prob,

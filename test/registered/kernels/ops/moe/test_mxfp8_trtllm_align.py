@@ -5,16 +5,11 @@ from types import SimpleNamespace
 
 import torch
 
-# Import quantization before flashinfer_trtllm; the reverse is a circular import.
-# isort: off
-from sglang.srt.layers.quantization import fp8  # noqa: F401
 from sglang.srt.layers.moe.moe_runner.flashinfer_trtllm import (
     _align_mxfp8_moe_weights,
     align_mxfp8_moe_weights_for_flashinfer_trtllm,
     clear_mxfp8_shuffle_index_cache,
 )
-
-# isort: on
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.test_utils import CustomTestCase
 

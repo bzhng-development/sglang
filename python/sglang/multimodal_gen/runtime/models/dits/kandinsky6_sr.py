@@ -24,9 +24,7 @@ from sglang.multimodal_gen.runtime.distributed.parallelism.sequence import (
     tail_attn_meta,
 )
 from sglang.multimodal_gen.runtime.layers.layernorm import LayerNormScaleShift
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.loader.utils import get_param_names_mapping
 from sglang.multimodal_gen.runtime.managers.memory_managers.layerwise.mixin import (
     LayerwiseOffloadableModuleMixin,

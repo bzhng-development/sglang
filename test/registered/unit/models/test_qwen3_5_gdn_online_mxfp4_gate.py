@@ -7,10 +7,8 @@ from unittest.mock import patch
 import torch
 
 from sglang.srt.layers.dp_attention import initialize_dp_attention_flags
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4 import (
-    AiterMxfp4OnlineLinearMethod,
-)
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4 import AiterMxfp4OnlineLinearMethod
 from sglang.srt.models import qwen3_5
 from sglang.srt.runtime_context import SpawnRanks, publish, reset_context
 from sglang.srt.server_args import ServerArgs

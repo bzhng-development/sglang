@@ -1,4 +1,3 @@
-# Adapted from https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/quantization/modelopt_quant.py
 """Configs for serialized ModelOpt FP8 and NVFP4 diffusion checkpoints."""
 
 from __future__ import annotations

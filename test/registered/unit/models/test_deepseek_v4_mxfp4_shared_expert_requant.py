@@ -2,7 +2,9 @@ import unittest
 
 import torch
 
-from sglang.srt.layers.quantization.fp8_utils import quantize_block_fp8_weight_to_mxfp4
+from sglang.srt.layers.quantization.ops.fp8_cast import (
+    quantize_block_fp8_weight_to_mxfp4,
+)
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 

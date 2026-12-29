@@ -5,13 +5,13 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.multimodal_gen.runtime.layers.quantization import (
-    MIXED_PRECISION_FORMATS,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.mixed_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.precision.mixed import (
     MixedPrecisionConfig,
     PrecisionRule,
     parse_precision_rules,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+    MIXED_PRECISION_FORMATS,
 )
 
 _FORMATS = MIXED_PRECISION_FORMATS
@@ -42,7 +42,7 @@ def _stub_quantization_config(format_name: str):
 
 def _build_config(base_format: str, rules, ignored_layers=None):
     with patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.get_quantization_config",
+        "sglang.multimodal_gen.runtime.layers.quantization.precision.mixed.config_type",
         side_effect=_stub_quantization_config,
     ):
         return MixedPrecisionConfig(
@@ -157,11 +157,12 @@ class TestResolvedPlanCounts(unittest.TestCase):
         layer = torch.nn.Linear(8, 8)
 
         with patch(
-            "sglang.multimodal_gen.runtime.layers.linear.LinearBase", torch.nn.Linear
+            "sglang.multimodal_gen.runtime.layers.quantization.precision.mixed.LinearBase",
+            torch.nn.Linear,
         ):
             config.get_quant_method(layer, "proj_out")
         with self.assertLogs(
-            "sglang.multimodal_gen.runtime.layers.quantization.mixed_precision"
+            "sglang.multimodal_gen.runtime.layers.quantization.precision.mixed"
         ) as logs:
             config.log_resolved_plan()
 

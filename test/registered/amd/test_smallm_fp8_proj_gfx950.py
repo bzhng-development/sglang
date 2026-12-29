@@ -23,9 +23,7 @@ def _off():
 
 
 def _per_token_scheme():
-    from sglang.srt.layers.quantization.quark.schemes.quark_w8a8_fp8 import (
-        QuarkW8A8Fp8,
-    )
+    from sglang.srt.layers.quantization.quark.w8a8_fp8 import QuarkW8A8Fp8
 
     return QuarkW8A8Fp8(
         {"qscheme": "per_channel"}, {"qscheme": "per_channel", "is_dynamic": True}
@@ -42,9 +40,9 @@ class TestSmallMFp8ProjGfx950(CustomTestCase):
         from sglang.kernels.ops.quantization.fp8_kernel import (
             per_token_group_quant_fp8,
         )
-        from sglang.srt.layers.quantization import fp8_utils
+        from sglang.srt.layers.quantization.ops import fp8_linear
 
-        cls.fp8_utils, cls.quant = fp8_utils, staticmethod(per_token_group_quant_fp8)
+        cls.fp8_linear, cls.quant = fp8_linear, staticmethod(per_token_group_quant_fp8)
         torch.manual_seed(0)
         # packed GDN in_proj, attention qkv_proj, GDN out_proj / attention o_proj at TP4 then TP2; max M sent to
         # the new kernel
@@ -63,14 +61,14 @@ class TestSmallMFp8ProjGfx950(CustomTestCase):
 
     def linear(self, x, w, s):
         x, xs = x if isinstance(x, tuple) else (x, None)
-        return self.fp8_utils.apply_fp8_linear(
+        return self.fp8_linear.apply_fp8_linear(
             x, w, s, input_scale=xs, use_per_token_if_dynamic=True
         )
 
     def run_counted(self, *thunks):
-        calls, real = [], self.fp8_utils.smallm_fp8_gemm
+        calls, real = [], self.fp8_linear.smallm_fp8_gemm
         with patch.object(
-            self.fp8_utils,
+            self.fp8_linear,
             "smallm_fp8_gemm",
             lambda *a, **k: calls.append(1) or real(*a, **k),
         ):
@@ -167,7 +165,7 @@ class TestSmallMFp8ProjGfx950(CustomTestCase):
 
     def test_quark_row_linear_takes_producer_tuple(self):
         from sglang.srt.layers.linear import RowParallelLinear
-        from sglang.srt.layers.quantization.quark.quark import QuarkLinearMethod
+        from sglang.srt.layers.quantization.quark.config import QuarkLinearMethod
         from sglang.srt.runtime_context import get_context, get_parallel
         from sglang.test.layer_ut_utils import init_single_process_dist
 

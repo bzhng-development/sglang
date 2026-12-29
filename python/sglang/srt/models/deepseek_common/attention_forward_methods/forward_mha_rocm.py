@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING
 import torch
 
 from sglang.kernels.ops.attention.mla_qk_prep import concat_and_cast_mha_k_triton
-from sglang.srt.layers.dcp import all_gather_kv_cache_for_mha_extend
-from sglang.srt.layers.layer_boundary import get_attn_tp_context
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
     emit_transposed_bpreshuffle_scale,
     materialize_bpreshuffle_fp8_scale_tuple,
     view_aiter_fused_rms_transposed_fp8_scale_tuple,
 )
+from sglang.srt.layers.dcp import all_gather_kv_cache_for_mha_extend
+from sglang.srt.layers.layer_boundary import get_attn_tp_context
 from sglang.srt.mem_cache.memory_pool import KVWriteLoc
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_context import (
@@ -56,9 +56,9 @@ _use_mla_kv_rows = _use_aiter_gfx95 or (_use_aiter and _is_gfx1250_supported)
 
 if _use_aiter_gfx95:
     from aiter.ops.triton.fused_fp8_quant import fused_rms_fp8_group_quant
+    from aiter.ops.triton.fused_mxfp4_quant import fused_rms_mxfp4_quant
 
     from sglang.kernels.ops.quantization.fp8_kernel import fp8_dtype
-    from sglang.srt.layers.quantization.rocm_mxfp4_utils import fused_rms_mxfp4_quant
 
 
 class DeepseekMHARocmForwardMixin:

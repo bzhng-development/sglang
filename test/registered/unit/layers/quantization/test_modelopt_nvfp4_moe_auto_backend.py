@@ -23,8 +23,10 @@ from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.utils import (
     MoeRunnerBackend,
 )
-from sglang.srt.layers.quantization import modelopt_quant
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptNvFp4FusedMoEMethod
+from sglang.srt.layers.quantization.modelopt import fp4 as modelopt_fp4
+from sglang.srt.layers.quantization.modelopt import fp4_moe
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
+from sglang.srt.layers.quantization.ops import fp4_dispatch
 from sglang.test.test_utils import CustomTestCase
 
 
@@ -43,9 +45,9 @@ def _device(
         explicitly_set = live is not MoeRunnerBackend.AUTO
     with (
         _worker_gpu(capability, tp_ep, device_0_capability),
-        mock.patch.object(modelopt_quant, "get_moe_runner_backend", return_value=live),
+        mock.patch.object(fp4_moe, "get_moe_runner_backend", return_value=live),
         mock.patch.object(
-            modelopt_quant,
+            fp4_moe,
             "is_moe_runner_backend_explicit",
             return_value=explicitly_set,
         ),
@@ -67,13 +69,13 @@ def _worker_gpu(
     parallel = SimpleNamespace(tp_size=tp_ep[0], moe_ep_size=tp_ep[1])
     capabilities = {0: device_0_capability or capability, 1: capability}
     with (
-        mock.patch.object(modelopt_quant, "get_platform", return_value=platform),
-        mock.patch.object(modelopt_quant, "get_parallel", return_value=parallel),
-        mock.patch.object(modelopt_quant, "is_cuda", return_value=True),
-        mock.patch.object(modelopt_quant, "get_cuda_version", return_value=(12, 8)),
-        mock.patch.object(modelopt_quant.torch.cuda, "current_device", return_value=1),
+        mock.patch.object(fp4_moe, "get_platform", return_value=platform),
+        mock.patch.object(fp4_moe, "get_parallel", return_value=parallel),
+        mock.patch.object(fp4_moe, "is_cuda", return_value=True),
+        mock.patch.object(fp4_moe, "get_cuda_version", return_value=(12, 8)),
+        mock.patch.object(fp4_moe.torch.cuda, "current_device", return_value=1),
         mock.patch.object(
-            modelopt_quant,
+            fp4_dispatch,
             "get_device_capability",
             side_effect=lambda device_id=0: capabilities[device_id],
         ),
@@ -91,7 +93,7 @@ def _method(
 
 def _create_runner(method: ModelOptNvFp4FusedMoEMethod) -> MoeRunnerBackend:
     """Run create_moe_runner and return the backend it built MoeRunner with."""
-    with mock.patch.object(modelopt_quant, "MoeRunner") as runner:
+    with mock.patch.object(fp4_moe, "MoeRunner") as runner:
         method.create_moe_runner(
             SimpleNamespace(),
             MoeRunnerConfig(
@@ -132,11 +134,11 @@ def _create_layer(
             else _device(capability, live, explicitly_set=explicitly_set)
         ),
         mock.patch.object(
-            modelopt_quant, "get_offloader", return_value=modelopt_quant.NoopOffloader()
+            fp4_moe, "get_offloader", return_value=fp4_moe.NoopOffloader()
         ),
     ):
         method = ModelOptNvFp4FusedMoEMethod(
-            modelopt_quant.ModelOptFp4Config(
+            modelopt_fp4.ModelOptFp4Config(
                 is_checkpoint_nvfp4_serialized=True, group_size=16
             )
         )
@@ -163,11 +165,9 @@ def _process_until_weight_prep(
     """Run process_weights_after_loading up to its backend weight prep, which
     needs FlashInfer, and stop there with _ReachedWeightPrep."""
     with (
+        mock.patch.object(fp4_moe, "get_moe_a2a_backend", return_value=_a2a("none")),
         mock.patch.object(
-            modelopt_quant, "get_moe_a2a_backend", return_value=_a2a("none")
-        ),
-        mock.patch.object(
-            modelopt_quant, "_use_nvfp4_dispatch", side_effect=_ReachedWeightPrep
+            fp4_moe, "_use_nvfp4_dispatch", side_effect=_ReachedWeightPrep
         ),
     ):
         method.process_weights_after_loading(layer)
@@ -179,12 +179,10 @@ def _process_until_marlin_prep(
     """Run process_weights_after_loading up to the Marlin weight prep, which
     needs CUDA, and stop there with _ReachedWeightPrep; return the prep mock."""
     with (
+        mock.patch.object(fp4_moe, "get_moe_a2a_backend", return_value=_a2a("none")),
+        mock.patch.object(fp4_moe, "_use_nvfp4_dispatch", return_value=False),
         mock.patch.object(
-            modelopt_quant, "get_moe_a2a_backend", return_value=_a2a("none")
-        ),
-        mock.patch.object(modelopt_quant, "_use_nvfp4_dispatch", return_value=False),
-        mock.patch.object(
-            modelopt_quant,
+            fp4_moe,
             "prepare_moe_nvfp4_layer_for_marlin",
             side_effect=_ReachedWeightPrep,
         ) as prep,
@@ -235,7 +233,7 @@ class TestNvFp4MoeAutoBackend(CustomTestCase):
             with self.subTest(capability=capability, w4a16=is_w4a16, tp_ep=tp_ep):
                 with (
                     _device(capability, MoeRunnerBackend.AUTO, tp_ep),
-                    mock.patch.object(modelopt_quant.logger, "warning_once") as warn,
+                    mock.patch.object(fp4_moe.logger, "warning_once") as warn,
                 ):
                     method = _method(is_w4a16)
                     runner = _create_runner(method)
@@ -313,10 +311,10 @@ class TestNvFp4MoeAutoBackend(CustomTestCase):
         layer), under auto or an explicit flashinfer_cutlass, unless an
         offloader registers them by name before loading."""
         for live, offloader, allocated in (
-            (MoeRunnerBackend.AUTO, modelopt_quant.NoopOffloader(), False),
+            (MoeRunnerBackend.AUTO, fp4_moe.NoopOffloader(), False),
             (
                 MoeRunnerBackend.FLASHINFER_CUTLASS,
-                modelopt_quant.NoopOffloader(),
+                fp4_moe.NoopOffloader(),
                 False,
             ),
             (MoeRunnerBackend.AUTO, mock.Mock(), True),
@@ -325,12 +323,10 @@ class TestNvFp4MoeAutoBackend(CustomTestCase):
             with self.subTest(live=live.value, offloader=type(offloader).__name__):
                 with (
                     _device((12, 0), live),
-                    mock.patch.object(
-                        modelopt_quant, "get_offloader", return_value=offloader
-                    ),
+                    mock.patch.object(fp4_moe, "get_offloader", return_value=offloader),
                 ):
                     method = ModelOptNvFp4FusedMoEMethod(
-                        modelopt_quant.ModelOptFp4Config(
+                        modelopt_fp4.ModelOptFp4Config(
                             is_checkpoint_nvfp4_serialized=True, group_size=16
                         )
                     )

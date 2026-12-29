@@ -16,8 +16,8 @@ from sglang.srt.batch_invariant_ops import (
     enable_batch_invariant_mode,
     is_batch_invariant_mode_enabled,
 )
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops import fp8_linear as fp8_utils
+from sglang.srt.layers.quantization.ops.fp8_linear import (
     apply_fp8_linear,
     apply_fp8_linear_bmm_flashinfer,
 )

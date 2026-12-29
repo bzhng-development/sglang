@@ -14,9 +14,7 @@ from sglang.srt.layers.moe.fused_moe_triton import moe_align_block_size
 from sglang.srt.layers.moe.fused_moe_triton.fused_marlin_moe import fused_marlin_moe
 from sglang.srt.layers.moe.topk import TopK, TopKOutputFormat
 from sglang.srt.layers.moe.utils import MoeRunnerBackend, initialize_moe_config
-from sglang.srt.layers.quantization.marlin_utils_fp4 import (
-    prepare_moe_nvfp4_layer_for_marlin,
-)
+from sglang.srt.layers.quantization.marlin.fp4 import prepare_moe_nvfp4_layer_for_marlin
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_context import ForwardContext, forward_context
 from sglang.srt.model_executor.forward_mode import ForwardMode
@@ -594,7 +592,7 @@ def _dequant_mxfp4_reference(packed, scales):
 @pytest.mark.skipif(not is_sm90_supported(), reason="Hopper MXFP4 decode tile")
 @pytest.mark.parametrize("m", [1, 4])
 def test_mxfp4_tp8_gate_decode(m):
-    from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+    from sglang.srt.layers.quantization.marlin.fp4 import (
         _permute_moe_fp4_scales_for_marlin,
         _repack_moe_fp4_weight_for_marlin,
         mxfp4_marlin_process_scales,
@@ -686,10 +684,10 @@ def test_mxfp4_tp8_gate_decode(m):
 @pytest.mark.parametrize("tp_rank", [0, 7])
 def test_mxfp4_tp8_load_before_padding(tp_rank):
     from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-    from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+    from sglang.srt.layers.quantization.marlin.fp4 import (
         prepare_moe_mxfp4_layer_for_marlin,
     )
-    from sglang.srt.layers.quantization.mxfp4_marlin_moe import Mxfp4MarlinMoEMethod
+    from sglang.srt.layers.quantization.mxfp4.marlin import Mxfp4MarlinMoEMethod
 
     torch.manual_seed(325 + tp_rank)
     e, h, intermediate, tp, m = 2, 256, 288, 8, 4

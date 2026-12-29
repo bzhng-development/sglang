@@ -22,7 +22,7 @@ from sglang.srt.layers.moe.expert_pack import (
     ExpertPackStore,
     KimiGGMLExpertPackStore,
 )
-from sglang.srt.layers.quantization.expert_pack import (
+from sglang.srt.layers.quantization.gguf.expert_pack import (
     ExpertPackConfig,
     _clamped_swiglu,
 )

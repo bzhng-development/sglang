@@ -25,11 +25,11 @@ from sglang.srt.layers.conv import Conv2dLayer
 from sglang.srt.layers.dp_attention import is_dp_attention_enabled
 from sglang.srt.layers.linear import ReplicatedLinear
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config
-from sglang.srt.layers.quantization.quark.quark import QuarkConfig
-from sglang.srt.layers.quantization.vision import resolve_vision_quant_config
-from sglang.srt.layers.quantization.w8a8_int8 import W8A8Int8Config
+from sglang.srt.layers.quantization.fp8.vision import resolve_vision_quant_config
+from sglang.srt.layers.quantization.int8.channel import W8A8Int8Config
+from sglang.srt.layers.quantization.modelslim.config import ModelSlimConfig
+from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
+from sglang.srt.layers.quantization.quark.config import QuarkConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.managers.mm_utils import (
     general_mm_embed_routine,

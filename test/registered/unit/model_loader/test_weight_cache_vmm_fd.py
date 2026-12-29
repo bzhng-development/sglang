@@ -976,7 +976,7 @@ class TestLoadedModelKeepsItsMappings(CustomTestCase):
             mock.patch.object(ipc_loader, "_LOADED_MODEL_TRANSPORTS", []) as retained,
             mock.patch.object(ipc_loader, "_initialize_model", return_value=skeleton),
             mock.patch(
-                "sglang.srt.model_loader.loader._get_quantization_config",
+                "sglang.srt.model_loader.loader.build_quant_config",
                 return_value=None,
             ),
             mock.patch.object(

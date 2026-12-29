@@ -73,7 +73,7 @@ def test_matches_unfused_across_thread_transitions(quant: bool):
     from sglang.kernels.ops.layernorm.mhc_post_split_h import mhc_post_split_h
 
     if quant:  # defined only on Blackwell
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.layers.quantization.ops.fp8_block import (
             flashinfer_mxfp8_quantize,
         )
 

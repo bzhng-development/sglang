@@ -113,7 +113,7 @@ def _build_mock_layer(num_experts, hidden, inter, fixtures):
 
 
 def _build_method(num_experts, hidden, inter, precision):
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
     method = Mxfp4MoEMethod.__new__(Mxfp4MoEMethod)
     method._fi_kernel = "trtllm_sm100"
@@ -154,7 +154,7 @@ def _build_flashinfer_mxfp4_runner(num_experts, hidden, inter):
 
 @pytest.mark.parametrize("use_mega_moe", [False, True])
 def test_create_moe_runner_handles_flashinfer_for_megamoe(monkeypatch, use_mega_moe):
-    import sglang.srt.layers.quantization.mxfp4 as mxfp4_mod
+    import sglang.srt.layers.quantization.mxfp4.moe as mxfp4_mod
     from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
     from sglang.srt.layers.moe.utils import MoeRunnerBackend
 
@@ -225,7 +225,7 @@ def _quant_input(x, precision, hidden_size):
             x_quant, x_scale = per_token_group_quant(x, group_size=32, scale_ue8m0=True)
             x_scale = x_scale.view(torch.float8_e4m3fn)
         else:
-            from sglang.srt.layers.quantization.fp8_utils import (
+            from sglang.srt.layers.quantization.ops.fp8_block import (
                 flashinfer_mxfp8_quantize,
             )
 

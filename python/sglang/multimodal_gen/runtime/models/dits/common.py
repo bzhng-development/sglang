@@ -14,7 +14,7 @@ from sglang.kernels.ops.diffusion.layout.head_group_copy_triton import (
     contiguous_strided_rows,
 )
 from sglang.multimodal_gen.runtime.distributed import get_world_size
-from sglang.multimodal_gen.runtime.layers.quantization.convrot.jit import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.kernels import (
     apply_convrot_int8_shared_input,
     convrot_int8_shares_input,
 )

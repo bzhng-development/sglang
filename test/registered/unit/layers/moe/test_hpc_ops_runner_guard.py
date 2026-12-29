@@ -43,15 +43,15 @@ def test_direct_kernel_quant_method_rejected_when_hpc_ops_requested(
     from sglang.srt.layers.moe.fused_moe_triton.layer import (
         _validate_hpc_ops_quant_method,
     )
-    from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
-    from sglang.srt.layers.quantization.w4afp8 import W4AFp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.w4afp8 import W4AFp8MoEMethod
 
     _moe_flags.runner_backend = MoeRunnerBackend.HPC_OPS
     with pytest.raises(ValueError, match="hpc_ops"):
         _validate_hpc_ops_quant_method(object.__new__(W4AFp8MoEMethod))
     # The methods the hpc_ops runner supports pass.
     _validate_hpc_ops_quant_method(object.__new__(Fp8MoEMethod))
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
     _validate_hpc_ops_quant_method(object.__new__(Mxfp4MoEMethod))
     # Without hpc_ops requested, any quant method passes.
@@ -60,7 +60,7 @@ def test_direct_kernel_quant_method_rejected_when_hpc_ops_requested(
 
 
 def _fp8_method(**overrides):
-    from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     values = {
         "activation_scheme": "dynamic",
@@ -120,7 +120,7 @@ def test_deepep_v2_quant_contract_accepts_unquantized_bf16(_moe_flags):
         _deepep_v2_experts_are_fp8,
         _validate_deepep_v2_quant_method,
     )
-    from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+    from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 
     _moe_flags.a2a_backend = MoeA2ABackend.DEEPEP_V2
     method = object.__new__(UnquantizedFusedMoEMethod)
@@ -133,7 +133,7 @@ def test_deepep_v2_quant_contract_rejects_incompatible_methods(_moe_flags):
     from sglang.srt.layers.moe.fused_moe_triton.layer import (
         _validate_deepep_v2_quant_method,
     )
-    from sglang.srt.layers.quantization.w4afp8 import W4AFp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.w4afp8 import W4AFp8MoEMethod
 
     _moe_flags.a2a_backend = MoeA2ABackend.DEEPEP_V2
     with pytest.raises(ValueError, match=W4AFp8MoEMethod.__name__):
@@ -144,7 +144,7 @@ def test_deepep_v2_quant_contract_does_not_affect_other_backends(_moe_flags):
     from sglang.srt.layers.moe.fused_moe_triton.layer import (
         _validate_deepep_v2_quant_method,
     )
-    from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+    from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 
     _moe_flags.a2a_backend = MoeA2ABackend.DEEPEP
     _validate_deepep_v2_quant_method(object.__new__(UnquantizedFusedMoEMethod))

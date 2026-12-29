@@ -32,7 +32,7 @@ def _make_layer(weight: torch.Tensor):
 
 
 def _block_config():
-    from sglang.srt.layers.quantization.fp8 import Fp8Config
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
 
     return Fp8Config(is_checkpoint_fp8_serialized=True, weight_block_size=[128, 128])
 
@@ -40,7 +40,7 @@ def _block_config():
 def _make_block_checkpoint_layer(weight: torch.Tensor, logical_widths=None):
     """A bare ``LinearBase`` holding a block-FP8 weight and its scales, as loaded
     from a checkpoint; returns the layer and the exactly dequantized weight."""
-    from sglang.srt.layers.quantization.fp8_utils import per_block_cast_to_fp8
+    from sglang.srt.layers.quantization.ops.ue8m0 import per_block_cast_to_fp8
 
     qweight, scale = per_block_cast_to_fp8(weight)
     layer = _make_layer(qweight)
@@ -52,7 +52,8 @@ def _make_block_checkpoint_layer(weight: torch.Tensor, logical_widths=None):
 
 
 def _method(config=None):
-    from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
+    from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
     return Fp8LinearMethod(config or Fp8Config())
 
@@ -76,7 +77,8 @@ class TestXPUFp8W8A16Dispatch(CustomTestCase):
     def _backends(self, device_supported: bool):
         import sgl_kernel
 
-        from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
         layer = _make_layer(torch.empty(64, 64, dtype=torch.bfloat16))
         configs = {

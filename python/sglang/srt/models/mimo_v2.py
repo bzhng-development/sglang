@@ -75,12 +75,12 @@ from sglang.srt.layers.moe.utils import (
     sum_post_experts_output,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
-    Mxfp4FlashinferTrtllmMoEMethod,
-)
-from sglang.srt.layers.quantization.vision import (
+from sglang.srt.layers.quantization.fp8.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,
+)
+from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
+    Mxfp4FlashinferTrtllmMoEMethod,
 )
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope

@@ -213,8 +213,8 @@ class TestKtRoutedScaling(CustomTestCase):
             )
 
     def _ct_nvfp4_cutlass_scheme(self):
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-            compressed_tensors_w4a4_nvfp4_moe as ct_nvfp4,
+        from sglang.srt.layers.quantization.compressed_tensors import (
+            w4a4_nvfp4_moe as ct_nvfp4,
         )
 
         # The scheme refuses to build off Blackwell and reads its backend at init.
@@ -273,8 +273,9 @@ class TestKtRoutedScaling(CustomTestCase):
         from sglang.srt.layers.moe.fused_moe_triton.layer import (
             _fuses_routed_scaling_factor_in_topk,
         )
-        from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
-        from sglang.srt.layers.quantization.gguf import GGUFConfig, GGUFMoEMethod
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
+        from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+        from sglang.srt.layers.quantization.gguf.gguf import GGUFConfig, GGUFMoEMethod
 
         with self._cpu_tp1():
             gpu = Fp8MoEMethod(
@@ -302,11 +303,9 @@ class TestKtRoutedScaling(CustomTestCase):
         from sglang.srt.layers.moe.fused_moe_triton.layer import (
             _fuses_routed_scaling_factor_in_topk,
         )
+        from sglang.srt.layers.quantization.compressed_tensors import config as ct
         from sglang.srt.layers.quantization.compressed_tensors import (
-            compressed_tensors as ct,
-        )
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-            compressed_tensors_w4a4_nvfp4_moe as ct_nvfp4,
+            w4a4_nvfp4_moe as ct_nvfp4,
         )
 
         backend = MoeRunnerBackend.FLASHINFER_CUTLASS
@@ -385,7 +384,7 @@ class TestKtRoutedScaling(CustomTestCase):
         from sglang.srt.layers.moe.fused_moe_triton.layer import (
             _fuses_routed_scaling_factor_in_topk,
         )
-        from sglang.srt.layers.quantization import mxfp4
+        from sglang.srt.layers.quantization.mxfp4 import moe as mxfp4
 
         cases = [
             (MoeRunnerBackend.MARLIN, MoeA2ABackend.NONE, True),

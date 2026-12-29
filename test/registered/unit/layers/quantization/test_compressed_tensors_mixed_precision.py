@@ -18,10 +18,10 @@ from pathlib import Path
 
 import torch
 
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.utils import (
+from sglang.srt.layers.quantization.compressed_tensors.matching import (
     check_equal_or_regex_match,
     should_ignore_layer,
 )
@@ -543,7 +543,7 @@ class TestNestedConfigGroupsAndW4AFP8(CustomTestCase):
             qc.get_linear_scheme(torch.nn.Linear(1, 1), GATE_PROJ)
 
     def test_w4afp8_moe_rejects_unsupported_weights(self):
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+        from sglang.srt.layers.quantization.compressed_tensors.w4a8_fp8_moe import (
             CompressedTensorsW4AFP8MoE,
         )
 
@@ -624,9 +624,13 @@ class TestNestedConfigGroupsAndW4AFP8(CustomTestCase):
             RowParallelLinear,
         )
         from sglang.srt.layers.moe import MoeRunnerBackend, MoeRunnerConfig
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+        from sglang.srt.layers.quantization.compressed_tensors.w4a8_fp8 import (
             CompressedTensorsW4AFP8,
+        )
+        from sglang.srt.layers.quantization.compressed_tensors.w4a8_fp8_moe import (
             CompressedTensorsW4AFP8MoE,
+        )
+        from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
             CompressedTensorsW8A8Fp8,
         )
         from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead

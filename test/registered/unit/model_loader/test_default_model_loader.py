@@ -3,7 +3,6 @@ import os
 import tempfile
 import unittest
 from contextlib import nullcontext
-from itertools import product
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -13,12 +12,7 @@ import torch
 import sglang.srt.model_loader.loader as loader_mod
 from sglang.srt.beam_search.trie_config import TRIE_OUTPUT_HEAD_FILENAME
 from sglang.srt.configs.load_config import LoadConfig, LoadFormat
-from sglang.srt.model_loader.loader import (
-    DefaultModelLoader,
-    LayeredModelLoader,
-    ModelOptModelLoader,
-    PreshardedModelLoader,
-)
+from sglang.srt.model_loader.loader import DefaultModelLoader, PreshardedModelLoader
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -280,14 +274,12 @@ class TestDefaultModelLoader(CustomTestCase):
                     lambda _: events.append("postprocess")
                 )
                 model.named_modules.return_value = [("layer", module)]
-                model_config = SimpleNamespace(modelopt_quant=None, dtype=torch.float32)
+                model_config = SimpleNamespace(dtype=torch.float32)
                 resolved_source = SimpleNamespace(source=object())
 
                 with (
                     patch.object(loader_mod, "is_cuda_alike", return_value=False),
-                    patch.object(
-                        loader_mod, "_get_quantization_config", return_value=None
-                    ),
+                    patch.object(loader_mod, "build_quant_config", return_value=None),
                     patch.object(loader_mod, "_initialize_model", return_value=model),
                     patch.object(
                         loader_mod,
@@ -332,105 +324,33 @@ class TestDefaultModelLoader(CustomTestCase):
                 )
 
 
-def _shard_loaders():
-    return (
-        (LoadFormat.SHARDED_STATE, loader_mod.ShardedStateLoader),
-        (LoadFormat.PRESHARDED, loader_mod.PreshardedModelLoader),
-    )
-
-
-class TestModelOptLoaderSelection(CustomTestCase):
-    def test_explicit_shard_formats_override_modelopt_loader_selection(self):
-        """ModelOpt auto-selection must not intercept processed-shard formats."""
-        for quantization in (
-            "modelopt",
-            "modelopt_fp8",
-            "modelopt_fp4",
-            "modelopt_mixed",
-        ):
-            for load_format, expected_loader in _shard_loaders():
-                with self.subTest(quantization=quantization, load_format=load_format):
-                    model_config = SimpleNamespace(
-                        quantization=quantization, _is_already_quantized=lambda: True
-                    )
-                    loader = loader_mod.get_model_loader(
-                        LoadConfig(load_format=load_format), model_config
-                    )
-                    self.assertIsInstance(loader, expected_loader)
-
-    def test_shard_selection_preserves_modelopt_workflows(self):
-        """Raw sources need calibration; processed shards do not, even with export."""
+class TestModelOptCheckpointMetadata(CustomTestCase):
+    def test_nested_text_config_metadata(self):
+        """Metadata on the text config describes a serialized checkpoint."""
         from transformers import PretrainedConfig
 
-        from sglang.srt.configs.model_config import ModelConfig
+        from sglang.srt.model_loader.quantization import quant_config_from_checkpoint
 
         with tempfile.TemporaryDirectory() as directory:
-            config = ModelConfig.__new__(ModelConfig)
-            config.model_path = directory
-            config.revision = None
-            config.quantization = "modelopt_fp8"
-            for serialized, workflow, (load_format, shard_loader) in product(
-                (False, True),
-                (
-                    None,
-                    "modelopt_export_path",
-                    "modelopt_checkpoint_restore_path",
-                    "modelopt_checkpoint_save_path",
-                ),
-                _shard_loaders(),
-            ):
-                with self.subTest(
-                    serialized=serialized, workflow=workflow, format=load_format
-                ):
-                    # Use the real checkpoint-metadata detector, not a boolean stub.
-                    config.hf_config = PretrainedConfig()
-                    if serialized:
-                        config.hf_config.quantization_config = {
+            config = SimpleNamespace(
+                model_path=directory,
+                revision=None,
+                quantization="modelopt_fp8",
+                is_draft_model=False,
+                hf_config=PretrainedConfig(
+                    text_config=PretrainedConfig(
+                        quantization_config={
                             "quant_method": "modelopt",
                             "quant_algo": "FP8",
                         }
-                    kwargs = (
-                        {workflow: os.path.join(directory, "out")} if workflow else {}
                     )
-                    loader = loader_mod.get_model_loader(
-                        LoadConfig(load_format=load_format, **kwargs), config
-                    )
-                    self.assertIsInstance(
-                        loader, shard_loader if serialized else ModelOptModelLoader
-                    )
-
-    def test_nested_metadata_matches_quant_config_loading(self):
-        """Text-only quant metadata must not send processed shards to calibration."""
-        from transformers import PretrainedConfig
-
-        from sglang.srt.configs.model_config import ModelConfig
-        from sglang.srt.model_loader.weight_utils import get_quant_config
-
-        with tempfile.TemporaryDirectory() as directory:
-            config = ModelConfig.__new__(ModelConfig)
-            config.model_path = directory
-            config.revision = None
-            config.quantization = "modelopt_fp8"
-            config.is_draft_model = False
-            config.hf_config = PretrainedConfig(
-                text_config=PretrainedConfig(
-                    quantization_config={
-                        "quant_method": "modelopt",
-                        "quant_algo": "FP8",
-                    }
-                )
+                ),
             )
-            quant_config = get_quant_config(config, LoadConfig(), {})
-            self.assertTrue(quant_config.is_checkpoint_fp8_serialized)
-            for load_format, expected in _shard_loaders():
-                with self.subTest(load_format=load_format):
-                    loader = loader_mod.get_model_loader(
-                        LoadConfig(load_format=load_format), config
-                    )
-                    self.assertIsInstance(loader, expected)
+            quant_config = quant_config_from_checkpoint(config, LoadConfig(), {})
+        self.assertTrue(quant_config.is_checkpoint_fp8_serialized)
 
-    def test_shard_selection_uses_checkpoint_revision(self):
-        """A pinned cached export must agree with config parsing, not query main."""
+    def test_sidecar_is_read_at_the_checkpoint_revision(self):
+        """A pinned cached export is read at its own revision, not at main."""
         from transformers import PretrainedConfig
 
         from sglang.srt.configs.model_config import ModelConfig
@@ -453,61 +373,16 @@ class TestModelOptLoaderSelection(CustomTestCase):
             config = ModelConfig.__new__(ModelConfig)
             config.model_path = "test-org/fp8-model"
             config.quantization = "modelopt_fp8"
-            config.hf_config = PretrainedConfig()
-            for revision, serialized in (
-                (commit, True),
-                ("fp8-export", True),
-                (None, False),
+            for revision, method in (
+                (commit, "modelopt_fp8"),
+                ("fp8-export", "modelopt_fp8"),
+                (None, None),
             ):
-                config.revision = revision
-                parsed = config._parse_quant_hf_config()
-                self.assertEqual(parsed is not None, serialized)
-                for load_format, shard_loader in _shard_loaders():
-                    with self.subTest(revision=revision, load_format=load_format):
-                        loader = loader_mod.get_model_loader(
-                            LoadConfig(load_format=load_format), config
-                        )
-                        self.assertIsInstance(
-                            loader, shard_loader if serialized else ModelOptModelLoader
-                        )
-
-            # A cache miss online must ask the Hub about the same revision too.
-            config.revision = "remote-export"
-            with (
-                self.subTest(online=True),
-                patch("huggingface_hub.constants.HF_HUB_OFFLINE", False),
-                patch(
-                    "huggingface_hub.HfApi.file_exists",
-                    side_effect=lambda *args, revision=None: (
-                        revision == "remote-export"
-                    ),
-                ),
-            ):
-                self.assertIsInstance(
-                    loader_mod.get_model_loader(
-                        LoadConfig(load_format=LoadFormat.SHARDED_STATE), config
-                    ),
-                    loader_mod.ShardedStateLoader,
-                )
-
-    def test_every_modelopt_quantization_selects_the_modelopt_loader(self):
-        """Without an explicit shard format, retain the ModelOpt loader."""
-        for quantization in (
-            "modelopt",
-            "modelopt_fp8",
-            "modelopt_fp4",
-            "modelopt_mixed",
-        ):
-            with self.subTest(quantization=quantization):
-                model_config = SimpleNamespace(
-                    quantization=quantization,
-                    hf_config=SimpleNamespace(architectures=["LlamaForCausalLM"]),
-                    _is_already_quantized=lambda: True,
-                )
-                self.assertIsInstance(
-                    loader_mod.get_model_loader(LoadConfig(), model_config),
-                    ModelOptModelLoader,
-                )
+                with self.subTest(revision=revision):
+                    config.revision = revision
+                    config.hf_config = PretrainedConfig()
+                    parsed = config._parse_quant_hf_config() or {}
+                    self.assertEqual(parsed.get("quant_method"), method)
 
 
 class TestModelOptFp8ProcessedShards(CustomTestCase):
@@ -515,7 +390,7 @@ class TestModelOptFp8ProcessedShards(CustomTestCase):
     def _model(is_gated, intermediate):
         from sglang.srt.layers.moe import MoeRunnerBackend
         from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
-        from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp8MoEMethod
+        from sglang.srt.layers.quantization.modelopt.fp8 import ModelOptFp8MoEMethod
 
         model = torch.nn.Module()
         layer = model.experts = torch.nn.Module()
@@ -560,7 +435,6 @@ class TestModelOptFp8ProcessedShards(CustomTestCase):
                 revision=None,
                 dtype=torch.float32,
                 quantization="modelopt_fp8",
-                _is_already_quantized=lambda: True,
                 is_lm_only=False,
             )
             loader = loader_mod.get_model_loader(
@@ -568,7 +442,7 @@ class TestModelOptFp8ProcessedShards(CustomTestCase):
             )
             with (
                 get_parallel().override(tp_rank=0, tp_size=1, pp_rank=0),
-                patch.object(loader_mod, "_get_quantization_config", return_value=None),
+                patch.object(loader_mod, "build_quant_config", return_value=None),
                 patch.object(loader_mod, "_initialize_model", return_value=model),
             ):
                 return loader.load_model(
@@ -685,7 +559,7 @@ class TestModelOptFp8ProcessedShards(CustomTestCase):
                 tp_rank=0, tp_size=1, pp_rank=0, pp_size=1, world_group=None
             ),
             patch.object(loader_mod, "is_cuda_alike", return_value=False),
-            patch.object(loader_mod, "_get_quantization_config", return_value=None),
+            patch.object(loader_mod, "build_quant_config", return_value=None),
             patch.object(loader_mod, "_initialize_model", side_effect=initialize_model),
         ):
             model_config = SimpleNamespace(
@@ -693,7 +567,6 @@ class TestModelOptFp8ProcessedShards(CustomTestCase):
                 revision=None,
                 dtype=torch.float32,
                 quantization="modelopt_fp8",
-                _is_already_quantized=lambda: True,
                 is_draft_model=False,
                 hf_config=SimpleNamespace(),
             )
@@ -811,11 +684,6 @@ class TestOverrideLoadFormatExtraConfigFiltering(CustomTestCase):
             download_dir=None,
             model_loader_extra_config='{"enable_gds": false, "num_threads": 4}',
             remote_instance_weight_loader_backend=None,
-            modelopt_quant=None,
-            modelopt_checkpoint_restore_path=None,
-            modelopt_checkpoint_save_path=None,
-            modelopt_export_path=None,
-            quantize_and_serve=False,
         )
         with patch.object(load_model_utils, "get_model", return_value=fake_model):
             draft_cfg = load_model_utils.build_model_selection_load_config("auto")
@@ -842,11 +710,6 @@ class TestOverrideLoadFormatExtraConfigFiltering(CustomTestCase):
             download_dir=None,
             model_loader_extra_config={"max_inflight_bytes": 1024, "num_threads": 2},
             remote_instance_weight_loader_backend=None,
-            modelopt_quant=None,
-            modelopt_checkpoint_restore_path=None,
-            modelopt_checkpoint_save_path=None,
-            modelopt_export_path=None,
-            quantize_and_serve=False,
         )
         with patch.object(load_model_utils, "get_model", return_value=fake_model):
             draft_cfg = load_model_utils.build_model_selection_load_config(
@@ -855,9 +718,7 @@ class TestOverrideLoadFormatExtraConfigFiltering(CustomTestCase):
         self.assertEqual(draft_cfg.model_loader_extra_config, {"num_threads": 2})
         DefaultModelLoader(draft_cfg)
 
-    def test_draft_presharded_and_layered_keep_max_inflight_bytes_from_auto_target(
-        self,
-    ):
+    def test_draft_presharded_keeps_max_inflight_bytes_from_auto_target(self):
         from sglang.srt.model_executor.model_runner_components import (
             load_model_utils,
         )
@@ -867,23 +728,15 @@ class TestOverrideLoadFormatExtraConfigFiltering(CustomTestCase):
             download_dir=None,
             model_loader_extra_config={"max_inflight_bytes": 1024, "num_threads": 2},
             remote_instance_weight_loader_backend=None,
-            modelopt_quant=None,
-            modelopt_checkpoint_restore_path=None,
-            modelopt_checkpoint_save_path=None,
-            modelopt_export_path=None,
-            quantize_and_serve=False,
         )
         with patch.object(load_model_utils, "get_model", return_value=fake_model):
             presharded_cfg = load_model_utils.build_model_selection_load_config(
                 "presharded"
             )
-            layered_cfg = load_model_utils.build_model_selection_load_config("layered")
 
         expected = {"max_inflight_bytes": 1024, "num_threads": 2}
         self.assertEqual(presharded_cfg.model_loader_extra_config, expected)
-        self.assertEqual(layered_cfg.model_loader_extra_config, expected)
         PreshardedModelLoader(presharded_cfg)
-        LayeredModelLoader(layered_cfg)
 
     def test_unknown_keys_still_rejected_on_draft_and_target(self):
         from sglang.srt.model_executor.model_runner_components import (
@@ -895,11 +748,6 @@ class TestOverrideLoadFormatExtraConfigFiltering(CustomTestCase):
             download_dir=None,
             model_loader_extra_config='{"enable_gds": false, "bogus_key": 1}',
             remote_instance_weight_loader_backend=None,
-            modelopt_quant=None,
-            modelopt_checkpoint_restore_path=None,
-            modelopt_checkpoint_save_path=None,
-            modelopt_export_path=None,
-            quantize_and_serve=False,
         )
         with patch.object(load_model_utils, "get_model", return_value=fake_model):
             draft_cfg = load_model_utils.build_model_selection_load_config("auto")
@@ -917,11 +765,6 @@ class TestOverrideLoadFormatExtraConfigFiltering(CustomTestCase):
             download_dir=None,
             model_loader_extra_config='{"enable_gds": false}',
             remote_instance_weight_loader_backend=None,
-            modelopt_quant=None,
-            modelopt_checkpoint_restore_path=None,
-            modelopt_checkpoint_save_path=None,
-            modelopt_export_path=None,
-            quantize_and_serve=False,
         )
         with patch.object(load_model_utils, "get_model", return_value=fake_model):
             target_cfg = load_model_utils.build_model_selection_load_config(None)

@@ -45,11 +45,13 @@ def _expert_slots(residents, num_experts):
 @unittest.skipUnless(is_npu(), "requires an Ascend NPU")
 class TestAscendFormat(CustomTestCase):
     def test_both_projections_select_the_format(self):
-        from sglang.srt.layers.quantization.modelslim.modelslim import (
+        from sglang.srt.layers.quantization.modelslim.config import (
             ModelSlimFusedMoEMethod,
         )
-        from sglang.srt.layers.quantization.modelslim.schemes import (
+        from sglang.srt.layers.quantization.modelslim.w4a4_int4_moe import (
             ModelSlimW4A4Int4MoE,
+        )
+        from sglang.srt.layers.quantization.modelslim.w8a8_int8_moe import (
             ModelSlimW8A8Int8MoE,
         )
 

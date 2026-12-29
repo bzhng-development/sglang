@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.modelopt.fp4 import (
     ModelOptFp4Config,
     ModelOptNvFp4EmbeddingMethod,
 )

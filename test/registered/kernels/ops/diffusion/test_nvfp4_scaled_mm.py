@@ -9,17 +9,17 @@ from sglang.kernels.ops.diffusion import (
     fused_scale_residual_norm_scale_shift,
     try_fused_scale_residual_norm_scale_shift_nvfp4,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt import (
-    config as diffusion_modelopt_quant,
-)
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp4Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
     ModelOptFp4LinearMethod,
+    _get_fp4_gemm_op,
     apply_nvfp4_gemm_prequantized,
     apply_nvfp4_gemm_swiglu_quant,
 )
 from sglang.multimodal_gen.runtime.platforms import current_platform
-from sglang.srt.layers.quantization.modelopt_quant import pad_nvfp4_weight
+from sglang.srt.layers.quantization.ops.nvfp4 import pad_nvfp4_weight
 from sglang.test.ci.ci_register import register_cuda_ci
 
 # B300 exercises the large projection bias epilogue. B200 checks its fallback.
@@ -196,7 +196,7 @@ def _set_diffusion_fp4_backend(
 
     current_platform.__class__.get_modelopt_flashinfer_fp4_backend.cache_clear()
     current_platform.__class__.get_modelopt_fp4_gemm_op.cache_clear()
-    diffusion_modelopt_quant._get_fp4_gemm_op.cache_clear()
+    _get_fp4_gemm_op.cache_clear()
 
 
 def _build_layer(

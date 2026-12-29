@@ -10,8 +10,10 @@ import torch
 
 from sglang.kernels.ops.gemm import try_sm120_fp8_linear
 from sglang.kernels.ops.quantization.fp8_kernel import static_quant_fp8
-from sglang.srt.layers.quantization import modelopt_quant
-from sglang.srt.layers.quantization.fp8_utils import apply_fp8_linear_bmm_flashinfer
+from sglang.srt.layers.quantization.modelopt import fp8 as modelopt_fp8
+from sglang.srt.layers.quantization.ops.fp8_linear import (
+    apply_fp8_linear_bmm_flashinfer,
+)
 from sglang.test.ci.ci_register import register_cuda_ci
 
 register_cuda_ci(est_time=12, stage="base-b", runner_config="1-gpu-small")
@@ -102,14 +104,14 @@ def test_deterministic_modelopt_fp8_preserves_cached_suffix(
 ):
     """Cold prefill and a shorter cache-hit batch must score identical rows."""
     monkeypatch.setattr(
-        modelopt_quant,
+        modelopt_fp8,
         "get_exec",
         lambda: SimpleNamespace(
             deterministic=SimpleNamespace(enable_deterministic_inference=True)
         ),
         raising=False,
     )
-    method = object.__new__(modelopt_quant.ModelOptFp8LinearMethod)
+    method = object.__new__(modelopt_fp8.ModelOptFp8LinearMethod)
     method.use_marlin = False
     method.use_sm120_fp8 = True
     method.cutlass_fp8_supported = True
@@ -134,7 +136,7 @@ def test_deterministic_modelopt_fp8_preserves_cached_suffix(
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
 def test_deterministic_fp8_graph_replay_with_bias_and_strided_input(dtype):
-    deterministic_linear = modelopt_quant.apply_fp8_linear_deterministic
+    deterministic_linear = modelopt_fp8.apply_fp8_linear_deterministic
     x, weight, weight_scale, input_scale = _make_inputs(6, 96, 80, seed=17)
     x = x.to(dtype).view(2, 3, 80).transpose(0, 1)
     bias = torch.randn(96, dtype=dtype, device="cuda")

@@ -26,11 +26,12 @@ from unittest import mock
 
 import torch
 
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.hardware_backend.gpu.quantization import fp8_aiter
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
     materialize_bpreshuffle_fp8_scale,
     view_aiter_fused_rms_transposed_fp8_scale,
 )
+from sglang.srt.layers.quantization.ops.fp8_dispatch import fp8_input_quant_format
 from sglang.srt.utils.device import is_gfx95_supported, is_hip
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase
@@ -44,7 +45,7 @@ _BLOCK = [128, 128]
 
 
 @unittest.skipUnless(
-    is_hip() and is_gfx95_supported() and fp8_utils._use_aiter_bpreshuffle_gfx95,
+    is_hip() and is_gfx95_supported() and fp8_aiter._use_aiter_bpreshuffle_gfx95,
     "dense bpreshuffle scale no-copy is a gfx95 (MI35X) + aiter + ROCm>=7.2 path",
 )
 class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
@@ -52,8 +53,8 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
     def setUpClass(cls):
         # These module globals only exist when aiter/gfx95 imports succeeded.
         for attr in ("aiter", "aiter_per1x128_quant"):
-            if not hasattr(fp8_utils, attr):
-                raise unittest.SkipTest(f"fp8_utils.{attr} unavailable (no aiter)")
+            if not hasattr(fp8_aiter, attr):
+                raise unittest.SkipTest(f"fp8_aiter.{attr} unavailable (no aiter)")
         cls.device = "cuda"  # torch maps "cuda" onto the ROCm HIP device
 
     def setUp(self):
@@ -65,13 +66,13 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
     # ---------------------------------------------------------- quant producer
 
     def test_quant_producer_scale_equivalence(self):
-        fp8 = fp8_utils.aiter.dtypes.fp8
+        fp8 = fp8_aiter.aiter.dtypes.fp8
         for m in (1, 2, 8, 16):
             with self.subTest(m=m):
                 x = self._rand_input(m)
 
                 # Original path: row-major emit + materialize.
-                q_f, s_f = fp8_utils.aiter_per1x128_quant(
+                q_f, s_f = fp8_aiter.aiter_per1x128_quant(
                     x, quant_dtype=fp8, transpose_scale=False
                 )
                 mat = materialize_bpreshuffle_fp8_scale(s_f)
@@ -89,7 +90,7 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
                 self.assertEqual(mat.stride(), (1, m))  # bpreshuffle column-major
 
                 # Optimized path: transposed emit + zero-copy view.
-                q_t, s_t = fp8_utils.aiter_per1x128_quant(
+                q_t, s_t = fp8_aiter.aiter_per1x128_quant(
                     x, quant_dtype=fp8, transpose_scale=True
                 )
                 nocopy = view_aiter_fused_rms_transposed_fp8_scale(s_t)
@@ -126,7 +127,7 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
 
     def test_dense_linear_paths_bit_exact(self):
         weight, weight_scale = self._make_weight()
-        real_quant = fp8_utils.aiter_per1x128_quant
+        real_quant = fp8_aiter.aiter_per1x128_quant
 
         def _row_major_quant(inp, **kwargs):
             # Force the pre-optimization behavior: emit the scale row-major.
@@ -143,17 +144,17 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
                 # route this coverage through Triton and void the equivalence check.
                 with (
                     mock.patch.object(
-                        fp8_utils,
+                        fp8_aiter,
                         "gemm_a8w8_blockscale_bpreshuffle",
-                        wraps=fp8_utils.gemm_a8w8_blockscale_bpreshuffle,
+                        wraps=fp8_aiter.gemm_a8w8_blockscale_bpreshuffle,
                     ) as spy_bpreshuffle,
                     mock.patch.object(
-                        fp8_utils,
+                        fp8_aiter,
                         "triton_gemm_a8w8_blockscale",
-                        wraps=fp8_utils.triton_gemm_a8w8_blockscale,
+                        wraps=fp8_aiter.triton_gemm_a8w8_blockscale,
                     ) as spy_triton,
                 ):
-                    out_new = fp8_utils.aiter_w8a8_block_fp8_linear(
+                    out_new = fp8_aiter.aiter_w8a8_block_fp8_linear(
                         x, weight, _BLOCK, weight_scale
                     )
                 spy_bpreshuffle.assert_called_once()
@@ -165,15 +166,15 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
                 # branch through the same public function and downstream GEMM.
                 with (
                     mock.patch.object(
-                        fp8_utils, "aiter_per1x128_quant", _row_major_quant
+                        fp8_aiter, "aiter_per1x128_quant", _row_major_quant
                     ),
                     mock.patch.object(
-                        fp8_utils,
+                        fp8_aiter,
                         "view_aiter_fused_rms_transposed_fp8_scale",
                         materialize_bpreshuffle_fp8_scale,
                     ),
                 ):
-                    out_old = fp8_utils.aiter_w8a8_block_fp8_linear(
+                    out_old = fp8_aiter.aiter_w8a8_block_fp8_linear(
                         x, weight, _BLOCK, weight_scale
                     )
 
@@ -192,14 +193,14 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
         rowwise = (torch.rand(_N, _K, device=self.device) - 0.5).to(torch.float8_e4m3fn)
         weight._ptpc_weight = shuffle_weight(rowwise, (16, 16))
         weight._ptpc_scale = torch.rand(_N, 1, device=self.device) * 1e-2 + 1e-3
-        fp8 = fp8_utils.aiter.dtypes.fp8
-        bound = fp8_utils.MXFP8_DENSE_PTPC_DECODE_MAX_M
+        fp8 = fp8_aiter.aiter.dtypes.fp8
+        bound = fp8_aiter.MXFP8_DENSE_PTPC_DECODE_MAX_M
 
         def per_token(x):
-            return fp8_utils.aiter.per_token_quant_hip(x, quant_dtype=fp8)
+            return fp8_aiter.aiter.per_token_quant_hip(x, quant_dtype=fp8)
 
         def per_1x128(x):
-            q, scale = fp8_utils.aiter_per1x128_quant(
+            q, scale = fp8_aiter.aiter_per1x128_quant(
                 x, quant_dtype=fp8, transpose_scale=True
             )
             return q, view_aiter_fused_rms_transposed_fp8_scale(scale)
@@ -212,12 +213,12 @@ class TestDenseBpreshuffleScaleNoCopy(CustomTestCase):
         ):
             with self.subTest(m=m):
                 x = self._rand_input(m)
-                self.assertEqual(fp8_utils.fp8_input_quant_format(weight, m), fmt)
+                self.assertEqual(fp8_input_quant_format(weight, m), fmt)
                 q, scale = quant(x)
-                out_bf16 = fp8_utils.aiter_w8a8_block_fp8_linear(
+                out_bf16 = fp8_aiter.aiter_w8a8_block_fp8_linear(
                     x, weight, _BLOCK, weight_scale
                 )
-                out_tuple = fp8_utils.aiter_w8a8_block_fp8_linear(
+                out_tuple = fp8_aiter.aiter_w8a8_block_fp8_linear(
                     q, weight, _BLOCK, weight_scale, input_scale=scale
                 )
                 self.assertTrue(torch.equal(out_tuple, out_bf16))

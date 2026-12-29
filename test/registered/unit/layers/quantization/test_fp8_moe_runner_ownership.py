@@ -1,4 +1,4 @@
-"""Unit tests for srt/layers/quantization/fp8.py MoE runner ownership.
+"""Unit tests for srt/layers/quantization/fp8/moe.py MoE runner ownership.
 
 `--moe-runner-backend flashinfer_trtllm[_routed]` is a global setting, so
 `Fp8MoEMethod.process_weights_after_loading` must also require that this
@@ -21,8 +21,10 @@ from sglang.srt.layers.moe.utils import (
     MoeRunnerBackend,
     get_moe_padding_size,
 )
-from sglang.srt.layers.quantization import fp8 as fp8_module
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8 import moe as fp8_moe
+from sglang.srt.layers.quantization.fp8 import moe_weights as fp8_moe_weights
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 from sglang.srt.runtime_context import get_flags
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -38,9 +40,10 @@ class TestFp8MoERunnerOwnership(CustomTestCase):
         self._saved_runner_backend = moe.runner_backend
         moe.runner_backend = MoeRunnerBackend.FLASHINFER_TRTLLM
         # _use_hip_int4 would divert this to the ROCm int4 branch, past the guard.
-        hip_int4 = patch("sglang.srt.layers.quantization.fp8._use_hip_int4", False)
-        hip_int4.start()
-        self.addCleanup(hip_int4.stop)
+        for module in (fp8_moe, fp8_moe_weights):
+            hip_int4 = patch.object(module, "_use_hip_int4", False)
+            hip_int4.start()
+            self.addCleanup(hip_int4.stop)
 
     def tearDown(self):
         get_flags().moe.runner_backend = self._saved_runner_backend
@@ -113,11 +116,11 @@ class TestMxfp4RoutedScale(CustomTestCase):
         from sglang.srt.layers.moe.fused_moe_triton.layer import (
             _fuses_routed_scaling_factor_in_topk,
         )
-        from sglang.srt.layers.quantization.expert_pack import ExpertPackMoEMethod
-        from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+        from sglang.srt.layers.quantization.gguf.expert_pack import ExpertPackMoEMethod
+        from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
             maybe_fuse_routed_scale_and_shared_add,
         )
-        from sglang.srt.layers.quantization.mxfp4_marlin_moe import Mxfp4MarlinMoEMethod
+        from sglang.srt.layers.quantization.mxfp4.marlin import Mxfp4MarlinMoEMethod
 
         marlin = Mxfp4MarlinMoEMethod(None, "")
         for method, backend, folded_in_topk, routed in (
@@ -163,9 +166,10 @@ class TestFp8MoEMarlinFallback(CustomTestCase):
             "_use_aiter",
             "_use_hip_int4",
         ):
-            self.enterContext(patch.object(fp8_module, name, False))
+            for module in (fp8_moe, fp8_moe_weights):
+                self.enterContext(patch.object(module, name, False))
         self.enterContext(
-            patch.object(fp8_module, "use_intel_amx_backend", return_value=False)
+            patch.object(fp8_moe, "use_intel_amx_backend", return_value=False)
         )
 
     def test_inherited_marlin_uses_fp8_runner_and_matching_weight_layout(self):

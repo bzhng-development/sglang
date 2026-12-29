@@ -7,7 +7,9 @@ from unittest.mock import Mock, patch
 import pytest
 import torch
 
-from sglang.multimodal_gen.runtime.layers.quantization import bitsandbytes as bnb_mod
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only import (
+    bitsandbytes as bnb_mod,
+)
 
 
 def _layer(shard_out_dims, in_dim=16):

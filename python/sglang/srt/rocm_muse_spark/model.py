@@ -79,10 +79,10 @@ from sglang.srt.layers.linear import (
 )
 from sglang.srt.layers.logits_processor import LogitsProcessor as OSSLogitsProcessor
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.bf16 import (
     register_gfx950_unquantized_gemm_shapes,
 )
+from sglang.srt.layers.quantization.matching import is_layer_skipped
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import RotaryEmbedding, get_rope
 from sglang.srt.layers.utils.common import add_prefix
@@ -369,7 +369,7 @@ def _is_nvfp4_source(quant_config: QuantizationConfig | None) -> bool:
     if source is None:
         return False
     try:
-        from sglang.srt.layers.quantization.quark.utils import Nvfp4SourceConfig
+        from sglang.srt.layers.quantization.quark.conversion import Nvfp4SourceConfig
     except ImportError:  # pragma: no cover
         return False
     return isinstance(source, Nvfp4SourceConfig)
@@ -2449,7 +2449,7 @@ class MuseSparkTextForCausalLM(nn.Module):
         the Quark-layout parameters the MXFP4 kernels read."""
         from aiter.ops.triton.quant import dynamic_mxfp4_quant
 
-        from sglang.srt.layers.quantization.dequantization import dequantize_nvfp4
+        from sglang.srt.layers.quantization.ops.dequantize import dequantize_nvfp4
 
         tag = "w13" if proj == "gate_up_proj" else "w2"
         weight = params[f"{prefix}.{tag}_weight"]

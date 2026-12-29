@@ -29,7 +29,7 @@ from sglang.srt.layers.attention.graph_variants import DSA_DENSE
 from sglang.srt.layers.layernorm import LayerNorm
 from sglang.srt.layers.linear import ReplicatedLinear
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.mxfp8_input import batch_invariant_or_deterministic
+from sglang.srt.layers.quantization.ops.mx_input import batch_invariant_or_deterministic
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.model_executor.runner_utils.capture_mode import (
     get_capture_attention_variant,

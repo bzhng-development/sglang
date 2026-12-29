@@ -8,8 +8,8 @@ import torch
 from torch import nn
 
 from sglang.srt.layers import linear
-from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
-from sglang.srt.layers.quantization.silu_fp4_quant_fusion import (
+from sglang.srt.layers.quantization.modelslim.config import ModelSlimConfig
+from sglang.srt.layers.quantization.ops.silu_fp4 import (
     maybe_enable_silu_fp4_quant_fusion,
 )
 from sglang.srt.lora.lora_config import get_normalized_target_modules

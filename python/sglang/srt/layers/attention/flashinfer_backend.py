@@ -42,9 +42,7 @@ from sglang.srt.layers.cp.base import (
 )
 from sglang.srt.layers.cp.utils import is_cp_active
 from sglang.srt.layers.dp_attention import get_cuda_graph_max_batch_size
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    KVCacheAttentionAccessKind,
-)
+from sglang.srt.layers.quantization.kv.method import KVCacheAttentionAccessKind
 from sglang.srt.layers.radix_attention import AttentionType
 from sglang.srt.mem_cache.kv.alloc.id_space import (
     IdSpace,

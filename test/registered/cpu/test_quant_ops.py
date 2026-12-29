@@ -12,19 +12,19 @@ from sglang.kernels.ops.quantization.fp8_kernel import (
 )
 from sglang.kernels.ops.quantization.int8_kernel import per_token_quant_int8
 from sglang.srt.layers.linear import MergedColumnParallelLinear
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8 import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
     CompressedTensorsW8A8Fp8,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_int8 import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_int8 import (
     CompressedTensorsW8A8Int8,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a16_fp8 import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a16_fp8 import (
     CompressedTensorsW8A16Fp8,
 )
-from sglang.srt.layers.quantization.fp8_utils import mxfp8_group_quantize
+from sglang.srt.layers.quantization.ops.fp8_cast import mxfp8_group_quantize
 from sglang.srt.model_executor.cpu_graph_runner import register_fake_ops
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import cpu_has_amx_support

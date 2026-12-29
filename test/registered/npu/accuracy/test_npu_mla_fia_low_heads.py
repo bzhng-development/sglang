@@ -40,7 +40,7 @@ def test_paged_mla_decode(npu, heads, modelslim):
 
     from sglang.srt.hardware_backend.npu.attention import ascend_backend
     from sglang.srt.hardware_backend.npu.memory_pool_npu import NPUMLATokenToKVPool
-    from sglang.srt.layers.quantization.modelslim.schemes import (
+    from sglang.srt.layers.quantization.kv.npu_fp8 import (
         ModelSlimQFP8DynamicKVFP8Scheme,
     )
     from sglang.srt.layers.radix_attention import RadixAttention

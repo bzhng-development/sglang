@@ -75,25 +75,23 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     apply_amx_packed_linear,
     apply_unquantized_linear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.nunchaku_config import (
-    NunchakuConfig,
-    is_nunchaku_available,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.convrot.jit import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.kernels import (
     apply_convrot_int8_gelu_input,
     apply_convrot_int8_shared_input,
     apply_convrot_int8_shared_input_out,
     convrot_int8_fuses_gelu_input,
     convrot_int8_shares_input,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
     ModelOptFp4LinearMethod,
     apply_nvfp4_gemm_prequantized,
     shared_modelopt_fp8_scale,
     valid_modelopt_fp8_linear,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.nunchaku.config import (
+    NunchakuConfig,
+    is_nunchaku_available,
 )
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import (
     apply_flashinfer_rope_qk_inplace,

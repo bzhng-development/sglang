@@ -944,8 +944,8 @@ class Indexer(DSANPUIndexerMixin, BaseFusedOp):
             from functools import partial
 
             from sglang.srt.layers.layernorm import LayerNorm
-            from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
-            from sglang.srt.layers.quantization.fp8_utils import (
+            from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+            from sglang.srt.layers.quantization.ops.fp8_block import (
                 _deepgemm_block_fp8_supported,
                 deepgemm_w8a8_block_fp8_linear_with_fallback,
             )
@@ -994,7 +994,7 @@ class Indexer(DSANPUIndexerMixin, BaseFusedOp):
             from sglang.kernels.ops.quantization.layernorm_fp8_quant import (
                 fused_layernorm_fp8_quant_ue8m0,
             )
-            from sglang.srt.layers.quantization.fp8_utils import (
+            from sglang.srt.layers.quantization.ops.fp8_block import (
                 deepgemm_w8a8_block_fp8_linear_with_fallback,
             )
 

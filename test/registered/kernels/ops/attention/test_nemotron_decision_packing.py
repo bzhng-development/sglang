@@ -8,10 +8,8 @@ import torch.nn.functional as F
 
 from sglang.srt.environ import envs
 from sglang.srt.layers.linear import ReplicatedLinear
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptFp8Config,
-    ModelOptMixedPrecisionConfig,
-)
+from sglang.srt.layers.quantization.modelopt.fp8 import ModelOptFp8Config
+from sglang.srt.layers.quantization.modelopt.mixed import ModelOptMixedPrecisionConfig
 from sglang.srt.layers.radix_attention import AttentionType, RadixAttention
 from sglang.srt.models.ministral3 import Ministral3Model
 from sglang.srt.models.nemotron_decision import (
@@ -146,7 +144,7 @@ class TestPackedDecisionAttention(CustomTestCase):
                 "sglang.srt.models.nemotron_decision.get_exec", return_value=execution
             ),
             patch(
-                "sglang.srt.layers.quantization.modelopt_quant.get_exec",
+                "sglang.srt.layers.quantization.modelopt.fp8.get_exec",
                 return_value=execution,
             ),
             patch(

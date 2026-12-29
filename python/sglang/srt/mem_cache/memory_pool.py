@@ -73,9 +73,7 @@ from sglang.srt.constants import GPU_MEMORY_TYPE_KV_CACHE
 from sglang.srt.environ import envs
 from sglang.srt.layers.attention.dsa.utils import aiter_can_use_preshuffle_paged_mqa
 from sglang.srt.layers.dcp.layout import dsa_shards_index_k, maybe_dcp_kernel_indices
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    UnquantizedKVCacheMethod,
-)
+from sglang.srt.layers.quantization.kv.method import UnquantizedKVCacheMethod
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.mem_cache.allocation_sizing import get_mamba_tracking_slots
 from sglang.srt.mem_cache.allocator.mamba import MambaSlotAllocator
@@ -4044,9 +4042,7 @@ class MHATokenToKVPool(KVCache, MHAKVView):
     ) -> None:
         if self.native_k_scale_buffer is None:
             return
-        from sglang.srt.layers.quantization.nvfp4_kv_cache import (
-            move_nvfp4_native_scales,
-        )
+        from sglang.srt.layers.quantization.kv.store import move_nvfp4_native_scales
 
         for k_scale, v_scale in zip(
             self.native_k_scale_buffer, self.native_v_scale_buffer
@@ -4229,7 +4225,7 @@ class MHATokenToKVPoolFP4(MHATokenToKVPool):
             )
             cache_k_nope_fp4_sf = self.k_scale_buffer[layer_id - self.start_layer]
 
-            from sglang.srt.layers.quantization.kvfp4_tensor import (
+            from sglang.srt.layers.quantization.kv.packing import (
                 FP4MXBlock16KVQuantizeUtil,
             )
 
@@ -4247,7 +4243,7 @@ class MHATokenToKVPoolFP4(MHATokenToKVPool):
             )
             cache_v_nope_fp4_sf = self.v_scale_buffer[layer_id - self.start_layer]
 
-            from sglang.srt.layers.quantization.kvfp4_tensor import (
+            from sglang.srt.layers.quantization.kv.packing import (
                 FP4MXBlock16KVQuantizeUtil,
             )
 
@@ -4281,7 +4277,7 @@ class MHATokenToKVPoolFP4(MHATokenToKVPool):
             if v_scale is not None:
                 cache_v.div_(v_scale)
 
-            from sglang.srt.layers.quantization.kvfp4_tensor import (
+            from sglang.srt.layers.quantization.kv.packing import (
                 FP4MXBlock16KVQuantizeUtil,
             )
 
@@ -6383,7 +6379,7 @@ class MLATokenToKVPoolFP4(MLATokenToKVPool):
             )
             cache_k_nope_fp4_sf = self.kv_scale_buffer[layer_id - self.start_layer]
 
-            from sglang.srt.layers.quantization.kvfp4_tensor import (
+            from sglang.srt.layers.quantization.kv.packing import (
                 FP4MXBlock16KVQuantizeUtil,
             )
 
@@ -6407,7 +6403,7 @@ class MLATokenToKVPoolFP4(MLATokenToKVPool):
         layer_id = layer.layer_id
         assert not self.dsa_kv_cache_store_fp8
         if cache_k.dtype != self.dtype:
-            from sglang.srt.layers.quantization.kvfp4_tensor import (
+            from sglang.srt.layers.quantization.kv.packing import (
                 FP4MXBlock16KVQuantizeUtil,
             )
 
@@ -6450,7 +6446,7 @@ class MLATokenToKVPoolFP4(MLATokenToKVPool):
             self.kv_buffer[layer_id - self.start_layer][loc] = cache_k
         else:
             if cache_k_nope.dtype != self.dtype:
-                from sglang.srt.layers.quantization.kvfp4_tensor import (
+                from sglang.srt.layers.quantization.kv.packing import (
                     FP4MXBlock16KVQuantizeUtil,
                 )
 

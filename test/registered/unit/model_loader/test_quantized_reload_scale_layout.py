@@ -18,7 +18,7 @@ from sglang.srt.distributed.parallel_state import (
     initialize_model_parallel,
 )
 from sglang.srt.layers.dp_attention import initialize_dp_attention
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 from sglang.srt.model_loader.loader import DefaultModelLoader, QuantizedRLModelLoader
 from sglang.srt.models.qwen2 import Qwen2ForCausalLM
 from sglang.srt.models.qwen3 import Qwen3ForCausalLM
@@ -470,8 +470,8 @@ class TestQuantizedReloadScaleLayout(CustomTestCase):
         )
 
     def test_fnuz_per_tensor_reload_matches_cold_load(self):
-        from sglang.srt.layers.quantization import fp8
-        from sglang.srt.layers.quantization.fp8_utils import input_to_float8
+        from sglang.srt.layers.quantization.fp8 import linear as fp8
+        from sglang.srt.layers.quantization.ops.fp8_cast import input_to_float8
 
         with patch.object(
             fp8,
@@ -482,7 +482,7 @@ class TestQuantizedReloadScaleLayout(CustomTestCase):
             check_reload(model, version=13, per_tensor=True)
 
     def test_per_tensor_output_buffer_matches_reference_without_weight_temporary(self):
-        from sglang.srt.layers.quantization.fp8_utils import input_to_float8
+        from sglang.srt.layers.quantization.ops.fp8_cast import input_to_float8
 
         x = values((2048, 2048), 13)
         for dtype in (torch.float8_e4m3fn, torch.float8_e4m3fnuz):

@@ -7,7 +7,7 @@ from sgl_kernel.scalar_type import scalar_types
 from sglang.kernels.ops.quantization.awq_marlin_repack import (
     awq_marlin_moe_repack as jit_awq_marlin_moe_repack,
 )
-from sglang.srt.layers.quantization.utils import quantize_weights
+from sglang.srt.layers.quantization.ops.packing import quantize_weights
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.test_marlin_utils import awq_pack
 

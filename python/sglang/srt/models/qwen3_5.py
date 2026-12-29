@@ -97,20 +97,20 @@ from sglang.srt.layers.qk_norm import (
     fused_qk_gemma_rmsnorm_with_gate,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.row_fp8_weights import (
+from sglang.srt.layers.quantization.dense.bf16 import bf16_gemm_dispatch
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.row import (
     expand_row_scale_weights,
     get_row_fp8_precision,
     reject_unexpanded_row_fp8_weight,
     should_apply_row_fp8_w8a8_corrections,
 )
-from sglang.srt.layers.quantization.silu_fp4_quant_fusion import (
+from sglang.srt.layers.quantization.ops.silu_fp4 import (
     maybe_enable_silu_fp4_quant_fusion,
 )
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedLinearMethod,
-    bf16_gemm_dispatch,
+from sglang.srt.layers.quantization.wna16.dynamic import (
+    validate_quant_param_compatibility,
 )
-from sglang.srt.layers.quantization.utils import validate_quant_param_compatibility
 from sglang.srt.layers.radix_attention import AttentionType, RadixAttention
 from sglang.srt.layers.radix_linear_attention import RadixLinearAttention
 from sglang.srt.layers.rotary_embedding import get_rope
@@ -550,7 +550,7 @@ class Qwen3_5GatedDeltaNet(nn.Module):
             and quant_config is not None
             and config.model_type in _QWEN3_5_ROCM_PACKED_MODEL_TYPES
         ):
-            from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4 import (
+            from sglang.srt.layers.quantization.quark.w4a4_mxfp4 import (
                 AiterMxfp4OnlineLinearMethod,
             )
 
@@ -805,10 +805,10 @@ class Qwen3_5GatedDeltaNet(nn.Module):
         """Pack loaded Quark per-channel FP8 projections without requantizing."""
         from aiter.ops.shuffle import shuffle_weight
 
-        from sglang.srt.layers.quantization.fp8_utils import use_aiter_bpreshuffle_gemm
-        from sglang.srt.layers.quantization.quark.schemes.quark_w8a8_fp8 import (
-            QuarkW8A8Fp8,
+        from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+            use_aiter_bpreshuffle_gemm,
         )
+        from sglang.srt.layers.quantization.quark.w8a8_fp8 import QuarkW8A8Fp8
 
         projections = (self.in_proj_qkvz, self.in_proj_ba)
         if not all(
@@ -896,7 +896,7 @@ class Qwen3_5GatedDeltaNet(nn.Module):
             ):
                 if self._fused_in_proj_scale is not None:
                     if self._fused_fp8_in_proj_sources_valid():
-                        from sglang.srt.layers.quantization.fp8_utils import (
+                        from sglang.srt.layers.quantization.ops.fp8_linear import (
                             apply_fp8_linear,
                         )
 

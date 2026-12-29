@@ -44,7 +44,7 @@ class FlashinferNvFp4OnlineMoeBackendBase:
                 "--ep-size",
                 "4",
                 "--quantization",
-                "nvfp4_online",
+                "nvfp4",
                 "--mem-fraction-static",
                 "0.7",
             ],

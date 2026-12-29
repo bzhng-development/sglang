@@ -11,7 +11,8 @@ import sys
 import pytest
 import torch
 
-from sglang.srt.layers.quantization import unquant, unquant_hip
+from sglang.srt.hardware_backend.gpu.quantization import bf16_hip as unquant_hip
+from sglang.srt.layers.quantization.dense import linear as unquant
 from sglang.srt.utils import is_gfx95_supported, is_hip
 from sglang.test.ci.ci_register import register_amd_ci
 

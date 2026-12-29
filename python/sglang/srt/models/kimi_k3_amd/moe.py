@@ -588,10 +588,8 @@ class KimiK3MoEHip:
         grouped GEMMs on AITER's preshuffled weights; None keeps AITER."""
         if not _use_aiter:
             return None
-        from sglang.srt.layers.quantization.mxfp4 import (
-            Mxfp4MoEMethod,
-            _aiter_situ_uses_a8w4,
-        )
+        from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+        from sglang.srt.layers.quantization.mxfp4.weights import _aiter_situ_uses_a8w4
 
         moe = self.moe
         experts = moe.experts

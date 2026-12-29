@@ -11,14 +11,10 @@ from unittest import mock
 
 import torch
 
-from sglang.srt.layers.quantization import (
-    halops_mxfp8,
-)
-from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
-from sglang.srt.layers.quantization.fp8_utils import Mxfp8DenseGemmBackend
-from sglang.srt.layers.quantization.halops_mxfp8 import (
-    swizzle_scale_to_sfatom,
-)
+from sglang.srt.hardware_backend.gpu.quantization import halops as halops_mxfp8
+from sglang.srt.hardware_backend.gpu.quantization.halops import swizzle_scale_to_sfatom
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.ops.fp8_dispatch import Mxfp8DenseGemmBackend
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 

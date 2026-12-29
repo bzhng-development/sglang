@@ -13,12 +13,12 @@ import numpy as np
 import torch
 from sgl_kernel.scalar_type import ScalarType
 
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.marlin.utils import (
     GPTQ_MARLIN_TILE,
     marlin_permute_scales,
     marlin_zero_points,
 )
-from sglang.srt.layers.quantization.utils import (
+from sglang.srt.layers.quantization.ops.packing import (
     get_pack_factor,
     gptq_quantize_weights,
     pack_cols,

@@ -6,10 +6,10 @@ from contextlib import contextmanager
 import torch
 
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.wna16_moe import (
     CompressedTensorsWNA16MoE,
 )
 from sglang.srt.model_executor.model_runner_components.weight_updater import (

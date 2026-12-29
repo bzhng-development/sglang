@@ -60,9 +60,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     pack_rows_into_one_buffer,
     rows_of_one_buffer,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.layers.visual_embedding import timestep_embedding
 from sglang.multimodal_gen.runtime.managers.memory_managers.layerwise.mixin import (
     LayerwiseOffloadableModuleMixin,

@@ -17,8 +17,10 @@ from compressed_tensors.quantization import QuantizationStrategy
 from sglang.srt.layers.moe import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a16_fp8 import (
     CompressedTensorsW8A16Fp8,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w8a16_fp8_moe import (
     CompressedTensorsW8A16Fp8MoE,
 )
 from sglang.srt.utils import cpu_has_amx_support, is_cpu

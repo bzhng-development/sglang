@@ -27,10 +27,11 @@ def _skip_unless_sm90():
 def _make_humming_test_pair(
     E_global: int, E_local: int, K: int, N: int, *, build_marlin: bool = True
 ):
-    from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+    from sglang.srt.layers.quantization.marlin.fp4 import (
         prepare_moe_mxfp4_layer_for_marlin,
     )
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod, quantize_to_mxfp4
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.weights import quantize_to_mxfp4
 
     w13_fp = (torch.randn(E_local, N, K, device="cuda") * (K**-0.5)).bfloat16()
     w2_fp = (torch.randn(E_local, K, N, device="cuda") * (N**-0.5)).bfloat16()
@@ -156,7 +157,7 @@ def test_humming_mxfp4_sm90_parity():
     from sgl_kernel.scalar_type import scalar_types
 
     from sglang.srt.layers.moe.fused_moe_triton.fused_marlin_moe import fused_marlin_moe
-    from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
+    from sglang.srt.layers.quantization.marlin.utils import marlin_make_workspace
 
     torch.manual_seed(21)
     ws = marlin_make_workspace(torch.device("cuda"), max_blocks_per_sm=4)

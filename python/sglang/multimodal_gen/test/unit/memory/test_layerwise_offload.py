@@ -13,7 +13,7 @@ import torch.distributed as dist
 import torch.multiprocessing as mp
 
 from sglang.multimodal_gen.runtime.disaggregation.roles import RoleType
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import Fp8Config
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import Fp8Config
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp8Config,
 )

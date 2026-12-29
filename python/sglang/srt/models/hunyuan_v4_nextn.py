@@ -16,7 +16,7 @@ from sglang.srt.layers.layer_boundary import (
 from sglang.srt.layers.layer_boundary.residual import batch as residual_batch
 from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.layers.logits_processor import LogitsProcessor
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
 from sglang.srt.layers.vocab_parallel_embedding import (

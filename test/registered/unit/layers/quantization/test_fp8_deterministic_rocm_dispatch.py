@@ -17,8 +17,10 @@ from contextlib import ExitStack  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 from unittest import mock  # noqa: E402
 
-from sglang.srt.layers.quantization import fp8_utils  # noqa: E402
-from sglang.srt.layers.quantization.fp8_utils import Fp8GemmRunnerBackend  # noqa: E402
+from sglang.srt.layers.quantization.ops import fp8_dispatch as fp8_utils  # noqa: E402
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (  # noqa: E402
+    Fp8GemmRunnerBackend,
+)
 
 
 class TestDeterministicRocmBlockFp8Dispatch(CustomTestCase):
@@ -94,8 +96,8 @@ class TestDeterministicRocmBlockFp8Dispatch(CustomTestCase):
         # The scheme dispatches without a block size, then runs the block GEMM.
         from compressed_tensors.quantization import QuantizationArgs
 
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-            compressed_tensors_w8a8_fp8 as scheme_mod,
+        from sglang.srt.layers.quantization.compressed_tensors import (
+            w8a8_fp8 as scheme_mod,
         )
 
         args = QuantizationArgs(

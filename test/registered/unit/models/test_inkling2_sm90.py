@@ -639,9 +639,11 @@ def test_prefill_route_gather_reference_parity(num_local, start, routing_mode):
 
 def _build_mini_ep4_experts(monkeypatch, precision, seed=11):
     """Real Inkling2Experts on SM90 at Mini's EP4 slice (32/128 experts, H=2304)."""
-    from sglang.srt.layers.quantization.inkling2 import Inkling2QuantConfig
     from sglang.srt.model_loader.utils import set_default_torch_dtype
     from sglang.srt.models.inkling_common import inkling2_moe as moe
+    from sglang.srt.models.inkling_common.quantization.inkling2 import (
+        Inkling2QuantConfig,
+    )
     from sglang.test.inkling2_test_utils import precision_group
 
     parallel = types.SimpleNamespace(

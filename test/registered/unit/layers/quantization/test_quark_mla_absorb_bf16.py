@@ -17,7 +17,7 @@ from unittest.mock import patch
 import torch
 
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.quark import utils as quark_utils
+from sglang.srt.layers.quantization.quark import conversion as quark_utils
 from sglang.srt.models.deepseek_common import deepseek_weight_loader as loader
 from sglang.test.test_utils import CustomTestCase
 

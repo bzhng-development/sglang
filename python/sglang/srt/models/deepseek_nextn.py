@@ -40,7 +40,7 @@ from sglang.srt.layers.linear import ReplicatedLinear
 from sglang.srt.layers.logits_processor import LogitsProcessor, LogitsProcessorOutput
 from sglang.srt.layers.moe.utils import get_num_fused_shared_experts
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.layers.vocab_parallel_embedding import (
     ParallelLMHead,
@@ -327,7 +327,7 @@ class DeepseekV3ForCausalLMNextN(DeepseekV3ForCausalLM):
         if quant_config is None or quant_config.get_name() != "quark":
             return quant_config
 
-        from sglang.srt.layers.quantization.quark.utils import should_ignore_layer
+        from sglang.srt.layers.quantization.quark.conversion import should_ignore_layer
 
         ckpt_prefix = f"model.layers.{config.num_hidden_layers}"
         mapped_prefix = self.get_hf_to_sglang_mapper(config)._map_name(ckpt_prefix)

@@ -15,7 +15,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     apply_unquantized_linear,
 )
 from sglang.multimodal_gen.runtime.layers.lora.linear import BaseLayerWithLoRA
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
     ConvRotInt8Config,
 )
 from sglang.multimodal_gen.runtime.models.dits.qwen_image import (

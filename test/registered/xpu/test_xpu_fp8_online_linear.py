@@ -22,8 +22,9 @@ from sglang.srt.layers.linear import (
     ReplicatedLinear,
     RowParallelLinear,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.model_loader.loader import _get_quantization_config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.model_loader.quantization import build_quant_config
 from sglang.srt.runtime_context import SpawnRanks, reset_context
 from sglang.srt.server_args import ServerArgs
 from sglang.srt.utils import is_xpu
@@ -37,7 +38,7 @@ DEV = "xpu"
 HIDDEN = 256
 INTER = 384
 HEADS, KV_HEADS, HEAD_DIM = 4, 2, 64
-FP8_MODULE = "sglang.srt.layers.quantization.fp8"
+FP8_CONFIG_MODULE = "sglang.srt.layers.quantization.fp8.config"
 ONLINE_MODULE = "sglang.srt.hardware_backend.xpu.quantization.fp8_online_linear"
 BF16 = torch.bfloat16
 ONLINE = Fp8Config(is_checkpoint_fp8_serialized=False)
@@ -315,7 +316,7 @@ class TestXpuOnlineFp8Linear(CustomTestCase):
                         quant_config=config,
                     )
                 self.assertIs(type(other.quant_method), Fp8LinearMethod)
-        with mock.patch(f"{FP8_MODULE}._is_xpu", False), torch.device(DEV):
+        with mock.patch(f"{FP8_CONFIG_MODULE}._is_xpu", False), torch.device(DEV):
             off_xpu = ReplicatedLinear(
                 HIDDEN, HIDDEN, bias=False, params_dtype=BF16, quant_config=ONLINE
             )
@@ -357,7 +358,7 @@ class TestXpuOnlineFp8Linear(CustomTestCase):
                 )
                 reset_context()
                 publish(server_args, role="test", ranks=SpawnRanks(world_rank=0))
-                quant_config = _get_quantization_config(
+                quant_config = build_quant_config(
                     ModelConfig.from_server_args(server_args), LoadConfig()
                 )
                 self.assertIsInstance(quant_config, Fp8Config)

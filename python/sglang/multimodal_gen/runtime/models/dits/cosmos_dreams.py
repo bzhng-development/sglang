@@ -34,9 +34,7 @@ from sglang.multimodal_gen.configs.models.dits.cosmos_dreams import (
     load_cosmos_dreams_manifest,
 )
 from sglang.multimodal_gen.runtime.distributed import get_sp_world_size
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.models.dits.cosmos3video import (
     Cosmos3CrossAttention,
     Cosmos3GenDecoderLayer,

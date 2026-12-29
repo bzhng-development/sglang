@@ -42,7 +42,7 @@ from sglang.srt.layers.moe.paged_experts.store import (
 
 logger = logging.getLogger(__name__)
 
-_VERSION = 2
+_VERSION = 3
 _MAGIC = b"SGLPEXC\0"
 _HEADER_BYTES = 4096
 _OBJECT_ALIGN = 4096
@@ -67,11 +67,11 @@ _PACKAGES = ("torch", "triton", "sglang-kernel", "flashinfer-python")
 # What the Marlin runner's post-load steps run beyond the base method's and its scheme's
 # modules: the repack helpers, the repack ops and their kernels.
 _REPACK_SOURCES = (
-    "sglang.srt.layers.quantization.utils",
-    "sglang.srt.layers.quantization.marlin_utils",
-    "sglang.srt.layers.quantization.marlin_utils_fp4",
-    "sglang.srt.layers.quantization.marlin_utils_fp8",
-    "sglang.srt.layers.quantization.mxfp4_marlin_moe",
+    "sglang.srt.layers.quantization.ops.packing",
+    "sglang.srt.layers.quantization.marlin.utils",
+    "sglang.srt.layers.quantization.marlin.fp4",
+    "sglang.srt.layers.quantization.marlin.fp8",
+    "sglang.srt.layers.quantization.mxfp4.marlin",
     "sglang.kernels.ops.quantization.gptq_marlin_repack",
     "sglang.kernels.ops.quantization.awq_marlin_repack",
     "sglang.srt.hardware_backend.gpu.quantization.gptq_kernels",

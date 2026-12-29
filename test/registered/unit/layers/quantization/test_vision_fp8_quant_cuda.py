@@ -11,9 +11,10 @@ from sglang.srt.configs.qwen3_vl import Qwen3VLVisionConfig
 from sglang.srt.environ import envs
 from sglang.srt.layers import linear
 from sglang.srt.layers.linear import LinearBase, ReplicatedLinear
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-from sglang.srt.layers.quantization.vision import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,
 )

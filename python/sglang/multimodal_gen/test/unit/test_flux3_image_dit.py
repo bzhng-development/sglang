@@ -29,11 +29,13 @@ from sglang.multimodal_gen.runtime.layers.lora.linear import (
     BaseLayerWithLoRA,
     LinearWithLoRA,
 )
-from sglang.multimodal_gen.runtime.layers.quantization import flux3_prims_ts
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
     ConvRotInt8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
+from sglang.multimodal_gen.runtime.layers.quantization.precision import (
+    flux3 as flux3_prims_ts,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
     Flux3PrimsTsRole,
 )
 from sglang.multimodal_gen.runtime.loader.utils import (

@@ -23,7 +23,7 @@ from sglang.kernels.ops.gemm.smallm_fp8_blockscale_gfx942 import (
     try_smallm_fp8_bs_linear,
 )
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization import fp8_utils
+from sglang.srt.hardware_backend.gpu.quantization import fp8_aiter as fp8_utils
 from sglang.test.ci.ci_register import register_amd_ci
 
 register_amd_ci(est_time=20, stage="base-a-jit-kernel-benchmark", runner_config="amd")

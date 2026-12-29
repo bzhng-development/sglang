@@ -189,8 +189,10 @@ class TestOperandConversions(CustomTestCase):
         from mori.ops.gemm_ar import preshuffle_b
 
         from sglang.srt.environ import envs
-        from sglang.srt.layers.quantization import fp8_hip
-        from sglang.srt.layers.quantization.fp8_utils import Mxfp8DenseGemmBackend
+        from sglang.srt.hardware_backend.gpu.quantization import fp8_hip
+        from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+            Mxfp8DenseGemmBackend,
+        )
 
         plain = torch.randint(0, 255, (N, K), dtype=torch.uint8, device="cuda").view(
             torch.float8_e4m3fn

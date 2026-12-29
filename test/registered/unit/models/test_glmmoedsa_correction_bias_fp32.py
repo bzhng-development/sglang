@@ -63,7 +63,7 @@ class TestMoEGateCorrectionBiasDtype(CustomTestCase):
         self.assertEqual(gate.e_score_correction_bias.dtype, torch.float32)
 
 
-AITER_DOWNCAST_QUANTS = ("fp8", "compressed_tensors", "quark")
+AITER_DOWNCAST_QUANTS = ("fp8", "compressed-tensors", "quark")
 GLM5_NEXT_TEXT = "glm5_next_text"  # GLM-5.3-Flash's text config, no architectures
 
 

@@ -52,11 +52,11 @@ if _fi_release[:3] < (0, 6, 18):
 # ---- SGLang Marlin ----
 from sglang.kernels.ops.quantization.gptq_marlin_repack import gptq_marlin_repack
 from sglang.srt.layers.moe.fused_moe_triton.fused_marlin_moe import fused_marlin_moe
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.marlin.fp4 import mxfp4_marlin_process_scales
+from sglang.srt.layers.quantization.marlin.utils import (
     marlin_make_workspace,
     marlin_permute_scales,
 )
-from sglang.srt.layers.quantization.marlin_utils_fp4 import mxfp4_marlin_process_scales
 
 GROUP_SIZE = 32
 

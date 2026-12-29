@@ -12,7 +12,7 @@ from sglang.srt.layers.moe.utils import (
     MoeRunnerBackend,
     xpu_moe_ld_padding_elems,
 )
-from sglang.srt.layers.quantization.unquant import _empty_xpu_moe_expert_weight
+from sglang.srt.layers.quantization.dense.moe import _empty_xpu_moe_expert_weight
 from sglang.test.ci.ci_register import register_xpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -66,7 +66,7 @@ class TestXpuMoeLdPadding(CustomTestCase):
         # argument, so the gate reads the ambient device context. Padding a
         # non-XPU weight would make it non-contiguous for no benefit.
         from sglang.srt.layers.moe import MoeRunnerConfig
-        from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 
         class _Layer(torch.nn.Module):
             def __init__(self):
@@ -90,10 +90,10 @@ class TestXpuMoeLdPadding(CustomTestCase):
 
         with (
             unittest.mock.patch(
-                "sglang.srt.layers.quantization.unquant.is_xpu", return_value=True
+                "sglang.srt.layers.quantization.dense.moe.is_xpu", return_value=True
             ),
             unittest.mock.patch(
-                "sglang.srt.layers.quantization.unquant.get_moe_runner_backend",
+                "sglang.srt.layers.quantization.dense.moe.get_moe_runner_backend",
                 return_value=MoeRunnerBackend.AUTO,
             ),
         ):
@@ -109,10 +109,10 @@ class TestXpuMoeLdPadding(CustomTestCase):
         # Backend forced to Triton -> never padded, even on XPU.
         with (
             unittest.mock.patch(
-                "sglang.srt.layers.quantization.unquant.is_xpu", return_value=True
+                "sglang.srt.layers.quantization.dense.moe.is_xpu", return_value=True
             ),
             unittest.mock.patch(
-                "sglang.srt.layers.quantization.unquant.get_moe_runner_backend",
+                "sglang.srt.layers.quantization.dense.moe.get_moe_runner_backend",
                 return_value=MoeRunnerBackend.TRITON,
             ),
         ):

@@ -18,13 +18,12 @@ from sglang.srt.layers.moe.moe_runner.marlin import (
     fused_experts_none_to_marlin,
 )
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization import marlin_utils_fp4, mxfp4
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_wNa16_moe import (
+from sglang.srt.layers.quantization.compressed_tensors.wna16_moe import (
     CompressedTensorsWNA16MoE,
 )
-from sglang.srt.layers.quantization.marlin_utils import (
-    check_moe_marlin_supports_layer,
-)
+from sglang.srt.layers.quantization.marlin import fp4 as marlin_utils_fp4
+from sglang.srt.layers.quantization.marlin.utils import check_moe_marlin_supports_layer
+from sglang.srt.layers.quantization.mxfp4 import moe as mxfp4
 from sglang.srt.runtime_context import get_flags
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -105,8 +104,8 @@ class TestMarlinRouterWeightOnInput(CustomTestCase):
         keeps the WNA16 method under --moe-runner-backend triton; a layer
         without the flag is unchanged."""
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-        from sglang.srt.layers.quantization import moe_wna16
-        from sglang.srt.layers.quantization.awq import awq
+        from sglang.srt.layers.quantization.awq import config as awq
+        from sglang.srt.layers.quantization.wna16 import moe as moe_wna16
 
         moe = get_flags().moe
         saved = moe.runner_backend
@@ -167,7 +166,7 @@ class TestMarlinRouterWeightOnInput(CustomTestCase):
         """Mxfp4MarlinMoEMethod passes a w13 bias to the Marlin runner when the
         layer has one, so such a layer with its router weight on the input
         stops at weight prep."""
-        from sglang.srt.layers.quantization import mxfp4_marlin_moe
+        from sglang.srt.layers.quantization.mxfp4 import marlin as mxfp4_marlin_moe
 
         method = mxfp4_marlin_moe.Mxfp4MarlinMoEMethod.__new__(
             mxfp4_marlin_moe.Mxfp4MarlinMoEMethod
@@ -219,7 +218,7 @@ class TestMarlinRouterWeightOnInput(CustomTestCase):
                 fused_marlin_moe, "fused_marlin_moe", _fake_fused_marlin_moe(seen)
             ),
             mock.patch(
-                "sglang.srt.layers.quantization.marlin_utils.marlin_make_workspace"
+                "sglang.srt.layers.quantization.marlin.utils.marlin_make_workspace"
             ),
         ):
             combine_input = fused_experts_none_to_marlin(

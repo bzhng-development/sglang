@@ -15,7 +15,8 @@ from sglang.srt.hardware_backend.xpu.quantization.fp8_online_moe import (
     XPUOnlineFp8MoEMethod,
 )
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 from sglang.srt.model_loader.weight_utils import initialize_dummy_weights
 from sglang.srt.utils import is_xpu
 from sglang.test.ci.ci_register import register_xpu_ci
@@ -28,7 +29,7 @@ HIDDEN = 256
 INTERMEDIATE = 384
 NUM_EXPERTS = 4
 SHARD_DIM = {"w1": 0, "w3": 0, "w2": 1}
-FP8_MODULE = "sglang.srt.layers.quantization.fp8"
+FP8_PACKAGE = "sglang.srt.layers.quantization.fp8"
 ONLINE_MODULE = "sglang.srt.hardware_backend.xpu.quantization.fp8_online_moe"
 
 
@@ -163,12 +164,13 @@ class _NoMoeRunnerBackend:
 
 class _BackendMocked(CustomTestCase):
     def setUp(self):
-        backend = mock.patch(
-            f"{FP8_MODULE}.get_moe_runner_backend",
-            return_value=_NoMoeRunnerBackend(),
-        )
-        backend.start()
-        self.addCleanup(backend.stop)
+        for module in ("config", "moe", "moe_weights"):
+            backend = mock.patch(
+                f"{FP8_PACKAGE}.{module}.get_moe_runner_backend",
+                return_value=_NoMoeRunnerBackend(),
+            )
+            backend.start()
+            self.addCleanup(backend.stop)
         load_format = mock.patch(f"{ONLINE_MODULE}._load_format", return_value="auto")
         self.load_format = load_format.start()
         self.addCleanup(load_format.stop)
@@ -302,7 +304,7 @@ class TestXpuOnlineFp8MoE(_BackendMocked):
 def _quant_method(config, xpu):
     layer = FusedMoE.__new__(FusedMoE)
     torch.nn.Module.__init__(layer)
-    with mock.patch(f"{FP8_MODULE}._is_xpu", xpu):
+    with mock.patch(f"{FP8_PACKAGE}.config._is_xpu", xpu):
         return config.get_quant_method(layer, prefix="model.layers.0.mlp.experts")
 
 

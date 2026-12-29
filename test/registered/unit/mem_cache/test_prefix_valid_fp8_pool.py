@@ -357,7 +357,8 @@ class TestDflashFp8PrefixCommit(CustomTestCase):
         """A real FP8 draft must initialize scales and reach the fused writer."""
         from transformers import LlamaConfig
 
-        from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8KVCacheMethod
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
+        from sglang.srt.layers.quantization.kv.scales import CheckpointKVScales
         from sglang.srt.models.dflash import DFlashAttention
         from sglang.srt.runtime_context import get_context, get_parallel
 
@@ -386,7 +387,7 @@ class TestDflashFp8PrefixCommit(CustomTestCase):
                         layer = DFlashAttention(
                             config, layer_id=0, quant_config=Fp8Config()
                         ).attn
-                    self.assertIsInstance(layer.quant_method, Fp8KVCacheMethod)
+                    self.assertIsInstance(layer.quant_method, CheckpointKVScales)
                     for scale in (layer.k_scale, layer.v_scale):
                         self.assertIsInstance(scale, torch.nn.Parameter)
                         self.assertTrue(scale.is_cuda)

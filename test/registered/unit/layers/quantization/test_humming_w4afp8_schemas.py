@@ -15,13 +15,15 @@ from sglang.test.test_utils import CustomTestCase, maybe_stub_sgl_kernel
 
 maybe_stub_sgl_kernel()
 
-from sglang.srt.layers.quantization.humming import (  # noqa: E402
+from sglang.srt.layers.quantization.humming.config import (
     HummingConfig,
     HummingLayerQuantizationConfig,
-    HummingLinearMethod,
-    _convert_humming_tensors,
     _StackedBlockFp8CheckpointWeightSchema,
     _W4AFp8CheckpointWeightSchema,
+)
+from sglang.srt.layers.quantization.humming.methods import (
+    HummingLinearMethod,
+    _convert_humming_tensors,
 )
 
 register_cpu_ci(est_time=3, suite="base-a-test-cpu")
@@ -219,7 +221,7 @@ class TestHummingSchemaConversion(CustomTestCase):
         from humming.schema import HummingWeightSchema
         from humming.schema.fp8 import Fp8InputSchema
 
-        from sglang.srt.layers.quantization import humming
+        from sglang.srt.layers.quantization.humming import methods as humming
 
         layer = torch.nn.Module()
         layer.with_bias = False

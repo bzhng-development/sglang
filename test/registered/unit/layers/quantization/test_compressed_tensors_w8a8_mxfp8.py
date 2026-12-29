@@ -19,17 +19,21 @@ import torch  # noqa: E402
 from compressed_tensors.quantization import QuantizationArgs  # noqa: E402
 
 from sglang.srt.arg_groups.choices import FP8_GEMM_RUNNER_BACKEND_CHOICES  # noqa: E402
-from sglang.srt.layers.quantization import fp8_utils  # noqa: E402
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (  # noqa: E402
+from sglang.srt.hardware_backend.xpu.quantization import fp8_scaled_mm  # noqa: E402
+from sglang.srt.layers.quantization.compressed_tensors import (
+    w8a8_mxfp8 as schemes_mxfp8,
+)
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (  # noqa: E402
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
     CompressedTensorsW8A8Fp8,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_mxfp8 import (
     CompressedTensorsW8A8MXFp8,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (  # noqa: E402
-    compressed_tensors_w8a8_mxfp8 as schemes_mxfp8,
-)
+from sglang.srt.layers.quantization.ops import fp8_block  # noqa: E402
+from sglang.srt.layers.quantization.ops import fp8_dispatch  # noqa: E402
 from sglang.srt.runtime_context import override_platform  # noqa: E402
 
 LINEAR_LAYER = "Linear"
@@ -91,9 +95,9 @@ def _pin_scheme_to_xpu_backend(test_case):
     for name, value in (
         (
             "resolve_mxfp8_dense_gemm_backend",
-            fp8_utils.Mxfp8DenseGemmBackend.XPU_SCALED_MM,
+            fp8_dispatch.Mxfp8DenseGemmBackend.XPU_SCALED_MM,
         ),
-        ("dispatch_w8a8_mxfp8_linear", fp8_utils.xpu_mxfp8_scaled_mm_linear),
+        ("dispatch_w8a8_mxfp8_linear", fp8_scaled_mm.xpu_mxfp8_scaled_mm_linear),
     ):
         patcher = mock.patch.object(schemes_mxfp8, name, return_value=value)
         patcher.start()
@@ -277,7 +281,7 @@ class TestMxfp8DenseBackendResolution(CustomTestCase):
         with mock.patch.object(
             schemes_mxfp8,
             "resolve_mxfp8_dense_gemm_backend",
-            return_value=fp8_utils.Mxfp8DenseGemmBackend.FLASHINFER_CUTLASS,
+            return_value=fp8_dispatch.Mxfp8DenseGemmBackend.FLASHINFER_CUTLASS,
         ):
             with self.assertRaises(NotImplementedError):
                 CompressedTensorsW8A8MXFp8(
@@ -292,30 +296,32 @@ class TestMxfp8DenseBackendResolution(CustomTestCase):
             backend == "b12x" and sm == 120
         )
         with (
-            mock.patch.object(fp8_utils, "_is_xpu", False),
-            mock.patch.object(fp8_utils, "_is_hip", False),
-            mock.patch.object(fp8_utils, "is_flashinfer_available", return_value=True),
-            mock.patch.object(fp8_utils, "get_device_sm", return_value=120),
+            mock.patch.object(fp8_dispatch, "_is_xpu", False),
+            mock.patch.object(fp8_dispatch, "_is_hip", False),
             mock.patch.object(
-                fp8_utils, "_raw_flashinfer_mm_mxfp8", fake_mm, create=True
+                fp8_dispatch, "is_flashinfer_available", return_value=True
+            ),
+            mock.patch.object(fp8_dispatch, "get_device_sm", return_value=120),
+            mock.patch.object(
+                fp8_dispatch, "_raw_flashinfer_mm_mxfp8", fake_mm, create=True
             ),
             override_platform(is_blackwell=True, is_sm100=False),
         ):
             with mock.patch.object(
-                fp8_utils,
+                fp8_dispatch,
                 "get_fp8_gemm_runner_backend",
-                return_value=fp8_utils.Fp8GemmRunnerBackend.AUTO,
+                return_value=fp8_dispatch.Fp8GemmRunnerBackend.AUTO,
             ):
-                auto_fn = fp8_utils.dispatch_w8a8_mxfp8_linear()
-            self.assertIs(auto_fn.func, fp8_utils._b12x_or_cutlass_mxfp8_linear)
+                auto_fn = fp8_dispatch.dispatch_w8a8_mxfp8_linear()
+            self.assertIs(auto_fn.func, fp8_block._b12x_or_cutlass_mxfp8_linear)
 
             with mock.patch.object(
-                fp8_utils,
+                fp8_dispatch,
                 "get_fp8_gemm_runner_backend",
-                return_value=fp8_utils.Fp8GemmRunnerBackend.FLASHINFER_CUTLASS,
+                return_value=fp8_dispatch.Fp8GemmRunnerBackend.FLASHINFER_CUTLASS,
             ):
-                pinned_fn = fp8_utils.dispatch_w8a8_mxfp8_linear()
-            self.assertIs(pinned_fn.func, fp8_utils.flashinfer_mxfp8_blockscaled_linear)
+                pinned_fn = fp8_dispatch.dispatch_w8a8_mxfp8_linear()
+            self.assertIs(pinned_fn.func, fp8_block.flashinfer_mxfp8_blockscaled_linear)
             self.assertEqual(pinned_fn.keywords.get("backend"), "cutlass")
 
 
@@ -323,7 +329,7 @@ class TestFp8GemmBackendChoices(CustomTestCase):
     def test_every_cli_choice_is_a_runner_backend(self):
         # initialize_fp8_gemm_config does Fp8GemmRunnerBackend(choice), so a choice
         # argparse accepts but the enum lacks fails at startup instead of at parse.
-        backends = {backend.value for backend in fp8_utils.Fp8GemmRunnerBackend}
+        backends = {backend.value for backend in fp8_dispatch.Fp8GemmRunnerBackend}
         for choice in FP8_GEMM_RUNNER_BACKEND_CHOICES:
             with self.subTest(choice=choice):
                 self.assertIn(choice, backends)

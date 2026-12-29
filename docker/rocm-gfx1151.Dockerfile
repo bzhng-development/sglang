@@ -145,12 +145,11 @@ PY
 RUN cd /sgl-workspace/sglang \
     && pip install --no-cache-dir --no-deps -e python
 
-# aiter is not optional on ROCm despite being CDNA-oriented:
-# sglang/srt/layers/quantization/__init__.py imports quark, which imports
-# aiter.ops.triton at module scope, so `import sglang.srt.layers.activation`
-# fails outright without it. Installed WITHOUT PREBUILD_KERNELS -- that step
-# AOT-compiles the CDNA assembly kernels and is what actually fails on gfx1151.
-# In JIT mode aiter builds module_aiter_core for gfx1151 on demand instead.
+# aiter is not optional on ROCm despite being CDNA-oriented: the Quark formats in
+# sglang/srt/layers/quantization/quark quantize with aiter.ops.triton, so those
+# checkpoints cannot load without it. Installed WITHOUT PREBUILD_KERNELS -- that
+# step AOT-compiles the CDNA assembly kernels and is what actually fails on
+# gfx1151. In JIT mode aiter builds module_aiter_core for gfx1151 on demand instead.
 ARG AITER_REPO="https://github.com/ROCm/aiter.git"
 ARG AITER_COMMIT="c16d44b93a528b2a4bfd6d8d3409116d465872a9"
 

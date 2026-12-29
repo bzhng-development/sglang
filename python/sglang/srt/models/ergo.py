@@ -76,21 +76,18 @@ from sglang.srt.layers.moe.token_dispatcher.deepep_v2 import DeepEPv2CombineInpu
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardCombineInput
 from sglang.srt.layers.moe.topk import TopK, TopKOutputFormat
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend, get_moe_runner_backend
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
-from sglang.srt.layers.quantization.fp8_utils import mxfp8_group_quantize
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptMixedPrecisionConfig,
-    ModelOptNvFp4FusedMoEMethod,
-)
-from sglang.srt.layers.quantization.mxfp4 import (
-    Mxfp4Config,
-    Mxfp4MoEMethod,
-    Mxfp4OnlineMoEMethod,
-)
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.bf16 import (
     precompile_splitk_tactics,
     register_sm107_bf16_splitk_tactics,
 )
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
+from sglang.srt.layers.quantization.modelopt.mixed import ModelOptMixedPrecisionConfig
+from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+from sglang.srt.layers.quantization.mxfp4.online import Mxfp4OnlineMoEMethod
+from sglang.srt.layers.quantization.ops.fp8_cast import mxfp8_group_quantize
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import RotaryEmbedding, get_rope
 from sglang.srt.layers.utils.common import add_prefix

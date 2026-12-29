@@ -2231,14 +2231,14 @@ def _dp_lm_head_validation(view: Any) -> dict:
 def _moe_runner_backend_quant_constraints(view: Any) -> dict:
     """Resolve MoE runner backends from quantization."""
     moe_runner_backend = view.moe_runner_backend
-    if view.quantization == "nvfp4_online":
+    if view.quantization == "nvfp4":
         use_megamoe_w4a16 = (
             view.moe_a2a_backend == "flashinfer_megamoe"
             and envs.SGLANG_FLASHINFER_CUTEDSL_NVFP4_W4A16.get()
         )
         if not get_platform().is_sm100:
             raise ValueError(
-                "--quantization nvfp4_online is supported only on "
+                "--quantization nvfp4 is supported only on "
                 "NVIDIA Blackwell SM100/SM103 GPUs."
             )
         if moe_runner_backend == "auto":
@@ -2251,7 +2251,7 @@ def _moe_runner_backend_quant_constraints(view: Any) -> dict:
             "flashinfer_cutedsl",
         ] and not (moe_runner_backend == "flashinfer_megamoe" and use_megamoe_w4a16):
             raise ValueError(
-                "--quantization nvfp4_online supports only "
+                "--quantization nvfp4 supports only "
                 "--moe-runner-backend flashinfer_trtllm or "
                 "flashinfer_trtllm_routed, or flashinfer_cutedsl; "
                 "flashinfer_megamoe requires --moe-a2a-backend flashinfer_megamoe "

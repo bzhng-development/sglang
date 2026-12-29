@@ -38,7 +38,7 @@ from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.layers.logits_processor import LogitsProcessor
 from sglang.srt.layers.pooler import Pooler, PoolingType
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.vision import (
+from sglang.srt.layers.quantization.fp8.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,
 )

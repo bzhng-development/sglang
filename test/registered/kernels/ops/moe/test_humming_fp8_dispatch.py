@@ -36,7 +36,7 @@ class TestHummingFp8Dispatch(CustomTestCase):
             raise unittest.SkipTest("Humming FP8 dispatch requires SM90")
 
     def test_fp8_dispatch_preserves_group_scales(self):
-        from sglang.srt.layers.quantization import humming_utils
+        from sglang.srt.layers.quantization.humming import dispatch as humming_utils
 
         generator = torch.Generator(device="cuda").manual_seed(0)
         hidden_states = torch.randn(

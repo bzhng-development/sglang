@@ -17,8 +17,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from sglang.srt.layers.quantization import unquant_hip
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.hardware_backend.gpu.quantization import bf16_hip as unquant_hip
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.model_executor import model_runner
 from sglang.srt.model_executor.runner_backend_utils.tc_piecewise_cuda_graph import (
     enable_tc_piecewise_cuda_graph,

@@ -1414,8 +1414,10 @@ class ModelRunner:
         # --dcp-replicate-q-proj: gather each rank's attn_tp head-shard of
         # q_b_proj / w_kc into full-head buffers once here (pre-capture) so the
         # MLA decode path can skip the per-layer Q all-gather.
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
-        from sglang.srt.layers.quantization.unquant_hip import a16w16_bmm_uses_gluon
+        from sglang.srt.hardware_backend.gpu.quantization.bf16_hip import (
+            a16w16_bmm_uses_gluon,
+        )
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
         dcp_group = get_parallel().dcp_group
         if dcp_group.world_size <= 1:
@@ -1632,7 +1634,7 @@ class ModelRunner:
             )
         if max_m <= 0 or self.device != "cuda":
             return
-        from sglang.srt.layers.quantization.unquant import warmup_bf16_gemms
+        from sglang.srt.layers.quantization.dense.bf16 import warmup_bf16_gemms
 
         warmup_bf16_gemms(self.model, max_m)
 
@@ -3072,7 +3074,7 @@ class ModelRunner:
 
 
 def _is_block_fp8(layer: torch.nn.Module) -> bool:
-    from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+    from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
     method = layer.quant_method
     return (
@@ -3089,7 +3091,7 @@ def _is_block_fp8(layer: torch.nn.Module) -> bool:
 
 def _gather_block_fp8_linear(layer: torch.nn.Module, group) -> torch.nn.Module:
     """Gather a column-sharded block-FP8 linear and re-run its post-load step."""
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.layers.quantization.ops.ue8m0 import (
         inverse_transform_scale_ue8m0,
         transform_scale_ue8m0,
     )

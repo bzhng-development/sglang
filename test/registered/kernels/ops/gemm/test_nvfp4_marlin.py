@@ -5,12 +5,12 @@ import pytest
 import torch
 from sgl_kernel.scalar_type import scalar_types
 
-from sglang.srt.layers.quantization.marlin_utils import check_marlin_supported
-from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+from sglang.srt.layers.quantization.marlin.fp4 import (
     apply_fp4_marlin_linear,
     nvfp4_marlin_process_global_scale,
     prepare_nvfp4_layer_for_marlin,
 )
+from sglang.srt.layers.quantization.marlin.utils import check_marlin_supported
 from sglang.srt.utils.device import (
     is_sm80_supported,
     is_sm90_supported,

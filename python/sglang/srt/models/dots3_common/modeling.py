@@ -80,10 +80,8 @@ from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 from sglang.srt.layers.moe.topk import TopK, is_routed_scaling_factor_fused_in_topk
 from sglang.srt.layers.moe.utils import get_num_fused_shared_experts
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8_utils import (
-    block_quant_dequant,
-    requant_weight_ue8m0_inplace,
-)
+from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
+from sglang.srt.layers.quantization.ops.ue8m0 import requant_weight_ue8m0_inplace
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope_wrapper
 from sglang.srt.layers.utils import PPMissingLayer, get_layer_id

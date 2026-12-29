@@ -148,7 +148,7 @@ The following table summarizes quantization method support across NVIDIA and AMD
       <td>CUDA kernels in sgl-kernel; Ascend uses CPU pre-dequantization at load time</td>
     </tr>
     <tr>
-      <td><code>modelopt</code> / <code>modelopt_fp8</code></td>
+      <td><code>modelopt_fp8</code></td>
       <td>Yes (Hopper/SM90+)</td>
       <td>No</td>
       <td>No</td>
@@ -162,7 +162,7 @@ The following table summarizes quantization method support across NVIDIA and AMD
       <td><a href="https://github.com/NVIDIA/Model-Optimizer">NVIDIA ModelOpt</a>; use Marlin W4A16 fallback on Ampere/Hopper and native FP4 backends on Blackwell; supports load-time BF16/FP16/FP8 MoE conversion with per-tensor FP32 activation scales</td>
     </tr>
     <tr>
-      <td><code>nvfp4_online</code></td>
+      <td><code>nvfp4</code></td>
       <td>Yes (Blackwell/SM100 or SM103)</td>
       <td>No</td>
       <td>No</td>
@@ -403,32 +403,16 @@ auto-round \
     --output_dir ./tmp_autoround
 ```
 
-- SGlang API Usage (CPU/CUDA)
+- INT8 checkpoint for CPU/CUDA
 
-```python Example
-from sglang.srt.configs.load_config import LoadConfig
-from sglang.srt.configs.model_config import ModelConfig
-from sglang.srt.model_loader.loader import get_model_loader
-from sglang.srt.configs.device_config import DeviceConfig
+[autoround_quantize_and_export.py](https://github.com/sgl-project/sglang/blob/main/examples/usage/autoround_quantize_and_export.py) quantizes a model to INT8 weights per channel with dynamic INT8 activations per token, and exports it in the compressed-tensors format. AutoRound names the checkpoint folder after the model and scheme, and the script prints its path. SGLang detects the format from the checkpoint, so the server needs no `--quantization` flag:
 
-# Configure model with inc quantization and saving
-model_config = ModelConfig(
-    model_path="meta-llama/Llama-3.2-3B-Instruct",
-    quantization="auto-round-int8",
-    trust_remote_code=True,
-)
+```bash Command
+python examples/usage/autoround_quantize_and_export.py \
+    --model-path meta-llama/Llama-3.2-3B-Instruct \
+    --export-dir ./quantized_model
 
-load_config = LoadConfig(
-    inc_save_path="./quantized_model",
-)
-device_config = DeviceConfig(device="cpu")
-
-# Load and quantize the model
-model_loader = get_model_loader(load_config, model_config)
-quantized_model = model_loader.load_model(
-    model_config=model_config,
-    device_config=device_config,
-)
+sglang serve --model-path ./quantized_model/Llama-3.2-3B-Instruct-w8a8
 ```
 
 - known issues
@@ -464,10 +448,6 @@ Several limitations currently affect offline quantized model loading in sglang, 
     ```
     auto_round:auto_awq and AWQ format:  These work as expected.
     </Accordion>
-
-4. Limited Support for SGlang API Usage
-
-    SGlang API Usage only supports `auto-round-int8` quantization method now, more quantization methods are on the way.
 
 - CPU serving
 
@@ -659,19 +639,19 @@ If a pre-quantized checkpoint is not available for your model, you can create on
 
 For detailed usage and supported model architectures, see [NVIDIA Model Optimizer LLM PTQ](https://github.com/NVIDIA/Model-Optimizer/tree/main/examples/llm_ptq).
 
-SGLang includes a streamlined workflow for quantizing models with ModelOpt and automatically exporting them for deployment.
+SGLang serves ModelOpt checkpoints; quantize and export the model before you launch the server.
 
 ##### Installation
 
 First, install ModelOpt:
 
 ```bash Command
-pip install nvidia-modelopt
+pip install "nvidia-modelopt[hf]"
 ```
 
 ##### Quantization and Export Workflow
 
-SGLang provides an example script that demonstrates the complete ModelOpt quantization and export workflow. Run from the SGLang repository root (see [modelopt_quantize_and_export.py](https://github.com/sgl-project/sglang/blob/main/examples/usage/modelopt_quantize_and_export.py)):
+SGLang provides an example script that calibrates a model with ModelOpt and exports it in the Hugging Face format. Run from the SGLang repository root (see [modelopt_quantize_and_export.py](https://github.com/sgl-project/sglang/blob/main/examples/usage/modelopt_quantize_and_export.py)):
 
 ```bash Command
 # Quantize and export a model using ModelOpt FP8 quantization
@@ -692,62 +672,24 @@ python examples/usage/modelopt_quantize_and_export.py quantize \
 - `modelopt_fp8`: FP8 quantization with optimal performance on NVIDIA Hopper and Blackwell GPUs
 - `modelopt_fp4`: FP4 quantization with optimal performance on Nvidia Blackwell GPUs
 
-##### Python API Usage
-
-You can also use ModelOpt quantization programmatically:
-
-```python Example
-import sglang as sgl
-from sglang.srt.configs.device_config import DeviceConfig
-from sglang.srt.configs.load_config import LoadConfig
-from sglang.srt.configs.model_config import ModelConfig
-from sglang.srt.model_loader.loader import get_model_loader
-
-# Configure model with ModelOpt quantization and export
-model_config = ModelConfig(
-    model_path="TinyLlama/TinyLlama-1.1B-Chat-v1.0",
-    quantization="modelopt_fp8",  # or "modelopt_fp4"
-    trust_remote_code=True,
-)
-
-load_config = LoadConfig(
-    modelopt_export_path="./exported_model",
-    modelopt_checkpoint_save_path="./checkpoint.pth",  # optional, fake quantized checkpoint
-)
-device_config = DeviceConfig(device="cuda")
-
-# Load and quantize the model (export happens automatically)
-model_loader = get_model_loader(load_config, model_config)
-quantized_model = model_loader.load_model(
-    model_config=model_config,
-    device_config=device_config,
-)
-```
-
 ##### Deploying Quantized Models
 
-After quantization and export, you can deploy the model with SGLang:
+After quantization and export, you can deploy the model with SGLang. The FP8 or FP4 method is read from the checkpoint, so no `--quantization` flag is needed:
 
 ```bash Command
 # Deploy the exported quantized model
 sglang serve \
     --model-path ./quantized_tinyllama_fp8 \
-    --quantization modelopt \
     --port 30000 --host 0.0.0.0
 ```
 
-Or using the Python API (use the same path as `modelopt_export_path` from the quantize step):
+Or using the Python API:
 
 ```python Example
 import sglang as sgl
 
 def main():
-    # Deploy exported ModelOpt quantized model
-    # Path must match modelopt_export_path from quantize step (e.g., ./exported_model)
-    llm = sgl.Engine(
-        model_path="./exported_model",
-        quantization="modelopt",
-    )
+    llm = sgl.Engine(model_path="./quantized_tinyllama_fp8")
 
     # Run inference
     prompts = [
@@ -773,48 +715,28 @@ if __name__ == "__main__":
 
 ##### Advanced Features
 
-**Checkpoint Management**: Save and restore fake quantized checkpoints for reuse:
+**Checkpoint Management**: `--checkpoint-save-path` also saves the calibrated model before export, and `--checkpoint-restore-path` exports it again without repeating calibration:
 
 ```bash Command
-# Save the fake quantized checkpoint during quantization
+# Save the calibrated model during quantization
 python examples/usage/modelopt_quantize_and_export.py quantize \
     --model-path meta-llama/Llama-3.2-1B-Instruct \
     --export-dir ./quantized_model \
     --quantization-method modelopt_fp8 \
     --checkpoint-save-path ./my_checkpoint.pth
 
-# The checkpoint can be reused for future quantization runs and skip calibration
-```
-
-**Export-only Workflow**: If you have a pre-existing fake quantized ModelOpt checkpoint, you can export it directly. See [LoadConfig](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/configs/load_config.py) for the full API:
-
-```python Example
-from sglang.srt.configs.device_config import DeviceConfig
-from sglang.srt.configs.load_config import LoadConfig
-from sglang.srt.configs.model_config import ModelConfig
-from sglang.srt.model_loader.loader import get_model_loader
-
-model_config = ModelConfig(
-    model_path="meta-llama/Llama-3.2-1B-Instruct",
-    quantization="modelopt_fp8",
-    trust_remote_code=True,
-)
-
-load_config = LoadConfig(
-    modelopt_checkpoint_restore_path="./my_checkpoint.pth",
-    modelopt_export_path="./exported_model",
-)
-
-# Load and export the model (DeviceConfig defaults to device="cuda")
-model_loader = get_model_loader(load_config, model_config)
-model_loader.load_model(model_config=model_config, device_config=DeviceConfig())
+# Export the saved model without calibrating again
+python examples/usage/modelopt_quantize_and_export.py quantize \
+    --model-path meta-llama/Llama-3.2-1B-Instruct \
+    --export-dir ./exported_model \
+    --checkpoint-restore-path ./my_checkpoint.pth
 ```
 
 ##### Benefits of ModelOpt
 
 - **Hardware Optimization**: Specifically optimized for NVIDIA GPU architectures
 - **Advanced Quantization**: Supports cutting-edge FP8 and FP4 quantization techniques
-- **Seamless Integration**: Automatic export to HuggingFace format for easy deployment
+- **Seamless Integration**: Export to HuggingFace format for easy deployment
 - **Calibration-based**: Uses calibration datasets for optimal quantization quality
 - **Production Ready**: Enterprise-grade quantization with NVIDIA support
 
@@ -910,9 +832,9 @@ When `--quantization fp8` is used with a BF16/FP16 VLM checkpoint, SGLang also a
 - **Pre-quantized FP8 checkpoints:** `Qwen3-VL`, `Qwen3.5`, `Qwen3.6`, `MiniMax-M3-VL`, `Hunyuan-V4-VL`, `Kimi-K2.5`, and `MiMo-V2` preserve source vision precision on serialized FP8 checkpoints. Vision encoders that forward serialized FP8 (`Qwen2-VL`, `Qwen2.5-VL`, and `GLM-4V` / `GLM-5` / `GLM-OCR`) honor checkpoint `ignored_layers`, `modules_to_not_convert`, and `ignore` entries (including wildcard `.*` suffixes and Hugging Face `attn.qkv` to `attn.qkv_proj` name mapping).
 - **Keeping the vision encoder in BF16/FP16:** Set `SGLANG_FP8_IGNORED_LAYERS=visual` (or `SGLANG_FP8_IGNORED_LAYERS=vision_tower` for models that mount their vision encoder under `vision_tower`) to keep the vision encoder in source precision under `--quantization fp8`.
 
-### `nvfp4_online` online quantization method
+### `nvfp4` online quantization method
 
-Use `--quantization nvfp4_online` to convert eligible BF16, FP16, or FP8 MoE expert weights, and the dense linear weights of BF16 or FP16 dense models, to NVFP4 at load time with per-token FP32 activation scales. Use `modelopt_fp4` for serialized NVFP4 checkpoints or the same load-time conversion with per-tensor FP32 activation scales.
+Use `--quantization nvfp4` to convert eligible BF16, FP16, or FP8 MoE expert weights, and the dense linear weights of BF16 or FP16 dense models, to NVFP4 at load time with per-token FP32 activation scales. Use `modelopt_fp4` for serialized NVFP4 checkpoints or the same load-time conversion with per-tensor FP32 activation scales.
 
 The design separates weight quantization from activation scaling:
 
@@ -930,7 +852,7 @@ sglang serve \
     --model-path Qwen/Qwen3-30B-A3B-Instruct-2507 \
     --tp-size 2 \
     --ep-size 2 \
-    --quantization nvfp4_online \
+    --quantization nvfp4 \
     --port 30000 --host 0.0.0.0
 ```
 
@@ -984,17 +906,6 @@ sglang serve --model-path Qwen/Qwen3-30B-A3B-Instruct-2507-FP8 \
     --tensor-parallel-size 1 \
     --quantization quark_mxfp4
 ```
-
-### Intel® Neural Compressor online quantization method
-
-SGLang supports quantization methods based on the advanced algorithm [auto-round](https://github.com/intel/auto-round) in [Intel® Neural Compressor](https://github.com/intel/neural-compressor). You can simply specify `--quantization auto-round-int8` to use this feature. It will quantize the model on the fly to target format. More online quantization methods are on the way.
-
-#### Available Quantization Methods
-
-| Quantization Method | Schemes | Validated Hardware Environment |
-|:--------------------|:--------|:-------------------------------|
-| auto-round-int8     |INT8 per-channel quantized weight <br /> INT8 per-token dynamic quantized activation | Intel Xeon Scalable processor <br /> Nvidia A100 GPU |
-
 
 ## Diffusion Model Quantization on Ascend NPU
 

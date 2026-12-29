@@ -291,7 +291,7 @@ def swiglu_limit_func(
 
 def _use_nvfp4_moe_lowm_sm120(hidden_states: torch.Tensor) -> bool:
     """Qwen models on SM120 serving one request: its 2..8 speculative verify tokens."""
-    from sglang.srt.layers.quantization.unquant import sm120_qwen_request_rows
+    from sglang.srt.layers.quantization.dense.bf16 import sm120_qwen_request_rows
 
     m = hidden_states.shape[0]
     return (

@@ -33,7 +33,7 @@ def _fp8_linear_supported_on_device() -> bool:
 
 def xpu_fp8_w8a16_enabled(quant_config) -> bool:
     """Whether ``Fp8LinearMethod`` runs W8A16 for this config on this XPU."""
-    from sglang.srt.layers.quantization.fp8 import Fp8Config
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
 
     if not isinstance(quant_config, Fp8Config):
         return False

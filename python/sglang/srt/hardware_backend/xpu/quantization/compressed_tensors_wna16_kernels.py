@@ -12,7 +12,7 @@ from sglang.srt.hardware_backend.xpu.quantization.int4pack_utils import (
     unpack_compressed_tensors_qweight,
     xpu_int4pack_mm,
 )
-from sglang.srt.layers.quantization.utils import replace_parameter
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 
 # Symmetric WNA16 stores each int4 code biased by 8 (``uint4b8``). Marlin folds
 # that bias into its scales; the native XPU op takes an explicit zero-point.

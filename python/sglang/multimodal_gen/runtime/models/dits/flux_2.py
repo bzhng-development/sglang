@@ -71,13 +71,13 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp4Config,
-    ModelOptFp4LinearMethod,
     ModelOptFp8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
+    ModelOptFp4LinearMethod,
     ModelOptFp8LinearMethod,
     apply_nvfp4_gemm_prequantized,
     apply_nvfp4_gemm_swiglu_quant,

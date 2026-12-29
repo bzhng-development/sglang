@@ -5,7 +5,7 @@ from unittest import mock
 import torch
 
 from sglang.kernels.ops.gemm import smallm_fp8_blockscale_gfx950 as B
-from sglang.srt.layers.quantization import fp8_utils
+from sglang.srt.hardware_backend.gpu.quantization import fp8_aiter as fp8_utils
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase
 

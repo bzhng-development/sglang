@@ -71,7 +71,7 @@ class TestQwenGenerationParallelGroups(unittest.TestCase):
                 parallel_scope(tp_group=tp, attn_tp_group=attn),
                 # CPU-only math/reload checks use the PyTorch GEMM path.
                 patch(
-                    "sglang.srt.layers.quantization.unquant._skip_aiter_unquant",
+                    "sglang.srt.layers.quantization.dense.bf16._skip_aiter_unquant",
                     True,
                 ),
                 patch(
@@ -258,7 +258,7 @@ class TestQwenGenerationParallelGroups(unittest.TestCase):
         with (
             torch.no_grad(),
             patch(
-                "sglang.srt.layers.quantization.unquant._skip_aiter_unquant",
+                "sglang.srt.layers.quantization.dense.bf16._skip_aiter_unquant",
                 True,
             ),
             patch(

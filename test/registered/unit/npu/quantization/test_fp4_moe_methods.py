@@ -33,7 +33,8 @@ from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 from sglang.srt.layers.moe.moe_runner import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher import deepep
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 from sglang.srt.runtime_context import get_context
 from sglang.test.test_utils import CustomTestCase
 
@@ -60,9 +61,11 @@ class TestFP4MethodGate(CustomTestCase):
         layer = FusedMoE.__new__(FusedMoE)
 
         with (
-            patch("sglang.srt.layers.quantization.fp8.is_npu", return_value=True),
             patch(
-                "sglang.srt.layers.quantization.fp8.is_npu_arch35",
+                "sglang.srt.layers.quantization.fp8.config.is_npu", return_value=True
+            ),
+            patch(
+                "sglang.srt.layers.quantization.fp8.config.is_npu_arch35",
                 return_value=False,
             ),
         ):
@@ -76,9 +79,11 @@ class TestFP4MethodGate(CustomTestCase):
         layer = FusedMoE.__new__(FusedMoE)
 
         with (
-            patch("sglang.srt.layers.quantization.fp8.is_npu", return_value=True),
             patch(
-                "sglang.srt.layers.quantization.fp8.is_npu_arch35",
+                "sglang.srt.layers.quantization.fp8.config.is_npu", return_value=True
+            ),
+            patch(
+                "sglang.srt.layers.quantization.fp8.config.is_npu_arch35",
                 return_value=True,
             ),
             # This test covers architecture selection; runner construction is
@@ -739,7 +744,7 @@ class TestRunnerDelegation(CustomTestCase):
         )
         dispatch_output = SimpleNamespace(hidden_states=torch.zeros(1, 4))
 
-        with patch("sglang.srt.layers.quantization.fp8._is_npu", True):
+        with patch("sglang.srt.layers.quantization.fp8.moe._is_npu", True):
             for method in self._methods():
                 with self.subTest(method=type(method).__name__):
                     if isinstance(method, NPUW4A8MXFP4FusedMoEMethod):
@@ -769,7 +774,7 @@ class TestRunnerDelegation(CustomTestCase):
     def test_create_runner_installs_internal_kernels_before_runner(self):
         # The real constructor reads both kernels to select the activation.
         # Installing kernels after construction would fail here.
-        with patch("sglang.srt.layers.quantization.fp8._is_npu", True):
+        with patch("sglang.srt.layers.quantization.fp8.moe._is_npu", True):
             methods = (*self._methods(), NPUMXFP8OnlineMoEMethod())
             for method in methods:
                 with self.subTest(method=type(method).__name__):

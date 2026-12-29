@@ -17,8 +17,8 @@ pytestmark = pytest.mark.skipif(
 
 
 def _config(fmt: str):
-    from sglang.multimodal_gen.runtime.layers.quantization.a6w4 import A6W4Config
-    from sglang.multimodal_gen.runtime.layers.quantization.mxfp6 import Mxfp6Config
+    from sglang.multimodal_gen.runtime.layers.quantization.mx.a6w4 import A6W4Config
+    from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp6 import Mxfp6Config
 
     return {"mxfp6": Mxfp6Config, "a6w4": A6W4Config}[fmt]()
 

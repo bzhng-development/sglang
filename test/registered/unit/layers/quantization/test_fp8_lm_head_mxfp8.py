@@ -12,7 +12,8 @@ register_cpu_ci(est_time=3, suite="base-a-test-cpu")
 import unittest
 from unittest.mock import patch
 
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 from sglang.test.test_utils import CustomTestCase
 
@@ -42,7 +43,9 @@ class TestFp8LmHeadMxfp8(CustomTestCase):
                 "process_weights_after_loading_block_quant",
                 side_effect=convert,
             ),
-            patch("sglang.srt.layers.quantization.fp8.prepare_fp8_layer_for_marlin"),
+            patch(
+                "sglang.srt.layers.quantization.fp8.linear.prepare_fp8_layer_for_marlin"
+            ),
         ):
             layer.input_scale = None
             method.process_weights_after_loading(layer)

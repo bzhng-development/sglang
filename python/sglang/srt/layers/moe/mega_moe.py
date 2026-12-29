@@ -1086,7 +1086,7 @@ def _is_mega_moe_localization_enabled() -> bool:
 def _transform_mega_moe_shared_sf(linear) -> torch.Tensor:
     from deep_gemm import transform_sf_into_required_layout
 
-    from sglang.srt.layers.quantization.fp8_utils import inverse_transform_scale_ue8m0
+    from sglang.srt.layers.quantization.ops.ue8m0 import inverse_transform_scale_ue8m0
 
     n, k = linear.weight.shape
     sf = linear.weight_scale_inv.data

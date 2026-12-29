@@ -37,14 +37,7 @@ from sglang.multimodal_gen.runtime.disaggregation.roles import RoleType, get_mod
 from sglang.multimodal_gen.runtime.distributed import get_local_torch_device
 from sglang.multimodal_gen.runtime.layers.attention import USPAttention
 from sglang.multimodal_gen.runtime.layers.linear import UnquantizedLinearMethod
-from sglang.multimodal_gen.runtime.layers.quantization.bitsandbytes import (
-    _maybe_shard_bitsandbytes_4bit_quant_state,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
-    ModelOptFp4Config,
-    ModelOptFp4LinearMethod,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only import (
     FP8_WEIGHT_DTYPE,
     W8A8_FP8_GEMM_ENV,
     WeightOnlyFP8ColumnParallelLinear,
@@ -53,6 +46,15 @@ from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
     WeightOnlyFP8RowParallelLinear,
     _maybe_promote_fp8_weight,
     dequantize_rowwise_fp8_weight,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
+    ModelOptFp4Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
+    ModelOptFp4LinearMethod,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.bitsandbytes import (
+    _maybe_shard_bitsandbytes_4bit_quant_state,
 )
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import (
     Qwen3VLTextRotaryEmbedding,
@@ -1138,7 +1140,7 @@ class TestIdeogram4(unittest.TestCase):
                     return_value=fake_tp_group,
                 ),
                 patch(
-                    "sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8.get_tp_group",
+                    "sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only.get_tp_group",
                     return_value=fake_tp_group,
                 ),
                 patch(
@@ -1184,7 +1186,7 @@ class TestIdeogram4(unittest.TestCase):
             )
             with (
                 patch(
-                    "sglang.multimodal_gen.runtime.layers.quantization.modelopt.config.current_platform.get_device_capability",
+                    "sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear.current_platform.get_device_capability",
                     return_value=DeviceCapability(10, 0),
                 ),
                 patch(
@@ -1251,7 +1253,7 @@ class TestIdeogram4(unittest.TestCase):
             )
             with (
                 patch(
-                    "sglang.multimodal_gen.runtime.layers.quantization.modelopt.config.current_platform.get_device_capability",
+                    "sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear.current_platform.get_device_capability",
                     return_value=DeviceCapability(10, 0),
                 ),
                 patch(

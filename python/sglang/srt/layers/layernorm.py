@@ -310,7 +310,7 @@ def _forward_with_allreduce_fusion_quant_per_group(
         tensor_model_parallel_fused_allreduce_rmsnorm,
         tensor_model_parallel_fused_allreduce_rmsnorm_quant_per_group,
     )
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
         materialize_bpreshuffle_fp8_scale,
     )
 
@@ -422,7 +422,7 @@ def _fp8_static_input_scale(linear) -> Optional[torch.Tensor]:
 
 def _is_static_per_tensor_fp8_linear(quant_method, linear) -> bool:
     try:
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
     except ImportError:
         Fp8LinearMethod = ()
     if isinstance(quant_method, Fp8LinearMethod):
@@ -432,10 +432,10 @@ def _is_static_per_tensor_fp8_linear(quant_method, linear) -> bool:
             or getattr(quant_method, "use_marlin", False)
         )
     try:
-        from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+        from sglang.srt.layers.quantization.compressed_tensors.config import (
             CompressedTensorsLinearMethod,
         )
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+        from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
             CompressedTensorsW8A8Fp8,
         )
     except ImportError:

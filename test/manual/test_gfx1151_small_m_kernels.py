@@ -214,7 +214,7 @@ def test_gluon_small_m_falls_back_without_triton_3_7(monkeypatch):
     small-M calls to the skinny GEMM instead of failing at launch."""
     import triton.experimental.gluon.language.amd as amd
 
-    from sglang.srt.layers.quantization.quark.schemes import quark_w4a16_int4 as qs
+    from sglang.srt.layers.quantization.quark import w4a16_int4 as qs
 
     class OldLayout:  # Triton 3.6 signature
         def __init__(self, version, transposed, warps_per_cta, tiles_per_warp=None):

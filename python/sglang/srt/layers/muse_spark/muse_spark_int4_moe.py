@@ -46,11 +46,9 @@ class MuseSpark1xInt4Experts(FusedMoE):
             activation="silu",
             inplace=False,
         )
-        from sglang.srt.layers.quantization.gptq.gptq import GPTQMoEMethod
-        from sglang.srt.layers.quantization.gptq.schemes.gptq_cpu import (
-            GPTQIntelAMXMoEScheme,
-        )
-        from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.gptq.config import GPTQMoEMethod
+        from sglang.srt.layers.quantization.gptq.cpu import GPTQIntelAMXMoEScheme
 
         if not (
             isinstance(self.quant_method, UnquantizedFusedMoEMethod)

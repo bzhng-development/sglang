@@ -48,10 +48,12 @@ from sglang.srt.utils import is_cpu, is_hip, is_npu
 
 if TYPE_CHECKING:
     from sglang.srt.distributed.parallel_state import GroupCoordinator
-    from sglang.srt.layers.quantization.base import (
-        QuantizationConfig,
-        QuantizeMethodBase,
-    )
+
+from sglang.srt.layers.quantization.base import (
+    QuantizationConfig,
+    QuantizeMethodBase,
+    uses_weight_loader_v2,
+)
 
 _is_hip = is_hip()
 _disable_hip_linear_quant = _is_hip and envs.SGLANG_ROCM_DISABLE_LINEARQUANT.get()
@@ -136,22 +138,6 @@ def _resolve_linear_group(
             return _LogicalGroup(getattr(parallel, f"{name}_rank"), size)
     return group
 
-
-WEIGHT_LOADER_V2_SUPPORTED = [
-    "CompressedTensorsLinearMethod",
-    "AWQLinearMethod",
-    "GPTQMarlinLinearMethod",
-    "Fp8LinearMethod",
-    "XPUOnlineFp8LinearMethod",
-    "BlockInt8LinearMethod",
-    "GPTQLinearMethod",
-    "ModelOptFp8LinearMethod",
-    "ModelOptFp4LinearMethod",
-    "ModelOptNvFp4A16LinearMethod",
-    "PetitNvFp4LinearMethod",
-    "HummingLinearMethod",
-    "QuarkLinearMethod",
-]
 
 _is_cpu = is_cpu()
 _is_npu = is_npu()
@@ -269,7 +255,9 @@ class LinearBase(torch.nn.Module):
         # MXFP8 input path; Fp8LinearMethod keeps it True only once prepared.
         self.deepgemm_mxfp8_input = False
         if quant_config is None:
-            from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+            from sglang.srt.layers.quantization.dense.linear import (
+                UnquantizedLinearMethod,
+            )
 
             self.quant_method: Optional[QuantizeMethodBase] = UnquantizedLinearMethod()
         else:
@@ -508,13 +496,7 @@ class ColumnParallelLinear(LinearBase):
             skip_block_quant_check=skip_block_quant_check,
             weight_loader=(
                 self.weight_loader_v2
-                if (
-                    self.quant_method.__class__.__name__ in WEIGHT_LOADER_V2_SUPPORTED
-                    or (
-                        self.scheme is not None
-                        and self.scheme.requires_weight_loader_v2
-                    )
-                )
+                if uses_weight_loader_v2(self.quant_method, self.scheme)
                 else self.weight_loader
             ),
         )
@@ -1628,13 +1610,7 @@ class RowParallelLinear(LinearBase):
             **({"skip_block_quant_check": True} if skip_block_quant_check else {}),
             weight_loader=(
                 self.weight_loader_v2
-                if (
-                    self.quant_method.__class__.__name__ in WEIGHT_LOADER_V2_SUPPORTED
-                    or (
-                        self.scheme is not None
-                        and self.scheme.requires_weight_loader_v2
-                    )
-                )
+                if uses_weight_loader_v2(self.quant_method, self.scheme)
                 else self.weight_loader
             ),
         )

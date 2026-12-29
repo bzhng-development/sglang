@@ -29,7 +29,7 @@ from sglang.srt.hardware_backend.npu.dsv4 import model_ops
 from sglang.srt.hardware_backend.npu.modules import engram_offload
 from sglang.srt.layers import engram as engram_mod
 from sglang.srt.layers.engram import EngramEmbedding, EngramLayout
-from sglang.srt.layers.quantization.modelslim.engram import table_dtype
+from sglang.srt.layers.quantization.modelslim.engram_weights import table_dtype
 from sglang.test.test_utils import CustomTestCase
 
 _HEAD_DIM = 64
@@ -898,13 +898,13 @@ class TestPlacementRouting(CustomTestCase):
     }
 
     def test_modelslim_int8_storage_is_per_layer(self):
-        from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
+        from sglang.srt.layers.quantization.modelslim.config import ModelSlimConfig
 
         modules = {"layers.1.engram.embed": self._int8_storage}
         cfg = ModelSlimConfig({"optional": {"embedding_storage": {"modules": modules}}})
         rows, dim, native = _NUM_EMBEDDINGS, _HEAD_DIM, torch.float8_e4m3fn
         with patch(
-            "sglang.srt.layers.quantization.modelslim.modelslim.is_npu",
+            "sglang.srt.layers.quantization.modelslim.config.is_npu",
             return_value=True,
         ):
             self.assertEqual(

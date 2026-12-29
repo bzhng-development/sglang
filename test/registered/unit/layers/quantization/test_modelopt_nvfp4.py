@@ -11,11 +11,11 @@ from sglang.srt.layers.linear import (
     RowParallelLinear,
 )
 from sglang.srt.layers.parameter import PerTensorScaleParameter, RowvLLMParameter
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.modelopt.fp4 import (
     ModelOptFp4Config,
     ModelOptFp4LinearMethod,
-    ModelOptMixedPrecisionConfig,
 )
+from sglang.srt.layers.quantization.modelopt.mixed import ModelOptMixedPrecisionConfig
 from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 from sglang.srt.model_loader.weight_utils import default_weight_loader
 from sglang.srt.models.glm4_moe import GlmMoeDsaForCausalLM
@@ -220,13 +220,12 @@ class TestModelOptNvfp4(CustomTestCase):
                 )
                 self.assertEqual(config.can_fuse_shared_expert(), expected)
 
-    def test_mixed_nvfp4_routed_experts_reads_the_nested_layer_table(self):
-        """A null "quantization" entry reads as no layer table instead of raising."""
+    def test_mixed_nvfp4_routed_experts_reads_the_layer_table(self):
+        """A null layer table reads as none instead of raising."""
         has_nvfp4 = ModelOptMixedPrecisionConfig.has_nvfp4_routed_experts
         experts = {"model.layers.1.mlp.experts": {"quant_algo": "NVFP4"}}
-        nested = {"quantization": {"quantized_layers": experts}}
-        self.assertTrue(has_nvfp4(nested, "modelopt_mixed"))
-        self.assertFalse(has_nvfp4({"quantization": None}, "modelopt_mixed"))
+        self.assertTrue(has_nvfp4({"quantized_layers": experts}, "modelopt_mixed"))
+        self.assertFalse(has_nvfp4({"quantized_layers": None}, "modelopt_mixed"))
 
     def test_nvfp4_awq_pre_quant_scale_loads_across_parallel_linears(self):
         reset_context()

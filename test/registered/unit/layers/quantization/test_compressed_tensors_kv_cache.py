@@ -6,10 +6,10 @@ register_cpu_ci(est_time=4, suite="base-a-test-cpu")
 
 import unittest
 
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
-    CompressedTensorsKVCacheMethod,
 )
+from sglang.srt.layers.quantization.kv.scales import CheckpointKVScales
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.test.test_utils import CustomTestCase
 
@@ -57,14 +57,14 @@ def _attn():
     return RadixAttention.__new__(RadixAttention)
 
 
-class TestCompressedTensorsKVCacheMethod(CustomTestCase):
+class TestCompressedTensorsKVCacheScales(CustomTestCase):
     def test_declared_scheme_gets_kv_cache_method(self):
         """A declared supported scheme must produce the KV cache method;
         without it the calibrated k_scale/v_scale have no parameters to
         load into and fp8 KV runs unscaled."""
         config = _config(_FP8_TENSOR_KV_SCHEME)
         method = config.get_quant_method(_attn(), "model.layers.0.attn")
-        self.assertIsInstance(method, CompressedTensorsKVCacheMethod)
+        self.assertIsInstance(method, CheckpointKVScales)
 
     def test_kv_cache_quant_algo_resolves_auto_dtype(self):
         """configure_kv_cache_dtype duck-types this field for --kv-cache-dtype

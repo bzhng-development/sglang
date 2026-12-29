@@ -277,15 +277,15 @@ class TestOProjAgainstStock(CustomTestCase):
         from aiter.ops.shuffle import shuffle_weight
 
         from sglang.kernels.ops.gemm import dsv4_o_proj_gfx950 as m
-        from sglang.srt.layers.quantization import fp8_utils
+        from sglang.srt.hardware_backend.gpu.quantization import fp8_aiter
         from sglang.srt.models.deepseek_common.amd import deepseek_v4_wo_a_fp8
 
-        if not fp8_utils._use_aiter_bpreshuffle_gfx95:
-            # resolved when fp8_utils is imported; the AMD CI runner exports the flag
+        if not fp8_aiter._use_aiter_bpreshuffle_gfx95:
+            # resolved when fp8_aiter is imported; the AMD CI runner exports the flag
             raise unittest.SkipTest(
                 "stock wo_b chain needs SGLANG_USE_AITER=1, ROCm 7.2"
             )
-        cls.m, cls.fp8_utils, cls.wo_a_fp8 = m, fp8_utils, deepseek_v4_wo_a_fp8
+        cls.m, cls.fp8_aiter, cls.wo_a_fp8 = m, fp8_aiter, deepseek_v4_wo_a_fp8
         g, r, d = cls.G, cls.R, cls.D
         m.warmup_o_proj(torch.device("cuda"), wo_a_groups=(g,), wo_b_ks=(g * r,))
         wa, sa = _block_fp8_weight(g * r, d, seed=11)
@@ -316,7 +316,7 @@ class TestOProjAgainstStock(CustomTestCase):
             y = self.m.wo_b_gemm(x, self.wb_shuffled, self.wb_scale)
             self.assertIsNotNone(y, t)
         else:
-            y = self.fp8_utils.aiter_w8a8_block_fp8_linear(
+            y = self.fp8_aiter.aiter_w8a8_block_fp8_linear(
                 x, self.wb_shuffled, [128, 128], self.wb_scale
             )
         return a, y

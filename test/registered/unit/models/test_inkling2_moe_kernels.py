@@ -10,8 +10,7 @@ from sglang.kernels.ops.moe.inkling_moe import (
     compute_expert_block_metadata,
     compute_grouped_gemm_metadata,
 )
-from sglang.srt.layers.quantization.inkling2 import Inkling2QuantConfig
-from sglang.srt.layers.quantization.utils import swizzle_blockscale
+from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
 from sglang.srt.model_loader.utils import set_default_torch_dtype
 from sglang.srt.models.inkling_common import inkling2_moe as moe
 from sglang.srt.models.inkling_common.inkling2_attn_res import (
@@ -19,6 +18,7 @@ from sglang.srt.models.inkling_common.inkling2_attn_res import (
     Inkling2AttnResState,
 )
 from sglang.srt.models.inkling_common.inkling2_norm import RMSNorm
+from sglang.srt.models.inkling_common.quantization.inkling2 import Inkling2QuantConfig
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.inkling2_test_utils import precision_group
 

@@ -6,7 +6,8 @@ from unittest.mock import Mock, patch
 import torch
 
 from sglang.srt.configs.dots3 import Dots3Config
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 from sglang.srt.lora.layers import BaseLayerWithLoRA, unwrap_lora_layer
 from sglang.srt.models.dots3_common.modeling import (
     Dots3AttentionMLA,

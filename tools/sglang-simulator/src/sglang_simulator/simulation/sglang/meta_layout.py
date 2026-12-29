@@ -38,10 +38,8 @@ class MetaFactories(TorchFunctionMode):
 
 def build_meta_model(config, device):
     from sglang.srt.configs.load_config import LoadConfig
-    from sglang.srt.model_loader.loader import (
-        _get_quantization_config,
-        _initialize_model,
-    )
+    from sglang.srt.model_loader.loader import _initialize_model
+    from sglang.srt.model_loader.quantization import build_quant_config
     from sglang.srt.model_loader.utils import set_default_torch_dtype
     from sglang.srt.runtime_context import get_exec
 
@@ -109,7 +107,7 @@ def build_meta_model(config, device):
                 "in_the_same_node_as",
                 lambda pg, source_rank: [True] * pg.size(),
             )
-    quant = _get_quantization_config(config, load)
+    quant = build_quant_config(config, load)
     with (
         set_default_torch_dtype(config.dtype),
         torch.device("meta"),

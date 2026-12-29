@@ -53,9 +53,7 @@ from sglang.multimodal_gen.runtime.layers.attention.parallel.usp import (
     _usp_output_all_to_all,
 )
 from sglang.multimodal_gen.runtime.layers.linear import ReplicatedLinear
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.models.dits.cosmos3_simulation.multiview_attention import (
     padded_multiview_flex_attention,
 )

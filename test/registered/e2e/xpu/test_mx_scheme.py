@@ -15,23 +15,24 @@ from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
-from sglang.srt.layers.quantization.auto_round import AutoRoundConfig
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.autoround.config import AutoRoundConfig
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
     CompressedTensorsFusedMoEMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsW4A16Mxfp4MoE,
-    CompressedTensorsW8A8MXFp8,
-)
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_mxfp8 import (
-    MXFP8_GROUP_SIZE,
-    dequant_mxfp8_weight,
-)
-from sglang.srt.layers.quantization.compressed_tensors.utils import (
+from sglang.srt.layers.quantization.compressed_tensors.matching import (
     should_ignore_layer,
 )
-from sglang.srt.layers.quantization.mxfp4 import _dequant_mxfp4_to_bf16_torch
+from sglang.srt.layers.quantization.compressed_tensors.select import is_mxfp8_w8a8
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_mxfp4_moe import (
+    CompressedTensorsW4A16Mxfp4MoE,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_mxfp8 import (
+    MXFP8_GROUP_SIZE,
+    CompressedTensorsW8A8MXFp8,
+    dequant_mxfp8_weight,
+)
+from sglang.srt.layers.quantization.mxfp4.weights import _dequant_mxfp4_to_bf16_torch
 from sglang.srt.model_loader.weight_utils import resolve_expert_param_name
 from sglang.test.ci.ci_register import register_xpu_ci
 
@@ -178,26 +179,23 @@ class TestMXFp8DenseRouting(unittest.TestCase):
         )
 
     def test_mxfp8_args_match_and_plain_fp8_does_not(self):
-        config = self._config()
         mxfp8_w = self._args(QuantizationStrategy.GROUP.value, 32, False)
         mxfp8_a = self._args(QuantizationStrategy.GROUP.value, 32, True)
-        self.assertTrue(config._is_mxfp8_w8a8(mxfp8_w, mxfp8_a, "mxfp8-quantized"))
-        self.assertFalse(config._is_mxfp8_w8a8(mxfp8_w, mxfp8_a, "float-quantized"))
+        self.assertTrue(is_mxfp8_w8a8(mxfp8_w, mxfp8_a, "mxfp8-quantized"))
+        self.assertFalse(is_mxfp8_w8a8(mxfp8_w, mxfp8_a, "float-quantized"))
 
         fp8_w = self._args(QuantizationStrategy.TENSOR.value, None, False)
         fp8_a = self._args(QuantizationStrategy.TENSOR.value, None, True)
-        self.assertFalse(config._is_mxfp8_w8a8(fp8_w, fp8_a, "mxfp8-quantized"))
+        self.assertFalse(is_mxfp8_w8a8(fp8_w, fp8_a, "mxfp8-quantized"))
 
     def test_group_size_other_than_32_is_not_mx(self):
-        config = self._config()
         w = self._args(QuantizationStrategy.GROUP.value, 128, False)
         a = self._args(QuantizationStrategy.GROUP.value, 128, True)
-        self.assertFalse(config._is_mxfp8_w8a8(w, a, "mxfp8-quantized"))
+        self.assertFalse(is_mxfp8_w8a8(w, a, "mxfp8-quantized"))
 
     def test_weight_only_mxfp8_is_not_w8a8(self):
-        config = self._config()
         w = self._args(QuantizationStrategy.GROUP.value, 32, False)
-        self.assertFalse(config._is_mxfp8_w8a8(w, None, "mxfp8-quantized"))
+        self.assertFalse(is_mxfp8_w8a8(w, None, "mxfp8-quantized"))
 
 
 class TestMixedPrecisionMoEDetection(unittest.TestCase):

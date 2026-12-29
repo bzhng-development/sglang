@@ -59,7 +59,7 @@ from sglang.srt.layers.moe.utils import (
     get_moe_runner_backend,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8_utils import dequant_mxfp4
+from sglang.srt.layers.quantization.ops.fp8_cast import dequant_mxfp4
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.layers.utils import PPMissingLayer, get_layer_id
@@ -915,7 +915,7 @@ class GptOssForCausalLM(nn.Module):
                 weights, is_nextn=is_nextn, weight_name_mapping=weight_name_mapping
             )
         elif quant_config_name == "quark":
-            from sglang.srt.layers.quantization.quark.weights import (
+            from sglang.srt.layers.quantization.quark.gptoss import (
                 load_gptoss_weight_quark,
             )
 

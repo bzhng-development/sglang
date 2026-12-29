@@ -28,7 +28,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only import (
     WeightOnlyFP8Linear,
 )
 from sglang.multimodal_gen.runtime.managers.forward_context import (

@@ -360,7 +360,7 @@ def sp_fused_matmul_eligible(linear) -> bool:
     """
     if linear.bias is not None:
         return False
-    from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+    from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
     if not isinstance(linear.quant_method, UnquantizedLinearMethod):
         return False

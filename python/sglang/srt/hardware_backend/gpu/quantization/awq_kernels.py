@@ -6,7 +6,7 @@ import torch
 
 from sglang.srt.layers.moe import MoeRunner
 from sglang.srt.layers.moe.moe_runner.marlin import MarlinMoeQuantInfo
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.marlin.utils import (
     apply_awq_marlin_linear,
     awq_to_marlin_zero_points,
     marlin_make_empty_g_idx,
@@ -15,7 +15,7 @@ from sglang.srt.layers.quantization.marlin_utils import (
     marlin_permute_scales,
     moe_awq_to_marlin_zero_points,
 )
-from sglang.srt.layers.quantization.utils import replace_parameter
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 from sglang.srt.utils import is_hip, is_xpu
 
 if TYPE_CHECKING:

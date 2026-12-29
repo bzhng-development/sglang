@@ -261,7 +261,7 @@ class TestMiniMaxM3VLLanguageModelOnlyStateLoaders(CustomTestCase):
             tempfile.TemporaryDirectory() as directory,
             patch.object(loader_mod, "_checkpoint_shard_rank", return_value=0),
             patch.object(loader_mod, "_initialize_model", return_value=model),
-            patch.object(loader_mod, "_get_quantization_config", return_value=None),
+            patch.object(loader_mod, "build_quant_config", return_value=None),
         ):
             loader_mod.ShardedStateLoader.save_model(checkpoint, directory)
             config.model_path = directory

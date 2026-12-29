@@ -25,8 +25,8 @@ from sglang.srt.hf_transformers.lilicorr_gguf import (
     slot_bias_from_gguf,
 )
 from sglang.srt.layers.linear import QKVParallelLinear
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp4Config
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
 from sglang.srt.model_loader.loader import LiLiCorrGGUFModelLoader, get_model_loader
 from sglang.srt.models.lilicorr import LiLiCorrHead
 from sglang.srt.speculative.lilicorr_utils import LiLiCorrConfig

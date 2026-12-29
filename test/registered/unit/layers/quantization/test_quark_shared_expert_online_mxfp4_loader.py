@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import (
     OCP_MX_BLOCK_SIZE as MX_BLOCK_SIZE,
 )
 from sglang.test.test_utils import CustomTestCase

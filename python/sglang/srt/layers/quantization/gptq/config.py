@@ -707,31 +707,6 @@ class GPTQMarlinConfig(_GPTQCheckpointMixin, QuantizationConfig):
             packed_modules_mapping=packed_modules_mapping,
         )
 
-    @classmethod
-    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> str | None:
-        is_marlin_format = check_marlin_format(hf_quant_cfg)
-
-        can_convert = cls.is_gptq_marlin_compatible(hf_quant_cfg)
-
-        is_valid_user_quant = user_quant is None or user_quant == "gptq_marlin"
-
-        if not is_marlin_format and can_convert and is_valid_user_quant:
-            msg = (
-                "The model is convertible to {} during runtime."
-                " Using {} kernel.".format(cls.get_name(), cls.get_name())
-            )
-            logger.info(msg)
-            return cls.get_name()
-
-        if not is_marlin_format and can_convert and user_quant == "gptq":
-            logger.info(
-                "Detected that the model can run with gptq_marlin"
-                ", however you specified quantization=gptq explicitly,"
-                " so forcing gptq. Use quantization=gptq_marlin for"
-                " faster inference"
-            )
-        return None
-
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
     ) -> QuantizeMethodBase | None:

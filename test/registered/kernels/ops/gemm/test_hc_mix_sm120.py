@@ -107,7 +107,7 @@ def _spied_gated_residual(monkeypatch, request_rows):
     import importlib
 
     from sglang.srt.layers.hyperconnection import GatedResidual, HyperConnectionConfig
-    from sglang.srt.layers.quantization import unquant
+    from sglang.srt.layers.quantization.dense import bf16 as unquant
 
     monkeypatch.setattr(unquant, "_sm120_qwen_request_rows", request_rows)
     calls = []

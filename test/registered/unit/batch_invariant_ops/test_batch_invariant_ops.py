@@ -158,8 +158,8 @@ class TestBatchInvariantOps(CustomTestCase):
         not depend on the batch it is in, and the dense linear launches exactly
         those two kernels (the bits alone cannot tell the routes apart on parts
         where the previous kernels are invariant too)."""
-        from sglang.srt.layers.quantization import fp8_utils
-        from sglang.srt.layers.quantization.batch_invariant_quant import (
+        from sglang.srt.layers.quantization.ops import fp8_block as fp8_utils
+        from sglang.srt.layers.quantization.ops.batch_invariant import (
             flashinfer_bi_quant_supported,
             use_flashinfer_bi_quantizers,
         )
@@ -256,8 +256,8 @@ class TestBatchInvariantOps(CustomTestCase):
         output is the pinned path's bit for bit and no batch-invariant kernel is
         launched (profiler kernel names)."""
         from sglang.srt.environ import envs
-        from sglang.srt.layers.quantization import fp8_utils
-        from sglang.srt.layers.quantization.batch_invariant_quant import (
+        from sglang.srt.layers.quantization.ops import fp8_block as fp8_utils
+        from sglang.srt.layers.quantization.ops.batch_invariant import (
             flashinfer_bi_quant_supported,
         )
 

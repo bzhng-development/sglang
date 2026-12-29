@@ -157,8 +157,8 @@ class TestErgoFinalizeLocalIds(CustomTestCase):
 class TestErgoRelu2Routes(CustomTestCase):
     @classmethod
     def setUpClass(cls):
-        from sglang.srt.layers.quantization.mxfp4 import (
-            Mxfp4MoEMethod,
+        from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+        from sglang.srt.layers.quantization.mxfp4.weights import (
             _dequant_mxfp4_to_bf16_torch,
         )
 

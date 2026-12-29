@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from sglang.multimodal_gen.runtime.distributed import get_local_torch_device
-from sglang.multimodal_gen.runtime.layers.quantization import ONLINE_QUANTIZATIONS
+from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+    ONLINE_QUANTIZATIONS,
+)
 from sglang.multimodal_gen.runtime.loader.checkpoints.minimax_h3 import (
     comfy_quant_key_filter,
     inspect_minimax_h3_safetensors,
@@ -149,7 +151,9 @@ def _load_comfyui_gguf_transformer(
     mapping: dict[str, Any],
     spec,
 ):
-    from sglang.multimodal_gen.runtime.layers.quantization.gguf import GGUFConfig
+    from sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf import (
+        GGUFConfig,
+    )
     from sglang.multimodal_gen.runtime.loader.checkpoints.minimax_h3 import (
         validate_minimax_h3_checkpoint_variant,
     )

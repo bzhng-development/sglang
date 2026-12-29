@@ -32,6 +32,11 @@ from sglang.srt.configs.bailing_hybrid import (
     BailingHybridConfig,
     is_bailing_multi_gate_enabled,
 )
+from sglang.srt.configs.checkpoint_quantization import (
+    parse_modelopt_quant_config,
+    resolve_checkpoint_method,
+    unwrap_modelopt_quant_config,
+)
 from sglang.srt.configs.draft_model_config import configure_draft_model
 from sglang.srt.configs.embedding_model_spec import resolve_embedding_model_spec
 from sglang.srt.configs.ernie55 import ERNIE5_5_ARCHS
@@ -57,7 +62,7 @@ from sglang.srt.hf_transformers import (
 from sglang.srt.hf_transformers.config import POINTER_ADAPTER_BASES
 from sglang.srt.runtime_context import get_context, get_model, get_platform
 from sglang.srt.server_args import ServerArgs
-from sglang.srt.utils import is_gfx95_supported, is_hip, is_npu, retry
+from sglang.srt.utils import is_hip, is_npu, retry
 from sglang.srt.utils.runai_utils import ObjectStorageModel, is_runai_obj_uri
 
 logger = logging.getLogger(__name__)
@@ -125,14 +130,6 @@ def requires_mm_token_modalities(
         and any(arch in BAILING_MULTI_GATE_MM_ARCHS for arch in model_architectures)
         and is_bailing_multi_gate_enabled(hf_text_config)
     )
-
-
-def unwrap_modelopt_quantization_config(quant_config: dict) -> dict:
-    quantization = quant_config.get("quantization", quant_config)
-    if not isinstance(quantization, dict):
-        return {}
-    nested = quantization.get("quantization")
-    return nested if isinstance(nested, dict) else quantization
 
 
 def get_mimo_v2_fused_qkv_expected_tp_size(hf_config):
@@ -846,7 +843,6 @@ class ModelConfig:
         is_draft_model: bool = False,
         model_impl: Union[str, ModelImpl] = ModelImpl.AUTO,
         sampling_defaults: str = "openai",
-        quantize_and_serve: bool = False,
         is_multi_layer_eagle: bool = False,
         encoder_only: bool = False,
         language_only: bool = False,
@@ -872,13 +868,9 @@ class ModelConfig:
         self.uocr_v2_default_context_len = uocr_v2_default_context_len
         self.model_impl = model_impl
         self.sampling_defaults = sampling_defaults
-        self.quantize_and_serve = quantize_and_serve
         self.is_multi_layer_eagle = is_multi_layer_eagle
         self.disable_hybrid_swa_memory = disable_hybrid_swa_memory
         self.model_config_parser = model_config_parser
-
-        # Validate quantize_and_serve configuration
-        self._validate_quantize_and_serve_config()
 
         # Get hf config
         self._maybe_pull_model_for_runai(self.model_path)
@@ -1362,7 +1354,6 @@ class ModelConfig:
             quantization=quantization,
             model_impl=cfg.model_impl,
             sampling_defaults=cfg.sampling_defaults,
-            quantize_and_serve=cfg.quantize_and_serve,
             override_config_file=override_config_file,
             is_multi_layer_eagle=cfg.enable_multi_layer_eagle,
             language_only=cfg.language_only,
@@ -2071,17 +2062,15 @@ class ModelConfig:
         quant_cfg = _quant_config_to_dict(
             getattr(self.hf_config, "quantization_config", None)
         )
-        if quant_cfg is not None:
-            # Identify modelopt quantization
-            if (
-                "quant_method" not in quant_cfg
-                or quant_cfg["quant_method"] == "modelopt"
-            ):
-                parsed_cfg = self._parse_modelopt_quant_config(
-                    {"quantization": quant_cfg}
-                )
-                if parsed_cfg:
-                    quant_cfg.update(parsed_cfg)
+        if (
+            quant_cfg is not None
+            and quant_cfg.get("quant_method", "modelopt") == "modelopt"
+        ):
+            # Updated in place: the loader builds the config from this same dict.
+            flat = unwrap_modelopt_quant_config(quant_cfg)
+            flat.update(parse_modelopt_quant_config(flat) or {})
+            quant_cfg.clear()
+            quant_cfg.update(flat)
 
         if quant_cfg is None:
             # compressed-tensors uses a "compression_config" key
@@ -2137,7 +2126,9 @@ class ModelConfig:
                         )
                     with open(quant_config_file) as f:
                         quant_config_dict = json.load(f)
-                    quant_cfg = self._parse_modelopt_quant_config(quant_config_dict)
+                    quant_cfg = parse_modelopt_quant_config(
+                        unwrap_modelopt_quant_config(quant_config_dict)
+                    )
                 except huggingface_hub.errors.LocalEntryNotFoundError:
                     # Offline mode and file not in cache - this is normal for non-quantized models
                     logger.debug(
@@ -2161,7 +2152,9 @@ class ModelConfig:
                 )
                 with open(quant_config_file) as f:
                     quant_config_dict = json.load(f)
-                quant_cfg = self._parse_modelopt_quant_config(quant_config_dict)
+                quant_cfg = parse_modelopt_quant_config(
+                    unwrap_modelopt_quant_config(quant_config_dict)
+                )
         return quant_cfg
 
     def _find_quant_modelslim_config(self):
@@ -2177,69 +2170,6 @@ class ModelConfig:
             quant_cfg["quant_method"] = "modelslim"
 
         return quant_cfg
-
-    def _parse_modelopt_quant_config(self, quant_config_dict: dict) -> Optional[dict]:
-        """Parse ModelOpt quantization config and return the appropriate quant_method.
-
-        Supports both nested LLM ``hf_quant_config.json``::
-
-            {"quantization": {"quant_algo": "FP8", ...}}
-
-        and flat formats (``config.json`` ``quantization_config``, or diffusion /
-        unified ModelOpt exports such as Cosmos3)::
-
-            {"quant_algo": "FP8", "quant_method": "modelopt", ...}
-        """
-        if quant_config_dict.get("quant_method") == "inkling2":
-            return quant_config_dict
-        json_quant_configs = unwrap_modelopt_quantization_config(quant_config_dict)
-        if not json_quant_configs:
-            return None
-        quant_algo = json_quant_configs.get("quant_algo", None)
-
-        if quant_algo == "MIXED_PRECISION":
-            quantized_layers = json_quant_configs.get("quantized_layers") or {}
-            has_modelopt_nvfp4_layers = any(
-                str(layer_info.get("quant_algo", "")).upper()
-                in ("NVFP4", "W4A16_NVFP4")
-                for layer_info in quantized_layers.values()
-                if isinstance(layer_info, dict)
-            )
-            if has_modelopt_nvfp4_layers:
-                return {"quant_method": "modelopt_mixed", "quant_algo": quant_algo}
-            return {"quant_method": "w4afp8", "quant_algo": quant_algo}
-        elif quant_algo and ("FP4" in quant_algo or "NVFP4" in quant_algo):
-            return {"quant_method": "modelopt_fp4", "quant_algo": quant_algo}
-        elif quant_algo == "FP8":
-            return {"quant_method": "modelopt_fp8", "quant_algo": quant_algo}
-        elif quant_algo == "MXFP8":
-            group_size = json_quant_configs.get("group_size", 32)
-            ignored_layers = json_quant_configs.get(
-                "exclude_modules", json_quant_configs.get("ignore")
-            )
-            kv_cache_quant_algo = json_quant_configs.get("kv_cache_quant_algo")
-            if kv_cache_quant_algo is None:
-                kv_cache_scheme = json_quant_configs.get("kv_cache_scheme")
-                if (
-                    isinstance(kv_cache_scheme, dict)
-                    and kv_cache_scheme.get("type") == "float"
-                    and kv_cache_scheme.get("num_bits") == 8
-                ):
-                    kv_cache_quant_algo = "FP8"
-            parsed = {
-                "quant_method": "mxfp8",
-                "quant_algo": quant_algo,
-                "activation_scheme": "dynamic",
-                "weight_block_size": [1, group_size],
-                "scale_fmt": "ue8m0",
-            }
-            if ignored_layers is not None:
-                parsed["modules_to_not_convert"] = ignored_layers
-            if kv_cache_quant_algo is not None:
-                parsed["kv_cache_quant_algo"] = kv_cache_quant_algo
-            return parsed
-        else:
-            return None
 
     def get_quantization_config_log_str(self) -> Optional[str]:
         """
@@ -2263,17 +2193,6 @@ class ModelConfig:
         except Exception:
             return None
 
-    def _is_already_quantized(self) -> bool:
-        """Check checkpoint metadata using the same lookup as the weight loader."""
-        from sglang.srt.configs.quant_utils import has_hf_quant_config
-        from sglang.srt.model_loader.checkpoint_quantization import (
-            resolve_checkpoint_quant_spec,
-        )
-
-        if resolve_checkpoint_quant_spec(self.hf_config) is not None:
-            return True
-        return has_hf_quant_config(self.model_path, revision=self.revision)
-
     def _apply_load_format_quantization(self, load_format: Optional[str]) -> None:
         """``flash_rl`` builds an unquantized checkpoint with native FP8."""
         # Compared as ``LoadConfig`` normalizes it: a string in any case.
@@ -2286,30 +2205,6 @@ class ModelConfig:
             )
             self.quantization = "fp8"
 
-    def _get_modelopt_quant_type(self) -> str:
-        """Extract ModelOpt quantization type from unified quantization flag."""
-        if self.quantization == "modelopt_fp8":
-            return "fp8"
-        elif self.quantization == "modelopt_fp4":
-            return "nvfp4"
-        elif self.quantization == "modelopt_mixed":
-            raise ValueError(
-                "modelopt_mixed is only supported for pre-quantized checkpoints."
-            )
-        elif self.quantization == "modelopt":
-            # Auto-detect from model config
-            quant_cfg = self._parse_quant_hf_config()
-            if quant_cfg:
-                quant_method = quant_cfg.get("quant_method", "").lower()
-                if "fp4" in quant_method:
-                    return "fp4"
-                elif "fp8" in quant_method:
-                    return "fp8"
-            # Default to fp8 if can't detect
-            return "fp8"
-        else:
-            return "fp8"  # Default fallback
-
     def _get_sliding_window_size(self) -> Optional[int]:
         for key in ("sliding_window_size", "sliding_window", "window_size"):
             value = getattr(self.hf_text_config, key, None)
@@ -2317,77 +2212,20 @@ class ModelConfig:
                 return value
         return None
 
-    def _validate_quantize_and_serve_config(self):
-        """Validate quantize_and_serve configuration."""
-        if not self.quantize_and_serve:
-            return
-
-        # Check if ModelOpt quantization is specified
-        _MODELOPT_QUANTIZATION_METHODS = [
-            "modelopt",
-            "modelopt_fp8",
-            "modelopt_fp4",
-            "nvfp4_online",
-            "modelopt_mixed",
-        ]
-        modelopt_quantization_specified = (
-            self.quantization in _MODELOPT_QUANTIZATION_METHODS
-        )
-
-        if not modelopt_quantization_specified:
-            raise ValueError(
-                "quantize_and_serve requires ModelOpt quantization (set with --quantization "
-                f"{{{', '.join(sorted(_MODELOPT_QUANTIZATION_METHODS))}}})"
-            )
-
-        # quantize_and_serve is disabled due to compatibility issues
-        raise NotImplementedError(
-            "quantize_and_serve functionality is currently disabled due to compatibility issues. "
-            "Please use the separate quantize-then-deploy workflow instead. "
-            "Step 1: Quantize and export model. "
-            "Step 2: Deploy the exported model."
-        )
-
     # adapted from https://github.com/vllm-project/vllm/blob/v0.6.4.post1/vllm/config.py
     def _verify_quantization(self) -> None:
-        from sglang.srt.layers.quantization.registry import load_type, platform_specs
+        from sglang.srt.layers.quantization.registry import available_methods
 
-        quantization_specs = platform_specs()
-        supported_quantization = [*quantization_specs]
-        rocm_supported_quantization = [
-            "awq",
-            "fp8",
-            "gptq",
-            "compressed_tensors",
-            "compressed-tensors",
-            "w8a8_fp8",
-            "petit_nvfp4",
-            "quark",
-            "mxfp4",
-            "mxfp8",
-            "auto-round",
-            "auto-round-int8",
-            "quark_int4fp8_moe",
-            "quark_mxfp4",
-            "inkling2",
-            "minimax_m3_nvfp4",
-        ]
-        if is_gfx95_supported():
-            rocm_supported_quantization.append("modelopt_fp8")
         optimized_quantization_methods = [
             "fp8",
-            "marlin",
             "mistral5_mx",
             "modelopt_fp8",
             "modelopt_fp4",
             "modelopt_mixed",
-            "nvfp4_online",
-            "gptq_marlin_24",
+            "nvfp4",
             "gptq_marlin",
             "awq_marlin",
-            "compressed_tensors",
             "compressed-tensors",
-            "experts_int8",
             "w8a8_int8",
             "w8a8_fp8",
             "moe_wna16",
@@ -2406,15 +2244,14 @@ class ModelConfig:
             # so eligible MoE experts are requantized online.
             "modelopt_fp4": ["modelopt", "fp8"],
             "modelopt_mixed": ["modelopt"],
-            "nvfp4_online": ["fp8", "modelopt_fp8"],
+            "nvfp4": ["fp8", "modelopt_fp8"],
             # Resolved by the MiniMax override from the MoE fields.
             "minimax_m3_nvfp4": ["mxfp8"],
             "petit_nvfp4": ["modelopt"],
-            "w8a8_int8": ["compressed-tensors", "compressed_tensors"],
-            "w8a8_fp8": ["compressed-tensors", "compressed_tensors"],
-            "auto-round-int8": ["compressed-tensors", "compressed_tensors"],
+            "w8a8_int8": ["compressed-tensors"],
+            "w8a8_fp8": ["compressed-tensors"],
             # AutoRound's llm_compressor export writes quant_method="compressed-tensors".
-            "auto-round": ["compressed-tensors", "compressed_tensors"],
+            "auto-round": ["compressed-tensors"],
         }
         if self.quantization is not None:
             self.quantization = self.quantization.lower()
@@ -2441,7 +2278,7 @@ class ModelConfig:
         # model from inheriting an incompatible target quantization when the
         # user did not set --speculative-draft-model-quantization explicitly.
         if quant_cfg is None:
-            from sglang.srt.layers.quantization.row_fp8_weights import (
+            from sglang.srt.layers.quantization.fp8.row import (
                 resolve_row_fp8_quantization,
             )
 
@@ -2459,28 +2296,23 @@ class ModelConfig:
 
             # ModelOpt FP4 and mixed checkpoints can quantize only the target
             # model; an embedded MTP draft may stay unquantized, so an explicit
-            # nvfp4_online opt-in for the draft wins over checkpoint detection.
+            # nvfp4 opt-in for the draft wins over checkpoint detection.
             # The online loader rejects already-packed weights at load time.
             preserve_online_draft_quantization = (
                 self.is_draft_model
-                and self.quantization == "nvfp4_online"
+                and self.quantization == "nvfp4"
                 and quant_method in ("modelopt_fp4", "modelopt_mixed")
             )
             # An explicit online-requantization request (e.g. quark_mxfp4 on top
             # of an NVFP4/mixed checkpoint) must not be overridden back to the
             # source format
-            if self.quantization not in REQUANTIZATION_METHODS:
-                # Detect which checkpoint is it
-                if not preserve_online_draft_quantization:
-                    for spec in quantization_specs.values():
-                        method = load_type(spec)
-                        quantization_override = method.override_quantization_method(
-                            quant_cfg, self.quantization
-                        )
-                        if quantization_override:
-                            quant_method = quantization_override
-                            self.quantization = quantization_override
-                            break
+            if (
+                self.quantization not in REQUANTIZATION_METHODS
+                and not preserve_online_draft_quantization
+            ):
+                resolved = resolve_checkpoint_method(quant_cfg, self.quantization)
+                if resolved is not None:
+                    quant_method = self.quantization = resolved
 
             # Verify quantization configurations.
             if self.quantization is None:
@@ -2528,15 +2360,11 @@ class ModelConfig:
                     )
 
         if self.quantization is not None:
+            supported_quantization = available_methods()
             if self.quantization not in supported_quantization:
                 raise ValueError(
-                    f"Unknown quantization method: {self.quantization}. Must "
-                    f"be one of {supported_quantization}."
-                )
-            if is_hip() and self.quantization not in rocm_supported_quantization:
-                raise ValueError(
-                    f"{self.quantization} quantization is currently not "
-                    f"supported in ROCm."
+                    f"Unknown quantization method: {self.quantization}. This platform "
+                    f"supports {list(supported_quantization)}."
                 )
             if self.quantization not in optimized_quantization_methods:
                 # Don't warn for MXFP4/MXFP8 on SM100 since they have optimized kernels

@@ -11,7 +11,7 @@ os.environ.setdefault("SGLANG_USE_AITER", "1")
 import torch
 
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 from sglang.srt.model_executor.forward_mode import ForwardMode
 from sglang.srt.model_loader.utils import set_default_torch_dtype
 from sglang.srt.utils import is_gfx95_supported

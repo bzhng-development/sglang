@@ -9,14 +9,13 @@ from unittest.mock import patch
 import torch
 
 from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config, Mxfp4MoEMethod
-from sglang.srt.layers.quantization.quark.quark import QuarkConfig
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a8_mxfp4_moe import (
-    QuarkW4A8MXFp4MoE,
-)
-from sglang.srt.layers.quantization.quark.weights import (
+from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+from sglang.srt.layers.quantization.quark.config import QuarkConfig
+from sglang.srt.layers.quantization.quark.gptoss import (
     _load_gptoss_quark_expert_weights,
 )
+from sglang.srt.layers.quantization.quark.w4a8_mxfp4_moe import QuarkW4A8MXFp4MoE
 from sglang.srt.models.gpt_oss import GptOssForCausalLM
 from sglang.srt.runtime_context import SpawnRanks, publish, reset_context
 from sglang.srt.server_args import ServerArgs

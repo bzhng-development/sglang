@@ -79,7 +79,7 @@ def sliced_prefill_projection(
     group = _row_split_group(x)
     if group is None:
         return None
-    from sglang.srt.layers.quantization.unquant import bf16_gemm_dispatch
+    from sglang.srt.layers.quantization.dense.bf16 import bf16_gemm_dispatch
 
     return row_split(
         group, x.contiguous(), lambda rows: bf16_gemm_dispatch(rows, weight, None)
@@ -93,7 +93,7 @@ def reduce_scatter_projection(
     group = _row_split_group(partial)
     if group is None:
         return None
-    from sglang.srt.layers.quantization.unquant import bf16_gemm_dispatch
+    from sglang.srt.layers.quantization.dense.bf16 import bf16_gemm_dispatch
 
     return all_gather_token_rows(
         bf16_gemm_dispatch(sp_reduce_scatter(partial), weight, None),

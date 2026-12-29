@@ -14,6 +14,9 @@ from compressed_tensors.quantization import QuantizationStrategy
 
 from sglang.kernels.ops.quantization.fp8_utils import ue8m0_to_fp32
 from sglang.srt.arg_groups.overrides import _moe_runner_backend_quant_constraints
+from sglang.srt.hardware_backend.xpu.quantization.fp8_scaled_mm import (
+    can_use_xpu_fp8_moe,
+)
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher import (
     StandardCombineInput,
@@ -25,14 +28,12 @@ from sglang.srt.layers.moe.utils import (
     MoeRunnerBackend,
     resolve_moe_runner_backend,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8_moe import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe import (
     CompressedTensorsW8A8Fp8MoE,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
-from sglang.srt.layers.quantization.fp8_utils import (
-    can_use_xpu_fp8_moe,
-    mxfp8_group_quantize,
-)
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.ops.fp8_cast import mxfp8_group_quantize
 from sglang.srt.runtime_context import get_context, get_flags, get_parallel
 from sglang.test.ci.ci_register import register_xpu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -473,7 +474,7 @@ class TestXpuMoeWna16(CustomTestCase):
         scheme = CompressedTensorsW8A8Fp8MoE(weight_quant, input_quant)
 
         with patch(
-            "sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8_moe.get_moe_runner_backend",
+            "sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe.get_moe_runner_backend",
             return_value=MoeRunnerBackend.INTEL_XPU,
         ):
             layer, _, _ = self._build_moe_layer(scheme)
@@ -488,9 +489,15 @@ class TestXpuMoeWna16(CustomTestCase):
                 quant_info = mock_run.call_args[0][1]
                 self.assertTrue(quant_info.per_channel_quant)
 
-        with patch(
-            "sglang.srt.layers.quantization.fp8.get_moe_runner_backend",
-            return_value=MoeRunnerBackend.TRITON,
+        with (
+            patch(
+                "sglang.srt.layers.quantization.fp8.moe.get_moe_runner_backend",
+                return_value=MoeRunnerBackend.TRITON,
+            ),
+            patch(
+                "sglang.srt.layers.quantization.fp8.moe_weights.get_moe_runner_backend",
+                return_value=MoeRunnerBackend.TRITON,
+            ),
         ):
             # Fp8MoEMethod reads the runner backend once, at construction.
             method = Fp8MoEMethod(Fp8Config(is_checkpoint_fp8_serialized=True))

@@ -12,7 +12,7 @@ from sglang.multimodal_gen.runtime.disaggregation.deployment.plan import StageSp
 from sglang.multimodal_gen.runtime.disaggregation.roles import RoleType
 from sglang.multimodal_gen.runtime.distributed import get_local_torch_device
 from sglang.multimodal_gen.runtime.layers.linear import LinearBase
-from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
+from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
     Flux3PrimsTsMethodMixin,
     flux3_prims_ts_supports_lora,
 )

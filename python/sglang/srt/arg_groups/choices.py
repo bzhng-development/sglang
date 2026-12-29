@@ -10,7 +10,6 @@ LOAD_FORMAT_CHOICES = [
     "pt",
     "safetensors",
     "instanttensor",
-    "npcache",
     "dummy",
     "sharded_state",
     "presharded",
@@ -23,53 +22,12 @@ LOAD_FORMAT_CHOICES = [
     "expert_pack",
     "bitsandbytes",
     "mistral",
-    "layered",
     "flash_rl",
     "remote",
     "remote_instance",
     "fastsafetensors",
     "private",
     "runai_streamer",
-]
-
-# TODO: this list should likely contain only methods that support online quantization, or that support using custom quantization classes compatible with a given `quant_method` in config.json.
-# Some of the choices here do NOT support online quantization.
-QUANTIZATION_CHOICES = [
-    "awq",
-    "fp8",  # MOE + linear online quantization.
-    "mxfp8",  # MOE + linear online quantization.
-    "gptq",
-    "gptq_marlin",
-    "awq_marlin",
-    "bitsandbytes",
-    "gguf",
-    # Modelopt has some online quantization support through ModelOptModelLoader.
-    "modelopt",
-    "modelopt_fp8",
-    "modelopt_fp4",
-    "nvfp4_online",
-    "modelopt_mixed",
-    "petit_nvfp4",
-    "w8a8_int8",  # mentioned in quantization.md documentation, supporting compressed-tensors quant_method.
-    "w8a8_fp8",  # mentioned in quantization.md documentation, supporting compressed-tensors quant_method.
-    "moe_wna16",  # custom loading logic for gptq/awq checkpoints (likely untested/unused)
-    "w4afp8",
-    "mxfp4",  # MOE-only.
-    "auto-round",
-    "auto-round-int8",
-    "compressed-tensors",  # for Ktransformers
-    "modelslim",  # for NPU
-    "mxfp_w4a8",  # for NPU W4A8 (MXFP4 weights + MXFP8 activations)
-    "mistral5_mx",  # Mistral 5: MXFP8 linears, MXFP4 W4A8 experts (checkpoint-native).
-    "quark",  # AMD Quark quantizer (FP8 / MXFP4 / Int4FP8 etc.)
-    "quark_int4fp8_moe",
-    "quark_mxfp4",  # Online MOE + linear quantization (incl. NVFP4 -> MXFP4 requantization).
-    # Apple Silicon MLX backend — on-the-fly quantization of fp16 weights at load
-    # time via mlx.nn.quantize. Only takes effect when SGLANG_USE_MLX=1.
-    "mlx_q4",  # 4 bits, group_size=64 (mlx-community default)
-    "mlx_q8",  # 8 bits, group_size=64
-    "unquant",
-    "humming",
 ]
 
 BUILT_IN_KV_CACHE_DTYPES = (
@@ -315,7 +273,6 @@ add_load_format_choices = LOAD_FORMAT_CHOICES.extend
 # weight cache is enabled (weight_cache_mode != "off"). Exposing it as a CLI
 # choice let users create contradictory combos (see _handle_load_format).
 
-add_quantization_method_choices = QUANTIZATION_CHOICES.extend
 
 # Use register_kv_cache_dtype, which also records the value's storage dtype.
 add_kv_cache_dtype_choices = KV_CACHE_DTYPE_CHOICES.extend

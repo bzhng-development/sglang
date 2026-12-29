@@ -39,7 +39,7 @@ def _dequant(packed, scale, gscale, e):
 
 @pytest.fixture(scope="module")
 def layer():
-    from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+    from sglang.srt.layers.quantization.marlin.fp4 import (
         prepare_moe_nvfp4_layer_for_marlin,
     )
 
@@ -152,7 +152,7 @@ def test_dispatch_is_qwen_one_request(monkeypatch):
     from sglang.srt.layers.moe.fused_moe_triton.fused_marlin_moe import (
         _use_nvfp4_moe_lowm_sm120,
     )
-    from sglang.srt.layers.quantization import unquant
+    from sglang.srt.layers.quantization.dense import bf16 as unquant
 
     def eligible(tokens):
         x = torch.zeros((tokens, H), dtype=torch.bfloat16, device="cuda")

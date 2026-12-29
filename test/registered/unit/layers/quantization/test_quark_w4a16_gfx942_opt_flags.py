@@ -33,8 +33,10 @@ if is_hip():
     from sglang.srt.layers.moe import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
     from sglang.srt.layers.moe.topk import StandardTopKOutput
-    from sglang.srt.layers.quantization.quark.schemes import quark_w4a4_mxfp4_moe
-    from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
+    from sglang.srt.layers.quantization.quark import (
+        w4a4_mxfp4_moe as quark_w4a4_mxfp4_moe,
+    )
+    from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import (
         _GFX942_W4A16_OPT_FLAGS,
         QuarkW4A4MXFp4MoE,
         _w4a16_opt_flags,

@@ -663,7 +663,7 @@ def _validate_mova_config(
                 "the released checkpoints persist float32 dtype metadata but "
                 "their weights and validated runtime contract are BF16."
             )
-        if quant_config is not None and quant_config.get_name() != "compressed_tensors":
+        if quant_config is not None and quant_config.get_name() != "compressed-tensors":
             raise ValueError(
                 "Native xLLM/K2 Horizon serving supports only "
                 "compressed-tensors quantized model weights"

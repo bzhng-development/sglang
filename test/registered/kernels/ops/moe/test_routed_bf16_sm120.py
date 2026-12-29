@@ -139,7 +139,7 @@ def test_triton_runner_dispatches_routed_bf16_sm120(tokens: int, monkeypatch):
     )
     from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
     from sglang.srt.layers.moe.topk import StandardTopKOutput
-    from sglang.srt.layers.quantization import unquant
+    from sglang.srt.layers.quantization.dense import bf16 as unquant
 
     x, w1, w2, weights, ids = _make_inputs(tokens, num_experts=64, seed=300 + tokens)
     called = []
@@ -189,7 +189,7 @@ def test_routed_bf16_sm120_serves_one_qwen_request(
     )
     from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
     from sglang.srt.layers.moe.topk import StandardTopKOutput
-    from sglang.srt.layers.quantization import unquant
+    from sglang.srt.layers.quantization.dense import bf16 as unquant
 
     monkeypatch.setattr(unquant, "_sm120_qwen_request_rows", request_rows)
     x = torch.randn((tokens, 2048), dtype=torch.bfloat16, device="cuda")

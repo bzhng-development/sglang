@@ -445,9 +445,7 @@ class AscendAttnBackend(AttentionBackend):
                 quant_flash_attn_metadata,
             )
 
-            from sglang.srt.layers.quantization.modelslim.schemes.modelslim_qk_mxfp8_dynamic_v_mxfp8_per_channel import (
-                init_mxfp8_kv_scales,
-            )
+            from sglang.srt.layers.quantization.kv.npu_mxfp8 import init_mxfp8_kv_scales
 
             self.needs_cpu_seq_lens = False
             self.quant_flash_attn = quant_flash_attn

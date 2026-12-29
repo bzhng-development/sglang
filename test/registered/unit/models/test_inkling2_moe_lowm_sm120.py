@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from sglang.srt.layers.quantization.inkling2 import Inkling2QuantConfig
 from sglang.srt.model_loader.utils import set_default_torch_dtype
 from sglang.srt.models.inkling_common import inkling2_moe as moe
+from sglang.srt.models.inkling_common.quantization.inkling2 import Inkling2QuantConfig
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.inkling2_test_utils import precision_group
 

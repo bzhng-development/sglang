@@ -19,11 +19,11 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     MergedColumnParallelLinear,
     RowParallelLinear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     Fp8Config,
     Fp8LinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.rowwise_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.rowwise import (
     RowwiseFp8Config,
     RowwiseFp8Error,
     build_rowwise_fp8_config_from_metadata,

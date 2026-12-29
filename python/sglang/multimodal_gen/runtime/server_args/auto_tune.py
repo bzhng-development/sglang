@@ -21,7 +21,7 @@ from sglang.multimodal_gen.runtime.disaggregation.roles import RoleType
 from sglang.multimodal_gen.runtime.entrypoints.openai.realtime.registry import (
     has_realtime_model_adapter,
 )
-from sglang.multimodal_gen.runtime.layers.quantization import (
+from sglang.multimodal_gen.runtime.layers.quantization.registry import (
     ONLINE_QUANTIZATIONS,
 )
 from sglang.multimodal_gen.runtime.loader.utils import (

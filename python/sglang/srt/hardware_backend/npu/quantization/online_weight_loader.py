@@ -8,7 +8,7 @@ from torch.nn import Parameter
 
 from sglang.srt.layers.parameter import ModelWeightParameter
 from sglang.srt.layers.quantization.base import CopyNumelCounter
-from sglang.srt.layers.quantization.dequantization import copy_missing_attrs
+from sglang.srt.layers.quantization.ops.dequantize import copy_missing_attrs
 
 
 class _NPUOnlineWeightLoader:

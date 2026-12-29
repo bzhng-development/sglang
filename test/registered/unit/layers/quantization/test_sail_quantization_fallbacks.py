@@ -9,7 +9,12 @@ from sglang.srt.environ import envs
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.utils import MoeA2ABackend, MoeRunnerBackend
-from sglang.srt.layers.quantization import fp8_utils, mxfp4, unquant
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.mxfp4 import config as mxfp4_config
+from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+from sglang.srt.layers.quantization.ops import fp8_linear
 from sglang.srt.runtime_context import get_context, get_flags
 from sglang.test.ci.ci_register import register_ppu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -34,15 +39,17 @@ class TestSailQuantizationFallbacks(CustomTestCase):
                 patch.object(deep_gemm_wrapper, "ENABLE_JIT_DEEPGEMM", jit),
                 envs.SGLANG_SAIL_DEEPGEMM_DENSE.override(dense),
                 patch.object(
-                    fp8_utils,
+                    fp8_linear,
                     "_sail_channelwise_fp8_linear",
                     side_effect=AssertionError("disabled SAIL helper"),
                 ),
                 patch.object(
-                    fp8_utils, "_apply_fallback_scaled_mm", return_value=sentinel.output
+                    fp8_linear,
+                    "_apply_fallback_scaled_mm",
+                    return_value=sentinel.output,
                 ),
             ):
-                actual = fp8_utils.apply_fp8_linear(
+                actual = fp8_linear.apply_fp8_linear(
                     torch.ones(2, 4).to(torch.float8_e4m3fn),
                     torch.ones(4, 8).to(torch.float8_e4m3fn),
                     torch.ones(8, 1),
@@ -62,9 +69,9 @@ class TestSailQuantizationFallbacks(CustomTestCase):
         with (
             envs.SGLANG_SAIL_DEEPGEMM_DENSE.override(True),
             patch.object(sail_fp8, "get_device_sm", return_value=90),
-            patch.object(fp8_utils, "gemm_nt_f8f8bf16", gemm),
+            patch.object(fp8_linear, "gemm_nt_f8f8bf16", gemm),
             patch.object(
-                fp8_utils, "_apply_fallback_scaled_mm", return_value=sentinel.fallback
+                fp8_linear, "_apply_fallback_scaled_mm", return_value=sentinel.fallback
             ),
         ):
             for shape, scale, supported in (
@@ -73,7 +80,7 @@ class TestSailQuantizationFallbacks(CustomTestCase):
                 ((1, 4), torch.ones(()), True),
             ):
                 with self.subTest(shape=shape, scale_shape=scale.shape):
-                    actual = fp8_utils.apply_fp8_linear(
+                    actual = fp8_linear.apply_fp8_linear(
                         torch.ones(shape).to(torch.float8_e4m3fn),
                         weight,
                         torch.ones(8, 1),
@@ -91,8 +98,8 @@ class TestSailQuantizationFallbacks(CustomTestCase):
 
             # Quantization can pad the activation to 17 rows for torch._scaled_mm.
             padded = (torch.ones(17, 4).to(torch.float8_e4m3fn), torch.ones(17, 1))
-            with patch.object(fp8_utils, "scaled_fp8_quant", return_value=padded):
-                actual = fp8_utils.apply_fp8_linear(
+            with patch.object(fp8_linear, "scaled_fp8_quant", return_value=padded):
+                actual = fp8_linear.apply_fp8_linear(
                     torch.ones(2, 3, 4, dtype=torch.bfloat16),
                     weight,
                     torch.ones(8, 1),
@@ -104,7 +111,7 @@ class TestSailQuantizationFallbacks(CustomTestCase):
     def test_mixed_mxfp4_fused_projections(self):
         from sglang.srt.hardware_backend.sail.quantization import mxfp4 as sail_mxfp4
         from sglang.srt.layers.linear import LinearBase
-        from sglang.srt.layers.quantization.w8a8_fp8 import W8A8Fp8LinearMethod
+        from sglang.srt.layers.quantization.fp8.channel import W8A8Fp8LinearMethod
 
         metadata = {
             "quant_method": "mxfp4",
@@ -116,9 +123,9 @@ class TestSailQuantizationFallbacks(CustomTestCase):
             },
         }
         with patch.object(sail_mxfp4, "get_device_sm", return_value=90):
-            config = mxfp4.Mxfp4Config.from_config(metadata)
+            config = Mxfp4Config.from_config(metadata)
             for name, method in (
-                ("in_proj_ba", unquant.UnquantizedLinearMethod),
+                ("in_proj_ba", UnquantizedLinearMethod),
                 ("in_proj_qkvz", W8A8Fp8LinearMethod),
                 ("other_proj", sail_mxfp4.Mxfp4LinearMethod),
             ):
@@ -132,8 +139,8 @@ class TestSailQuantizationFallbacks(CustomTestCase):
                     self.assertIsInstance(layer.quant_method, method)
             self.assertIsNone(config.get_quant_method(torch.nn.Module(), "self_attn"))
 
-        with patch.object(mxfp4, "_is_sail", False):
-            config = mxfp4.Mxfp4Config.from_config(metadata)
+        with patch.object(mxfp4_config, "_is_sail", False):
+            config = Mxfp4Config.from_config(metadata)
             self.assertEqual(config.packed_modules_mapping, {})
             self.assertIsNone(config.ignored_layers)
             self.assertIsNone(config.fp8_channelwise_layers)
@@ -145,22 +152,22 @@ class TestSailQuantizationFallbacks(CustomTestCase):
 
         # Routing only needs the layer type. A full MoE allocates expert weights.
         layer = Mock(spec=FusedMoE)
-        config = mxfp4.Mxfp4Config(
+        config = Mxfp4Config(
             ignored_layers=["mtp.layers.0.mlp.experts"],
             is_checkpoint_mxfp4_serialized=True,
         )
         for sail, draft_method in (
-            (True, unquant.UnquantizedFusedMoEMethod),
-            (False, mxfp4.Mxfp4MoEMethod),
+            (True, UnquantizedFusedMoEMethod),
+            (False, Mxfp4MoEMethod),
         ):
-            with self.subTest(sail=sail), patch.object(mxfp4, "_is_sail", sail):
+            with self.subTest(sail=sail), patch.object(mxfp4_config, "_is_sail", sail):
                 self.assertIsInstance(
                     config.get_quant_method(layer, "model.mtp.layers.0.mlp.experts"),
                     draft_method,
                 )
                 self.assertIsInstance(
                     config.get_quant_method(layer, "model.layers.0.mlp.experts"),
-                    mxfp4.Mxfp4MoEMethod,
+                    Mxfp4MoEMethod,
                 )
 
     def test_unquant_moe_bias_and_activation_guard(self):
@@ -177,12 +184,12 @@ class TestSailQuantizationFallbacks(CustomTestCase):
                 envs.SGLANG_SAIL_DEEPGEMM_MOE.override(True),
             ):
                 config = MoeRunnerConfig(activation=activation, is_gated=gated)
-                method = unquant.UnquantizedFusedMoEMethod()
+                method = UnquantizedFusedMoEMethod()
                 method.with_bias = bias
                 method.create_moe_runner(layer, config)
                 self.assertIs(method.get_moe_runner_backend(layer), expected)
                 if expected == MoeRunnerBackend.TRITON:
-                    explicit = unquant.UnquantizedFusedMoEMethod(use_deep_gemm=True)
+                    explicit = UnquantizedFusedMoEMethod(use_deep_gemm=True)
                     explicit.with_bias = bias
                     with self.assertRaisesRegex(ValueError, "cannot run this layer"):
                         explicit.create_moe_runner(layer, config)

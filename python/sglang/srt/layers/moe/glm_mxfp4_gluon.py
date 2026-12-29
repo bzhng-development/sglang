@@ -115,11 +115,9 @@ def _kernel_name(total_tp: int, ep_size: int, is_nextn: bool, m: int) -> str:
 def validate_gluon_quant_method(layer, quant_method) -> None:
     """Validate the only target and draft expert ABIs consumed by this backend."""
 
-    from sglang.srt.layers.quantization.quark.quark import QuarkFusedMoEMethod
-    from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
-        QuarkW4A4MXFp4MoE,
-    )
-    from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+    from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+    from sglang.srt.layers.quantization.quark.config import QuarkFusedMoEMethod
+    from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import QuarkW4A4MXFp4MoE
 
     serialized_quark_mxfp4 = (
         isinstance(quant_method, QuarkFusedMoEMethod)
@@ -170,11 +168,11 @@ class GlmMxfp4GluonMoeBackend(GluonMoeBackend):
 
     def bind(self, layer: torch.nn.Module, experts) -> None:
         from sglang.srt import utils
-        from sglang.srt.layers.quantization.quark.quark import QuarkFusedMoEMethod
-        from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
+        from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.quark.config import QuarkFusedMoEMethod
+        from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import (
             QuarkW4A4MXFp4MoE,
         )
-        from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
         from sglang.srt.runtime_context import get_exec, get_parallel
 
         config = layer.config
@@ -280,7 +278,9 @@ class GlmMxfp4GluonMoeBackend(GluonMoeBackend):
             and tuple(w2.shape) == (self.local_experts, 6144, self.local_intermediate),
             "Unsupported GLM NextN routed-expert storage",
         )
-        from sglang.srt.layers.quantization.quark.utils import b_dynamic_mxfp4_quant
+        from sglang.srt.layers.quantization.quark.conversion import (
+            b_dynamic_mxfp4_quant,
+        )
 
         w13_quant, w13_scale = b_dynamic_mxfp4_quant(w13)
         w2_quant, w2_scale = b_dynamic_mxfp4_quant(w2)

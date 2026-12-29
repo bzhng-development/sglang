@@ -14,9 +14,9 @@ class TestDiffusionImportIsolation(CustomTestCase):
 import importlib
 import sys
 importlib.import_module(sys.argv[1])
-from sglang.multimodal_gen.runtime.layers.quantization import get_quantization_config
-from sglang.multimodal_gen.runtime.layers.quantization.auto_round import AutoRoundConfig
-assert get_quantization_config("auto-round") is AutoRoundConfig
+from sglang.multimodal_gen.runtime.layers.quantization.registry import config_type
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.auto_round import AutoRoundConfig
+assert config_type("auto-round") is AutoRoundConfig
 """
         for module in (
             "sglang.multimodal_gen.runtime.layers.linear",

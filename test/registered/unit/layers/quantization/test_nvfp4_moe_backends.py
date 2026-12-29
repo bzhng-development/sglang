@@ -11,8 +11,8 @@ from unittest import mock
 import torch
 
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization import modelopt_quant
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp4Config
+from sglang.srt.layers.quantization.modelopt import fp4_moe
+from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
 from sglang.srt.runtime_context import get_context, get_flags, get_parallel
 from sglang.srt.utils import get_device_sm, round_up
 from sglang.test.ci.ci_register import register_cuda_ci
@@ -327,9 +327,7 @@ class TestNvFp4MoeBackends(CustomTestCase):
         """A layer that applies its top-1 router weight to the input (Llama 4)
         dispatches BF16, since flashinfer_cutlass scales that input before
         quantizing it, while the launch's other layers still dispatch FP4."""
-        with mock.patch.object(
-            modelopt_quant, "_use_nvfp4_dispatch", return_value=True
-        ):
+        with mock.patch.object(fp4_moe, "_use_nvfp4_dispatch", return_value=True):
             layer = self._run_backend(
                 "flashinfer_cutlass",
                 top_k=1,

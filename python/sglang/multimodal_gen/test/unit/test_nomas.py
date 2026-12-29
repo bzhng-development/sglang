@@ -29,7 +29,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     ColumnParallelLinear,
     RowParallelLinear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     Fp8Config,
     _quantize_block_fp8_activation,
 )

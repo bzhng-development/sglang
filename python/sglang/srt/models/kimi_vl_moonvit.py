@@ -65,7 +65,7 @@ from sglang.srt.layers.linear import (
     RowParallelLinear,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
+from sglang.srt.layers.quantization.modelslim.config import ModelSlimConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import get_device

@@ -99,8 +99,10 @@ def _build_runner(model_dir: str):
     from sglang.srt.configs.model_config import ModelConfig
     from sglang.srt.distributed import bootstrap
     from sglang.srt.layers.moe import initialize_moe_config
-    from sglang.srt.layers.quantization.fp8_utils import initialize_fp8_gemm_config
-    from sglang.srt.layers.quantization.unquant import initialize_bf16_gemm_config
+    from sglang.srt.layers.quantization.dense.bf16 import initialize_bf16_gemm_config
+    from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+        initialize_fp8_gemm_config,
+    )
     from sglang.srt.model_executor.model_runner import ModelRunner
     from sglang.srt.runtime_context import SpawnRanks, publish
     from sglang.srt.server_args import PortArgs, ServerArgs

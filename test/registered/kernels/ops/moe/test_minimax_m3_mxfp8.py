@@ -35,9 +35,7 @@ from sglang.kernels.ops.quantization.mxfp8_amd_gfx95 import (  # noqa: E402
     _mxfp8_e4m3_quantize_triton,
     dequant_mxfp8_to_bf16,
 )
-from sglang.srt.layers.quantization.fp8_utils import (  # noqa: E402
-    mxfp8_group_quantize,
-)
+from sglang.srt.layers.quantization.ops.fp8_cast import mxfp8_group_quantize
 from sglang.test.ci.ci_register import register_amd_ci
 
 register_amd_ci(est_time=20, stage="base-a-jit-kernel-unit", runner_config="amd")

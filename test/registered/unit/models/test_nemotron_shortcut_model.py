@@ -44,9 +44,7 @@ from sglang.srt.layers.moe.fused_moe_triton.layer import (  # noqa: E402
     _fuses_routed_scaling_factor_in_topk,
 )
 from sglang.srt.layers.moe.utils import MoeA2ABackend  # noqa: E402
-from sglang.srt.layers.quantization.mistral5_mx import (  # noqa: E402
-    Mxfp4W4A8CuteDslMoEMethod,
-)
+from sglang.srt.layers.quantization.mxfp4.mistral5 import Mxfp4W4A8CuteDslMoEMethod
 from sglang.srt.models.mistral_large_5 import gdp_fused_weights  # noqa: E402
 from sglang.srt.models.nemotron_shortcut import (  # noqa: E402
     NemotronShortcutGDPMixer,

@@ -13,7 +13,7 @@ import unittest
 
 import torch
 
-from sglang.srt.layers.quantization.fp8_utils import channel_quant_to_tensor_quant
+from sglang.srt.layers.quantization.ops.fp8_cast import channel_quant_to_tensor_quant
 from sglang.test.test_utils import CustomTestCase
 
 

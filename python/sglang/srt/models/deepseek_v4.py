@@ -57,6 +57,7 @@ from sglang.kernels.ops.quantization.fp8_group_major_quant_ue8m0 import (
 from sglang.kernels.ops.quantization.fp8_kernel import (
     sglang_per_token_group_quant_fp8,
 )
+from sglang.kernels.ops.quantization.mxfp8_input import Mxfp8SwizzledInput
 from sglang.srt.compilation.compilation_config import register_split_op
 from sglang.srt.configs.deepseek_v4 import DeepSeekV4Config
 from sglang.srt.distributed.device_communicators.pynccl_allocator import (
@@ -65,6 +66,9 @@ from sglang.srt.distributed.device_communicators.pynccl_allocator import (
 from sglang.srt.environ import envs
 from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
 from sglang.srt.eplb.expert_location import ModelConfigForExpertLocation
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+    view_aiter_fused_rms_transposed_fp8_scale,
+)
 from sglang.srt.hardware_backend.npu.dsv4.dsv4_rope import (
     Dsv4NpuRoPE,
     prime_rope_cos_sin,
@@ -129,17 +133,14 @@ from sglang.srt.layers.moe.utils import (
     should_skip_post_experts_all_reduce,
     uses_per_rank_fused_shared_slots,
 )
-from sglang.srt.layers.quantization.auto_round_mx import is_compressed_tensors_mxfp
-from sglang.srt.layers.quantization.batch_invariant_quant import (
+from sglang.srt.layers.quantization.autoround.mx import is_compressed_tensors_mxfp
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.ops.batch_invariant import (
     use_flashinfer_bi_quantizers,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.fp8_utils import (
-    Mxfp8DenseGemmBackend,
-    view_aiter_fused_rms_transposed_fp8_scale,
-)
-from sglang.srt.layers.quantization.mxfp8_input import (
-    Mxfp8SwizzledInput,
+from sglang.srt.layers.quantization.ops.fp8_dispatch import Mxfp8DenseGemmBackend
+from sglang.srt.layers.quantization.ops.mx_input import (
     batch_invariant_or_deterministic,
     deepgemm_mxfp8_linear_input,
     deepgemm_pair_takes_flashinfer,
@@ -761,7 +762,7 @@ def _apply_gguf_grouped_wo_a(
     matmul_fn: Optional[Callable] = None,
 ) -> torch.Tensor:
     if matmul_fn is None:
-        from sglang.srt.layers.quantization.gguf import fused_mul_mat_gguf
+        from sglang.srt.layers.quantization.gguf.gguf import fused_mul_mat_gguf
 
         matmul_fn = fused_mul_mat_gguf
 
@@ -1411,7 +1412,9 @@ class MqaAttentionBase(nn.Module):
         key = "_q_lora_e8m0_idx" if with_indexer else "_q_lora_e8m0"
         cached = self.__dict__.get(key)
         if cached is None:
-            from sglang.srt.layers.quantization.fp8_utils import dense_mxscale_ready
+            from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+                dense_mxscale_ready,
+            )
 
             indexer = getattr(self, "indexer", None) if with_indexer else None
             cached = dense_mxscale_ready(
@@ -5257,7 +5260,7 @@ class DeepseekV4ForCausalLM(
         # Module-level toggles default OFF; flipped True here for DSV4
         if _is_hip:
             from sglang.kernels.ops.attention.dsv4.rope import set_batched_rope
-            from sglang.srt.layers.quantization.fp8_utils import (
+            from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
                 set_dense_mxscale,
                 set_force_ck_w8a8,
             )
@@ -5825,7 +5828,7 @@ class DeepseekV4ForCausalLM(
         # The only deployments whose fused-collective gates can fire; registration
         # must happen eagerly here, before graph capture.
         if get_platform().is_blackwell and mhc.fused_mhc_tp_ok(get_parallel().tp_size):
-            from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+            from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
                 register_fused_all_reduce_comm,
             )
 
@@ -6452,7 +6455,7 @@ def _dequant_fp8_wo_a_streaming(
 def _dequant_mxfp8_wo_a(
     prefix: str, weight: torch.Tensor, scale: torch.Tensor
 ) -> torch.Tensor:
-    from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_mxfp8 import (
+    from sglang.srt.layers.quantization.compressed_tensors.w8a8_mxfp8 import (
         MXFP8_GROUP_SIZE,
         dequant_mxfp8_weight,
     )

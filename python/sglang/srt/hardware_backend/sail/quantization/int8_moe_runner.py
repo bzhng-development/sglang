@@ -2,7 +2,7 @@
 
 """Pick the INT8 MoE runner for SAIL.
 
-Both INT8 MoE paths need the same answer: ``quantization/w8a8_int8.W8A8Int8MoEMethod``
+Both INT8 MoE paths need the same answer: ``quantization/int8/channel.W8A8Int8MoEMethod``
 and the compressed-tensors scheme next door. DeepEP and Mooncake have no Triton
 INT8 all-to-all, so those pairs must run on DeepGEMM; a plain run stays on Triton
 unless DeepGEMM is asked for explicitly.

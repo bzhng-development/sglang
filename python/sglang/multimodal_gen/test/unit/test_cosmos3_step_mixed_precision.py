@@ -12,11 +12,7 @@ from sglang.multimodal_gen.runtime.layers.linear import ReplicatedLinear
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp8Config as HfModelOptFp8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.fp8 import (
-    ModelOptFp8Config,
-    ModelOptFp8LinearMethod,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.step_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.schedule import (
     GENERATION_PATH,
     REASONER_PATH,
     StepMixedPrecisionController,
@@ -25,6 +21,10 @@ from sglang.multimodal_gen.runtime.layers.quantization.modelopt.step_precision i
     install_step_mixed_precision,
     read_checkpoint_step_policy,
     resolve_step_policy,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.static_fp8 import (
+    StaticFp8Config,
+    StaticFp8LinearMethod,
 )
 
 # The published checkpoint schema (transformer/config.json,
@@ -59,7 +59,7 @@ def _make_loaded_fp8_linear(
         out_features,
         bias=False,
         params_dtype=torch.bfloat16,
-        quant_config=ModelOptFp8Config(),
+        quant_config=StaticFp8Config(),
         prefix="gen_layers.0.self_attn.to_qkv",
     )
     w16 = torch.randn(out_features, in_features, dtype=torch.float32) / 8
@@ -337,7 +337,7 @@ class TestInstallAndDispatch(unittest.TestCase):
             reasoner_modules=[], generation_modules=[layer], controller=controller
         )
         base = layer.quant_method.base_method
-        self.assertIsInstance(base, ModelOptFp8LinearMethod)
+        self.assertIsInstance(base, StaticFp8LinearMethod)
 
         x = torch.randn(2, layer.input_size, dtype=torch.bfloat16)
         with mock.patch.object(

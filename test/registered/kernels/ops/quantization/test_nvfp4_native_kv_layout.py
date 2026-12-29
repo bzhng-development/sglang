@@ -6,9 +6,7 @@ import sys
 import pytest
 import torch
 
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    NVFP4KVCacheMethod,
-)
+from sglang.srt.layers.quantization.kv.fp4 import NVFP4KVCacheMethod
 from sglang.srt.utils import is_sm100_supported
 from sglang.test.ci.ci_register import register_cuda_ci
 
@@ -267,9 +265,7 @@ def test_nvfp4_native_target_verify_matches_bf16_reference():
 
 @torch.inference_mode()
 def test_nvfp4_native_scale_move_preserves_logical_rows():
-    from sglang.srt.layers.quantization.nvfp4_kv_cache import (
-        move_nvfp4_native_scales,
-    )
+    from sglang.srt.layers.quantization.kv.store import move_nvfp4_native_scales
     from sglang.test.kernels.nvfp4_kv_reference import nvfp4_v_scale_swizzle_indices
 
     pages, heads, page_size, scale_dim = 3, 2, 16, 8

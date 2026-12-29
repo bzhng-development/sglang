@@ -107,10 +107,10 @@ def benchmark_fp8(m, n, k, provider):
         DEEPGEMM_SCALE_UE8M0,
         ENABLE_JIT_DEEPGEMM,
     )
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.layers.quantization.ops.fp8_block import (
         deepgemm_w8a8_block_fp8_linear_with_fallback,
-        transform_scale_ue8m0,
     )
+    from sglang.srt.layers.quantization.ops.ue8m0 import transform_scale_ue8m0
 
     torch.manual_seed(0)
     x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)

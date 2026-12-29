@@ -11,10 +11,8 @@ from sglang.srt.hardware_backend.cpu.quantization.gptq_kernels import (
     _gptq_w8_to_channelwise_w8a8,
     _unpack_gptq_uint8,
 )
-from sglang.srt.layers.quantization.auto_round import AutoRoundConfig
-from sglang.srt.layers.quantization.gptq.schemes.gptq_cpu import (
-    _check_cpu_amx_support,
-)
+from sglang.srt.layers.quantization.autoround.config import AutoRoundConfig
+from sglang.srt.layers.quantization.gptq.cpu import _check_cpu_amx_support
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -190,9 +188,10 @@ class TestAutoRoundMixedConfig(CustomTestCase):
 
     def test_amx_activation_hint_is_logged_once(self):
         quant_config = _make_mixed_config(act_bits=16, act_dynamic=False)
-        logger_name = "sglang.srt.layers.quantization.auto_round"
+        logger_name = "sglang.srt.layers.quantization.autoround.config"
         with patch(
-            "sglang.srt.layers.quantization.auto_round._is_cpu_amx_available", True
+            "sglang.srt.layers.quantization.autoround.config._is_cpu_amx_available",
+            True,
         ):
             with self.assertLogs(logger_name, level="INFO") as captured:
                 quant_config.check_cpu_support(4)
@@ -212,7 +211,8 @@ class TestAutoRoundMixedConfig(CustomTestCase):
     def test_unsupported_cpu_precisions_are_rejected(self):
         quant_config = _make_mixed_config()
         with patch(
-            "sglang.srt.layers.quantization.auto_round._is_cpu_amx_available", True
+            "sglang.srt.layers.quantization.autoround.config._is_cpu_amx_available",
+            True,
         ):
             with self.assertRaisesRegex(ValueError, "4-bit experts only"):
                 quant_config.check_cpu_support(8, is_moe=True)

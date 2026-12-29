@@ -8,7 +8,7 @@ import torch
 from sglang.srt.layers.moe import MoeRunner, MoeRunnerBackend, get_moe_runner_backend
 from sglang.srt.layers.moe.moe_runner.marlin import MarlinMoeQuantInfo
 from sglang.srt.layers.parameter import BasevLLMParameter, permute_param_layout_
-from sglang.srt.layers.quantization.marlin_utils import (
+from sglang.srt.layers.quantization.marlin.utils import (
     apply_gptq_marlin_linear,
     check_marlin_supports_shape,
     marlin_is_k_full,
@@ -19,11 +19,8 @@ from sglang.srt.layers.quantization.marlin_utils import (
     marlin_sort_g_idx,
     marlin_zero_points,
 )
-from sglang.srt.layers.quantization.utils import (
-    get_scalar_types,
-    replace_parameter,
-    unpack_cols,
-)
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types, unpack_cols
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe import MoeRunnerConfig

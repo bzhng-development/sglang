@@ -10,10 +10,10 @@ from unittest.mock import Mock, patch
 
 import torch
 
+import sglang.srt.hardware_backend.gpu.quantization.fp8_aiter as fp8_utils
 import sglang.srt.layers.attention.dsv4.compressor as compressor_mod
 import sglang.srt.layers.attention.dsv4.compressor_v2 as compressor_v2
 import sglang.srt.layers.attention.dsv4.hip_attn_block as hab
-import sglang.srt.layers.quantization.fp8_utils as fp8_utils
 from sglang.kernels.ops.gemm import dsv4_attn_blockscale_hip as gemms
 from sglang.srt.environ import envs
 from sglang.srt.layers.attention.dsv4.compressor import Compressor

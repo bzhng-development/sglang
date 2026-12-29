@@ -177,7 +177,7 @@ def dense_scores(inputs):
 
 
 def dequant_fp4(payload, scales):
-    from sglang.srt.layers.quantization.fp8 import DSV4_DEQUANT_FP4_TABLE
+    from sglang.srt.layers.quantization.fp8.moe_weights import DSV4_DEQUANT_FP4_TABLE
 
     u = payload.view(torch.uint8)
     codes = torch.stack([u & 15, u >> 4], dim=-1).flatten(-2).long()

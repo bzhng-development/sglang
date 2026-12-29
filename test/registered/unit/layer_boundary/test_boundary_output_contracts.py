@@ -206,7 +206,7 @@ class TestBoundaryIntegrations(unittest.TestCase):
         prefill and in a decode that checks the fp8 quant fusion."""
         from sglang.srt.layers.layer_boundary import prepare as prepare_steps
         from sglang.srt.layers.layer_boundary.residual.stream import OwedOutput
-        from sglang.srt.layers.quantization import fp8_activation
+        from sglang.srt.layers.quantization.fp8 import activation as fp8_activation
         from sglang.srt.models import qwen3
         from sglang.test.boundary_fixtures import Norm, make_test_stages
 

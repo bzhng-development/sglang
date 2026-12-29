@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from sglang.srt.layers.quantization.quark.utils import should_ignore_layer
+from sglang.srt.layers.quantization.quark.conversion import should_ignore_layer
 from sglang.srt.models.qwen3_5 import Qwen3_5ForCausalLM
 from sglang.srt.models.qwen3_5_mtp import Qwen3_5ForCausalLMMTP, _mtp_quant_config
 from sglang.test.ci.ci_register import register_cpu_ci
@@ -62,8 +62,8 @@ class TestQwen3_5MTPQuantConfig(CustomTestCase):
         the MTP head keeps, so its `auto` KV cache dtype can be resolved then:
         a serialized NVFP4 checkpoint whose KV cache is FP8 ships its MTP head
         in BF16, so the target keeps FP8 KV and the draft BF16."""
-        from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp4Config
-        from sglang.srt.model_loader import loader
+        from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
+        from sglang.srt.model_loader import quantization
 
         checkpoint = ModelOptFp4Config(
             is_checkpoint_nvfp4_serialized=True,
@@ -78,15 +78,15 @@ class TestQwen3_5MTPQuantConfig(CustomTestCase):
             with (
                 self.subTest(model_class=model_class.__name__),
                 patch.object(
-                    loader, "_get_quantization_config", return_value=checkpoint
+                    quantization, "build_quant_config", return_value=checkpoint
                 ),
                 patch.object(
-                    loader,
+                    quantization,
                     "get_model_architecture",
                     return_value=(model_class, model_class.__name__),
                 ),
             ):
-                built = loader.built_quant_config(
+                built = quantization.built_quant_config(
                     SimpleNamespace(hf_config=None), object()
                 )
                 self.assertIs(built, kept)

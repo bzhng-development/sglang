@@ -7,6 +7,7 @@ import unittest
 
 import torch
 
+from sglang.srt.layers.quantization.ops.fp8_cast import block_fp8_scale_to_e8m0_128
 from sglang.srt.utils import is_gfx95_supported, is_hip
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase
@@ -44,7 +45,9 @@ def _ue8m0_ref_quant(x: torch.Tensor):
 def _aiter_has_dense_mxscale() -> bool:
     if not (is_hip() and is_gfx95_supported()):
         return False
-    from sglang.srt.layers.quantization.fp8_utils import aiter_has_dense_mxscale
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+        aiter_has_dense_mxscale,
+    )
 
     return aiter_has_dense_mxscale()
 
@@ -53,15 +56,15 @@ def _aiter_has_dense_mxscale() -> bool:
 class TestDsv4DenseMxscale(CustomTestCase):
     @classmethod
     def setUpClass(cls):
-        from sglang.srt.layers.quantization import fp8_utils
+        from sglang.srt.hardware_backend.gpu.quantization import fp8_aiter
 
-        fp8_utils.set_force_ck_w8a8(True)
-        fp8_utils.set_dense_mxscale(True)
-        cls.fu = fp8_utils
+        fp8_aiter.set_force_ck_w8a8(True)
+        fp8_aiter.set_dense_mxscale(True)
+        cls.fp8_aiter = fp8_aiter
 
     @classmethod
     def tearDownClass(cls):
-        cls.fu.set_dense_mxscale(False)
+        cls.fp8_aiter.set_dense_mxscale(False)
 
     def _weight(self, n, k, seed):
         from aiter.ops.shuffle import shuffle_weight
@@ -79,14 +82,14 @@ class TestDsv4DenseMxscale(CustomTestCase):
 
     def test_scale_to_e8m0_is_lossless_and_rejects_non_pow2(self):
         s = torch.exp2(torch.randint(-30, 10, (64, 12), device="cuda").float())
-        e = self.fu.block_fp8_scale_to_e8m0_128(s)
+        e = block_fp8_scale_to_e8m0_128(s)
         self.assertEqual(e.dtype, torch.float8_e8m0fnu)
         back = torch.exp2(e.view(torch.uint8).float() - 127)
         torch.testing.assert_close(back, s, rtol=0, atol=0)
         s2 = s.clone()
         s2[3, 4] *= 1.5
-        self.assertIsNone(self.fu.block_fp8_scale_to_e8m0_128(s2))
-        self.assertIsNone(self.fu.block_fp8_scale_to_e8m0_128(torch.zeros_like(s)))
+        self.assertIsNone(block_fp8_scale_to_e8m0_128(s2))
+        self.assertIsNone(block_fp8_scale_to_e8m0_128(torch.zeros_like(s)))
 
     def test_rmsnorm_fp8_e8m0_producer(self):
         from aiter import dtypes
@@ -191,7 +194,7 @@ class TestDsv4DenseMxscale(CustomTestCase):
         # an fp32 operand into an e8m0 linear keeps the fp32 GEMM
         wsh._mxscale_w_scale = fu.block_fp8_scale_to_e8m0_128(s32)
         try:
-            from sglang.srt.layers.quantization.fp8_utils import (
+            from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
                 aiter_per1x128_quant,
                 view_aiter_fused_rms_transposed_fp8_scale,
             )
@@ -228,7 +231,7 @@ class TestDsv4DenseMxscale(CustomTestCase):
         self.assertFalse(fu.dense_mxscale_ready(_L(True), _L(False)))
 
     def test_process_weights_installs_e8m0_scale(self):
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
         method = Fp8LinearMethod.__new__(Fp8LinearMethod)
         method.weight_block_size = [128, 128]

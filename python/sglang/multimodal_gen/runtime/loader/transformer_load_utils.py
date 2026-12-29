@@ -19,28 +19,28 @@ from safetensors import safe_open
 from torch import nn
 
 from sglang.multimodal_gen.configs.models.dits.base import DiTArchConfig
-from sglang.multimodal_gen.runtime.layers.quantization import (
-    MIXED_PRECISION_FORMATS,
-    ONLINE_QUANTIZATIONS,
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
-    ConvRotInt8Config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a4_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a4_config import (
     KitchenW4A4Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a8_config import (
     KitchenW4A8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.nunchaku_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
+    ConvRotInt8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.nunchaku.config import (
     NunchakuConfig,
     _patch_nunchaku_scales,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.mixed_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.precision.mixed import (
     MixedPrecisionConfig,
     parse_precision_rules,
     quant_sub_configs,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+    MIXED_PRECISION_FORMATS,
+    ONLINE_QUANTIZATIONS,
 )
 from sglang.multimodal_gen.runtime.loader.gguf_weights import (
     GGUFRuntimeLayout,
@@ -69,12 +69,10 @@ from sglang.multimodal_gen.runtime.platforms import current_platform
 from sglang.multimodal_gen.runtime.server_args import ServerArgs
 from sglang.multimodal_gen.runtime.utils.logging_utils import init_logger
 from sglang.multimodal_gen.runtime.utils.precision import resolve_precision
+from sglang.srt.configs.checkpoint_quantization import resolve_checkpoint_quant_spec
 from sglang.srt.hf_transformers import (
     check_gguf_file,
     resolve_hf_gguf_reference,
-)
-from sglang.srt.model_loader.checkpoint_quantization import (
-    resolve_checkpoint_quant_spec,
 )
 
 logger = init_logger(__name__)
@@ -827,7 +825,9 @@ def _resolve_gguf_quant_load_spec(
     arch_config: DiTArchConfig | None = None,
 ) -> TransformerQuantLoadSpec:
     """Build the load plan for a GGUF transformer checkpoint."""
-    from sglang.multimodal_gen.runtime.layers.quantization.gguf import GGUFConfig
+    from sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf import (
+        GGUFConfig,
+    )
     from sglang.multimodal_gen.runtime.loader.comfyui_checkpoints.spec import (
         effective_param_names_mapping,
         find_gguf_naming_spec,
@@ -1082,7 +1082,7 @@ def _resolve_weight_override_quantization(
         quant_ignore_remap=quant_ignore_remap,
     )
     if description_config is None and detected_quantized_tensors:
-        from sglang.multimodal_gen.runtime.layers.quantization.lightx2v_fp8 import (
+        from sglang.multimodal_gen.runtime.layers.quantization.fp8.lightx2v import (
             build_lightx2v_fp8_config,
         )
 
@@ -1181,8 +1181,8 @@ def _resolve_quant_config(
                 "The replacement checkpoint already contains or declares "
                 "quantization; do not also set an online --quantization override"
             )
-        from sglang.multimodal_gen.runtime.layers.quantization import (
-            get_quantization_config,
+        from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+            config_type,
         )
 
         # modelslim requires a per-layer quant description file; load it from
@@ -1210,7 +1210,7 @@ def _resolve_quant_config(
         # post-load path -- weights load in source dtype and are quantized in
         # process_weights_after_loading. Only those configs take
         # --quantization-ignored-layers.
-        quant_cls = get_quantization_config(server_args.quantization)
+        quant_cls = config_type(server_args.quantization)
         quant_kwargs = {}
         if server_args.quantization in ONLINE_QUANTIZATIONS:
             quant_kwargs["ignored_layers"] = getattr(

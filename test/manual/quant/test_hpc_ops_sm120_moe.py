@@ -25,9 +25,11 @@ from sglang.srt.layers.moe.moe_runner.hpc_ops import (
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import TopKConfig, select_experts
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
-from sglang.srt.layers.quantization.fp8_utils import mxfp8_group_quantize
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config, Mxfp4MoEMethod
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+from sglang.srt.layers.quantization.ops.fp8_cast import mxfp8_group_quantize
 from sglang.srt.runtime_context import get_context, get_flags, get_parallel
 from sglang.srt.server_args import ServerArgs, set_global_server_args_for_scheduler
 from sglang.test.layer_ut_utils import init_single_process_dist

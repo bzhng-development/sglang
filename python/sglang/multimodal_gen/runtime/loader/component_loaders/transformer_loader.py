@@ -16,10 +16,10 @@ from sglang.multimodal_gen.runtime.layers.attention.selector import (
 from sglang.multimodal_gen.runtime.layers.quantization.comfy.fp8 import (
     comfy_legacy_fp8_weights,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
     ConvRotInt8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.mixed_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.precision.mixed import (
     MixedPrecisionConfig,
     quant_sub_configs,
 )

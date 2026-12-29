@@ -38,7 +38,7 @@ class TestFlashinferBmmPrequantizedInput(unittest.TestCase):
         if not _is_cuda or torch.cuda.get_device_capability()[0] < 9:
             return
 
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.layers.quantization.ops.fp8_linear import (
             apply_fp8_linear_bmm_flashinfer,
         )
 

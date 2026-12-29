@@ -34,7 +34,7 @@ class TestCompressedTensorsFp8BlockUE8M0(CustomTestCase):
             QuantizationStrategy,
         )
 
-        from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8 import (
+        from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
             CompressedTensorsW8A8Fp8,
         )
 
@@ -67,7 +67,7 @@ class TestCompressedTensorsFp8BlockUE8M0(CustomTestCase):
             weight_quant=weight_quant, is_static_input_scheme=False
         )
 
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.layers.quantization.ops.fp8_block import (
             deepgemm_w8a8_block_fp8_linear_with_fallback,
         )
 

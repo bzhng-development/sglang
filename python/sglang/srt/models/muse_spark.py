@@ -104,8 +104,8 @@ from sglang.srt.layers.muse_spark.muse_spark_nvfp4_moe import (
     init_fused_w4a16_runtime,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
+from sglang.srt.layers.quantization.dense.bf16 import bf16_gemm_dispatch
 from sglang.srt.layers.quantization.matching import is_layer_skipped
-from sglang.srt.layers.quantization.unquant import bf16_gemm_dispatch
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.layers.utils.common import add_prefix

@@ -77,9 +77,7 @@ def test_production_dispatch_spy(monkeypatch):
     (PyTorch), and consumer RDNA stays on PyTorch even at 4096 slots.
     """
     import sglang.kernels.ops.moe.w4a16_expert_routing as routing
-    from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
-        _route_w4a16_experts,
-    )
+    from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import _route_w4a16_experts
 
     calls = {"n": 0}
     real = routing.w4a16_expert_routing

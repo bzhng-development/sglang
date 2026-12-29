@@ -21,7 +21,10 @@ register_amd_ci(est_time=20, stage="base-a-jit-kernel-unit", runner_config="amd"
 if not torch.cuda.is_available():
     pytest.skip("GPU required", allow_module_level=True)
 
-from sglang.srt.layers.quantization.unquant_hip import a16w16_bmm, a16w16_linear
+from sglang.srt.hardware_backend.gpu.quantization.bf16_hip import (
+    a16w16_bmm,
+    a16w16_linear,
+)
 from sglang.srt.model_executor.runner_backend_utils.tc_piecewise_cuda_graph import (
     enable_tc_piecewise_cuda_graph,
 )

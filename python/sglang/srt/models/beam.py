@@ -77,9 +77,11 @@ from sglang.srt.layers.moe.utils import RoutingMethodType
 from sglang.srt.layers.pooler import EmbeddingPoolerOutput
 from sglang.srt.layers.qk_norm import apply_qk_norm
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.compressed_tensors.utils import should_ignore_layer
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp4Config
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.compressed_tensors.matching import (
+    should_ignore_layer,
+)
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import RotaryEmbedding
 from sglang.srt.layers.utils import PPMissingLayer, get_layer_id
@@ -1275,7 +1277,7 @@ def get_beam_quantization(quant_config: Optional[QuantizationConfig]) -> Optiona
     """Identify supported formats for validation, independently of layer dispatch."""
     if quant_config is None:
         return "bf16"
-    if quant_config.get_name() == "compressed_tensors":
+    if quant_config.get_name() == "compressed-tensors":
         if (
             quant_config.quant_format != "float-quantized"
             or quant_config.linear_fp8_config is not None

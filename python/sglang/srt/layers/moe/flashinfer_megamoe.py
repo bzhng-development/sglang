@@ -493,7 +493,7 @@ def ensure_nvfp4_moe_layer_for_flashinfer_megamoe(layer: FusedMoE) -> Any:
         megakernel_config=megakernel_config,
         w13_scale=layer.w13_weight_scale,
         w2_scale=layer.w2_weight_scale,
-        # Only ModelOptNvFp4FusedMoEMethod (and its nvfp4_online subclass) gets
+        # Only ModelOptNvFp4FusedMoEMethod (and its nvfp4 subclass) gets
         # the decode workspace; MXFP8 and FP4-expert layers never request it.
         with_decode_workspace=True,
     )
@@ -943,7 +943,7 @@ def warmup_all_flashinfer_megamoe_layers(model: torch.nn.Module) -> None:
         if getattr(module, "_flashinfer_megamoe_layer", None) is not None:
             continue  # already built (e.g. warmup's dummy batch hit it)
 
-        # Dispatch mirrors modelopt_quant.py's apply(): only the nvfp4
+        # Dispatch mirrors ModelOptNvFp4FusedMoEMethod.apply(): only the nvfp4
         # method is wired up here today.
         if type(module.quant_method).__name__ == "ModelOptNvFp4FusedMoEMethod":
             ensure_nvfp4_moe_layer_for_flashinfer_megamoe(module)

@@ -157,7 +157,7 @@ def _only_expert_0(rows: int):
 
 
 def _clamped_swiglu_oai(gate_up: torch.Tensor) -> torch.Tensor:
-    from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
+    from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import (
         _clamped_swiglu_oai as stock_swiglu,
     )
 

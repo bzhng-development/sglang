@@ -22,7 +22,7 @@ def check_quant_method(model_path: str):
     from sglang.srt.configs.load_config import LoadConfig
     from sglang.srt.configs.model_config import ModelConfig
     from sglang.srt.distributed.parallel_state import monkey_patch_vllm_parallel_state
-    from sglang.srt.layers.quantization.utils import get_dynamic_override
+    from sglang.srt.layers.quantization.wna16.dynamic import get_dynamic_override
     from sglang.srt.model_loader import get_model
     from sglang.srt.server_args import ServerArgs
     from sglang.test.layer_ut_utils import init_single_process_dist
@@ -40,8 +40,8 @@ def check_quant_method(model_path: str):
         model_config=model_config, load_config=load_config, device_config=device_config
     )
 
-    from sglang.srt.layers.quantization.gptq import GPTQMarlinLinearMethod
-    from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+    from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+    from sglang.srt.layers.quantization.gptq.config import GPTQMarlinLinearMethod
 
     for name, submodule in model.named_modules():
         if name == "lm_head":

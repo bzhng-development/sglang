@@ -66,7 +66,7 @@ def _ergo_overrides(server_args: Any, hf_config: Any) -> dict:
     quant = cfg.quantization or ckpt_quant
     nvfp4 = False
     if quant == ckpt_quant == "modelopt_mixed":
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.mixed import (
             ModelOptMixedPrecisionConfig,
         )
 

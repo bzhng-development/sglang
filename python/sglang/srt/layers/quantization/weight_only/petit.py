@@ -70,16 +70,15 @@ class PetitNvFp4Config(QuantizationConfig):
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> PetitNvFp4Config:
-        quant_config = cls.get_from_keys(config, ["quantization"])
-        quant_method = quant_config["quant_algo"]
-        group_size = quant_config.get("group_size", None)
+        quant_method = config["quant_algo"]
+        group_size = config.get("group_size")
         verify_petit_nvfp4_supported(quant_method, group_size)
 
         is_checkpoint_nvfp4_serialized = "NVFP4" in quant_method
-        kv_cache_quant_algo = quant_config["kv_cache_quant_algo"]
+        kv_cache_quant_algo = config["kv_cache_quant_algo"]
         if not kv_cache_quant_algo:
             kv_cache_quant_algo = "auto"
-        exclude_modules = quant_config.get("exclude_modules", None)
+        exclude_modules = config.get("exclude_modules")
         if not (group_size and kv_cache_quant_algo and (exclude_modules is not None)):
             logger.warning(
                 f"group_size: {group_size},"

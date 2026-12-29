@@ -17,9 +17,9 @@ from sglang.srt.arg_groups.arg_utils import (
 from sglang.srt.arg_groups.choices import (
     LOAD_FORMAT_CHOICES,
     MOE_RUNNER_BACKEND_CHOICES,
-    QUANTIZATION_CHOICES,
     reject_removed_choice,
 )
+from sglang.srt.layers.quantization.registry import cli_choices
 
 
 class Spec(msgspec.Struct):
@@ -289,7 +289,7 @@ class Spec(msgspec.Struct):
         Optional[str],
         Arg(
             help="The quantization method for speculative model.",
-            choices=QUANTIZATION_CHOICES,
+            choices=cli_choices(),
             resolvable=True,
         ),
     ] = None

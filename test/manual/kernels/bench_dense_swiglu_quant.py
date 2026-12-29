@@ -18,7 +18,7 @@ from sglang.kernels.ops.quantization.per_token_group_quant import per_token_grou
 
 
 def mlp(x, gate_up, gate_scale, down, down_scale, *, fused):
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.layers.quantization.ops.fp8_block import (
         deepgemm_w8a8_block_fp8_linear_with_fallback as linear,
     )
 

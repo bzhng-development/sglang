@@ -10,16 +10,16 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     ReplicatedLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization import (
-    ONLINE_QUANTIZATIONS,
-    get_quantization_config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.nvfp4_online import (
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.online import (
     NVFP4OnlineConfig,
     NVFP4OnlineLinearMethod,
     NVFP4PerTokenLinearMethod,
     default_exclusion_reason,
     quantize_weight_nvfp4,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+    ONLINE_QUANTIZATIONS,
+    config_type,
 )
 
 _GROUP = SimpleNamespace(world_size=1, rank_in_group=0)
@@ -86,7 +86,7 @@ class TestDefaultExclusions(unittest.TestCase):
 class TestNVFP4OnlineConfig(unittest.TestCase):
     def test_registered_as_online_method(self):
         self.assertIn("nvfp4", ONLINE_QUANTIZATIONS)
-        self.assertIs(get_quantization_config("nvfp4"), NVFP4OnlineConfig)
+        self.assertIs(config_type("nvfp4"), NVFP4OnlineConfig)
 
     def _method(self, config, prefix, in_features=64, out_features=32):
         layer = ReplicatedLinear(

@@ -14,9 +14,7 @@ from sglang.multimodal_gen.runtime.layers.kvcache.causal_attention_cache import 
 from sglang.multimodal_gen.runtime.layers.layernorm import (
     LayerNormScaleShift,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.models.dits.causal_wanvideo import (
     CausalWanTransformer3DModel,
     CausalWanTransformerBlock,

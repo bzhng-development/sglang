@@ -7,10 +7,8 @@ import torch
 import torch.nn.functional as F
 
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptFp4Config,
-    ModelOptNvFp4FusedMoEMethod,
-)
+from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
 from sglang.srt.model_loader.loader import DefaultModelLoader
 from sglang.srt.runtime_context import get_context, get_flags, get_parallel
 from sglang.test.ci.ci_register import register_cuda_ci

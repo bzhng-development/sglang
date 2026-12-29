@@ -13,7 +13,7 @@ import torch
 from sglang.kernels import fused_op
 from sglang.kernels.ops import gemm as gemm_ops
 from sglang.kernels.spec import KernelBackend, PlatformInfo
-from sglang.srt.layers.quantization import fp8_utils
+from sglang.srt.layers.quantization.ops import fp8_linear as fp8_utils
 from sglang.srt.utils import device as device_utils
 from sglang.test.ci.ci_register import register_cuda_ci
 

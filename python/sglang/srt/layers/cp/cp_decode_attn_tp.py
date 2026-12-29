@@ -158,7 +158,7 @@ class CpDecodeAttnTpContext:
         """Slice an AITER B-preshuffled weight along logical K."""
         from aiter.ops.shuffle import shuffle_weight
 
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
             unshuffle_aiter_fp8_weight,
         )
 

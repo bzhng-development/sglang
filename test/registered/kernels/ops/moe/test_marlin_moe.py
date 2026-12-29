@@ -165,7 +165,7 @@ class TestFusedMarlinMoe(CustomTestCase):
     def test_fp8_w8a16_moe(self):
         from types import SimpleNamespace
 
-        from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+        from sglang.srt.layers.quantization.marlin.fp8 import (
             prepare_moe_fp8_layer_for_marlin,
         )
         from sglang.srt.lora.moe.base_gemm_provider.marlin import (

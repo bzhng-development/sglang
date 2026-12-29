@@ -64,9 +64,7 @@ from sglang.multimodal_gen.runtime.utils.precision import (
     resolve_decode_precision,
 )
 from sglang.multimodal_gen.runtime.utils.precision_types import PRECISION_TO_TYPE
-from sglang.srt.model_loader.checkpoint_quantization import (
-    resolve_checkpoint_quant_spec,
-)
+from sglang.srt.configs.checkpoint_quantization import resolve_checkpoint_quant_spec
 
 logger = init_logger(__name__)
 VAE_CHANNELS_LAST_3D_ENV = "SGLANG_DIFFUSION_VAE_CHANNELS_LAST_3D"

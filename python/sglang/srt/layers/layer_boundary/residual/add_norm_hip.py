@@ -1,7 +1,7 @@
 """gfx95 fp8 reads of a GemmaRMSNorm on add_norm's aiter paths."""
 
 from sglang.kernels.ops.layernorm.minimax_m3_rmsnorm import gemma_add_rmsnorm_fp8
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
     emit_transposed_bpreshuffle_scale,
     materialize_bpreshuffle_fp8_scale_tuple,
 )

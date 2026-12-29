@@ -16,10 +16,9 @@ from sglang.multimodal_gen.runtime.distributed import (
     tensor_model_parallel_all_reduce,
 )
 from sglang.multimodal_gen.runtime.layers.linear import UnquantizedLinearMethod
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
-    method_has_implemented_embedding,
 )
 from sglang.multimodal_gen.runtime.layers.utils import get_group_rank, get_group_size
 from sglang.multimodal_gen.runtime.models.parameter import BasevLLMParameter
@@ -30,6 +29,8 @@ DEFAULT_VOCAB_PADDING_SIZE = 64
 
 class UnquantizedEmbeddingMethod(QuantizeMethodBase):
     """Unquantized method for embeddings."""
+
+    supports_embedding = True
 
     create_weights = UnquantizedLinearMethod.create_weights
 
@@ -244,10 +245,7 @@ class VocabParallelEmbedding(torch.nn.Module):
         # method must implement the embedding operation. If we are another
         # layer type like ParallelLMHead, this is not important.
         is_embedding_layer = type(self) is VocabParallelEmbedding
-        quant_method_implements_embedding = method_has_implemented_embedding(
-            type(quant_method)
-        )
-        if is_embedding_layer and not quant_method_implements_embedding:
+        if is_embedding_layer and not quant_method.supports_embedding:
             raise NotImplementedError(
                 f"The class {type(quant_method).__name__} must implement "
                 "the 'embedding' method, see UnquantizedEmbeddingMethod."

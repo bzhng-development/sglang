@@ -19,7 +19,7 @@ from sglang.multimodal_gen.runtime.layers.lora.linear import (
     BaseLayerWithLoRA,
     wrap_with_lora_layer,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import Fp8Config
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import Fp8Config
 from sglang.multimodal_gen.runtime.loader.weights.hub import maybe_download_lora
 from sglang.multimodal_gen.runtime.managers.gpu_worker import GPUWorker
 from sglang.multimodal_gen.runtime.observability.metrics import DiffusionMetrics
@@ -336,8 +336,7 @@ def test_set_lora_dynamic_merge_dynamic_roundtrip(device):
 
 def test_quantized_base_uses_dynamic_lora_in_auto_mode():
     with patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.fp8."
-        "get_tensor_model_parallel_world_size",
+        "sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8.get_tensor_model_parallel_world_size",
         return_value=1,
     ):
         base_layer = ReplicatedLinear(

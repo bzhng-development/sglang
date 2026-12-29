@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.fp8 import zero_pad_w13_bias
+from sglang.srt.layers.quantization.fp8.moe_weights import zero_pad_w13_bias
 from sglang.srt.models.inkling_common import dense_mlp
 from sglang.srt.runtime_context import SpawnRanks, publish, reset_context
 from sglang.srt.server_args import ServerArgs

@@ -449,7 +449,7 @@ def _try_enable_offline_mode_if_cache_complete(
     for i, arg in enumerate(other_args):
         if arg == "--quantization" and i + 1 < len(other_args):
             quant_value = other_args[i + 1].lower()
-            if quant_value in ["modelopt_fp4", "modelopt_fp8", "modelopt"]:
+            if quant_value in ["modelopt_fp4", "modelopt_fp8"]:
                 requires_hf_quant_config = True
                 break
 
@@ -574,11 +574,7 @@ def _hf_offline_if_cache_complete(engine_kwargs: dict):
         yield
         return
 
-    requires_hf_quant_config = quantization in [
-        "modelopt_fp4",
-        "modelopt_fp8",
-        "modelopt",
-    ]
+    requires_hf_quant_config = quantization in ["modelopt_fp4", "modelopt_fp8"]
     repo_ids = {
         path
         for path in (model_path, tokenizer_path, draft_path)

@@ -735,7 +735,7 @@ class TestFlux3Lora(unittest.TestCase):
     @staticmethod
     def _pipeline_with_one_prims_ts_layer():
         from sglang.multimodal_gen.runtime.layers.linear import LinearBase
-        from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
+        from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
             Flux3PrimsTsMethodMixin,
         )
         from sglang.multimodal_gen.runtime.pipelines.flux3_image import (
@@ -751,7 +751,7 @@ class TestFlux3Lora(unittest.TestCase):
         return pipeline, layer
 
     def test_rejects_late_lora_before_wrapping_prims_ts_weights(self):
-        from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
+        from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
             Flux3PrimsTsRole,
         )
 
@@ -764,7 +764,7 @@ class TestFlux3Lora(unittest.TestCase):
         self.assertIs(pipeline.get_module("transformer")[0], layer)
 
     def test_accepts_late_lora_when_prims_ts_takes_a_delta(self):
-        from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
+        from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
             Flux3PrimsTsRole,
         )
 

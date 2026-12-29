@@ -15,13 +15,13 @@ from compressed_tensors.quantization import QuantizationStrategy
 
 from sglang.kernels.ops.quantization.fp8_kernel import sglang_per_token_group_quant_fp8
 from sglang.srt.layers import deep_gemm_wrapper
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsLinearMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
     CompressedTensorsW8A8Fp8,
 )
+from sglang.srt.layers.quantization.ops import fp8_block as fp8_utils
 from sglang.srt.utils import get_device_sm
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.test_utils import CustomTestCase

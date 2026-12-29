@@ -22,7 +22,7 @@ class TestWanDualScaleProjection(unittest.TestCase):
             WanVideoArchConfig,
         )
         from sglang.multimodal_gen.runtime.layers.linear import ColumnParallelLinear
-        from sglang.multimodal_gen.runtime.layers.quantization.modelslim import (
+        from sglang.multimodal_gen.runtime.layers.quantization.npu.modelslim import (
             ModelSlimConfig,
         )
         from sglang.multimodal_gen.runtime.loader.quantization import (

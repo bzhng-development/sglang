@@ -18,7 +18,7 @@ from typing import cast
 
 import torch
 
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptNvFp4FusedMoEMethod
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def _align_fp4_moe_weights_for_flashinfer_trtllm(layer) -> None:
     The shuffled weights are written to separate ``gemm{1,2}_*_fp4_shuffled``
     parameters rather than in place, which is what the forward reads.
     """
-    from sglang.srt.layers.quantization.utils import (
+    from sglang.srt.layers.quantization.ops.packing import (
         prepare_static_weights_for_trtllm_fp4_moe,
         reorder_w1w3_to_w3w1,
     )

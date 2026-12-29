@@ -105,9 +105,10 @@ Re-check PR state and the active source tree before treating any item as current
 
 | File | Role |
 |---|---|
-| `python/sglang/multimodal_gen/runtime/layers/quantization/__init__.py` | registers diffusion quant methods |
-| `python/sglang/multimodal_gen/runtime/layers/quantization/modelopt/fp8.py` | static per-tensor ModelOpt FP8 path (`quant_method=modelopt`) |
-| `python/sglang/multimodal_gen/runtime/layers/quantization/modelopt/config.py` | ModelOpt FP8 and NVFP4 runtime loading |
+| `python/sglang/multimodal_gen/runtime/layers/quantization/registry.py` | maps diffusion quant method names to config classes |
+| `python/sglang/multimodal_gen/runtime/layers/quantization/modelopt/static_fp8.py` | static per-tensor ModelOpt FP8 path (`quant_method=modelopt`) |
+| `python/sglang/multimodal_gen/runtime/layers/quantization/modelopt/config.py` | ModelOpt FP8 and NVFP4 configs |
+| `python/sglang/multimodal_gen/runtime/layers/quantization/modelopt/linear.py` | ModelOpt FP8 and NVFP4 linear methods |
 | `python/sglang/multimodal_gen/runtime/loader/quantization.py` | flat ModelOpt resolution + NVFP4 config reconstruction from metadata |
 | `python/sglang/multimodal_gen/runtime/loader/transformer_load_utils.py` | guards incompatible FP8 offload modes |
 | `python/sglang/multimodal_gen/runtime/models/dits/flux_2.py` | packed-QKV handling for packed FLUX.2 NVFP4 checkpoints |

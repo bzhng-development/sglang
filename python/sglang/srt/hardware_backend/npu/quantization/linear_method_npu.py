@@ -7,7 +7,7 @@ from torch.nn.parameter import Parameter
 
 from sglang.srt.hardware_backend.npu.utils import NPUACLFormat, npu_format_cast
 from sglang.srt.layers.quantization.base import LinearMethodBase
-from sglang.srt.layers.quantization.npu_mxfp4_utils import MXFP4_BLOCK_SIZE
+from sglang.srt.layers.quantization.modelslim.online import MXFP4_BLOCK_SIZE
 
 if TYPE_CHECKING:
     from sglang.srt.layers.quantization.base import QuantizationConfig
@@ -348,7 +348,7 @@ def npu_w8a8_mxfp8_linear(
     bias: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     """Block-FP8 linear on Ascend 950, used as the ``w8a8_block_fp8_linear``
-    backend on NPU (see ``fp8_utils._dispatch_auto_backend``).
+    backend on NPU (see ``ops.fp8_dispatch._dispatch_auto_backend``).
 
     The loading path requantizes block-FP8 weights into the Ascend 950 MXFP8 layout;
     activations are quantized per call. ``block_size`` is retained for the shared

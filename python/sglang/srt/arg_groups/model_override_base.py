@@ -471,7 +471,7 @@ def _standalone_hf_quant_config(model_config) -> dict:
     ModelConfig._parse_quant_hf_config already downloaded this file to the HF
     cache (or read it in place), then kept only the quant method, so
     hf_quant_config stays empty for checkpoints that declare quantization
-    nowhere else. get_quant_config reads the same file at load time, where its
+    nowhere else. The loader reads the same file at load time, where its
     kv_cache_quant_algo does reach configure_kv_cache_dtype. Only the local or
     cached copy is read, so this pass never downloads.
     """
@@ -506,14 +506,12 @@ def _in_config_quant_metadata(model_config) -> dict:
     """The quant config the weight loader resolves out of the HF config.
 
     ModelConfig.hf_quant_config carries only hf_config.quantization_config, but
-    get_quant_config goes through resolve_checkpoint_quant_spec, which also reads
+    the loader goes through resolve_checkpoint_quant_spec, which also reads
     text_config.quantization_config and compressed-tensors' compression_config.
     A kv_cache_scheme declared in either of those still reaches
     configure_kv_cache_dtype, so this pass has to read the same three sources.
     """
-    from sglang.srt.model_loader.checkpoint_quantization import (
-        resolve_checkpoint_quant_spec,
-    )
+    from sglang.srt.configs.checkpoint_quantization import resolve_checkpoint_quant_spec
 
     spec = resolve_checkpoint_quant_spec(model_config.hf_config)
     return {} if spec is None else spec.config
@@ -524,16 +522,16 @@ def _checkpoint_requests_fp8_kv_cache(model_config) -> bool:
 
     configure_kv_cache_dtype reads kv_cache_quant_algo off the quant config;
     compressed-tensors derives that "FP8" from a kv_cache_scheme instead, so any
-    scheme counts here rather than restating the five clauses of
-    CompressedTensorsKVCacheMethod.is_supported_scheme.
+    scheme counts here rather than restating the checks CompressedTensorsConfig
+    makes on it.
     """
-    from sglang.srt.configs.model_config import unwrap_modelopt_quantization_config
+    from sglang.srt.configs.checkpoint_quantization import unwrap_modelopt_quant_config
 
     for raw in (
         _in_config_quant_metadata(model_config),
         _standalone_hf_quant_config(model_config),
     ):
-        quant_config = unwrap_modelopt_quantization_config(raw or {})
+        quant_config = unwrap_modelopt_quant_config(raw or {})
         algo = quant_config.get("kv_cache_quant_algo")
         if isinstance(algo, str) and algo.upper() == "FP8":
             return True

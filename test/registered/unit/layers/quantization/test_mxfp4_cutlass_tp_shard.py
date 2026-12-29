@@ -8,7 +8,7 @@ from unittest import mock
 import torch
 
 from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 from sglang.srt.models.gpt_oss import GptOssForCausalLM
 from sglang.srt.runtime_context import override_platform
 from sglang.test.ci.ci_register import register_cpu_ci
@@ -296,7 +296,9 @@ class TestMxfp4CutlassTpShard(CustomTestCase):
     def test_online_mxfp4_slab_and_ipc_restore(self):
         import sglang.srt.model_executor.model_runner_components.weight_updater as wu
         from sglang.srt.layers.moe.moe_runner import deep_gemm as dg_mod
-        from sglang.srt.layers.quantization import fp8_utils, mxfp4
+        from sglang.srt.layers.quantization.mxfp4 import online as mxfp4_online
+        from sglang.srt.layers.quantization.mxfp4 import weights as mxfp4_weights
+        from sglang.srt.layers.quantization.ops import ue8m0 as fp8_utils
         from sglang.srt.model_executor.model_runner import ModelRunner
 
         get, ns = getattr, types.SimpleNamespace
@@ -306,7 +308,7 @@ class TestMxfp4CutlassTpShard(CustomTestCase):
         ok_eq = lambda a, b: self.assertTrue(torch.equal(a, b))
 
         def _mk(gated=False, tp=1, rank=0):
-            qm = object.__new__(mxfp4.Mxfp4OnlineMoEMethod)
+            qm = object.__new__(mxfp4_online.Mxfp4OnlineMoEMethod)
             qm.use_marlin = qm.use_mega_moe = qm.use_aiter_moe = False
             qm.use_flashinfer, qm.use_deep_gemm, qm._fi_kernel = False, True, None
             ly = M()
@@ -320,7 +322,7 @@ class TestMxfp4CutlassTpShard(CustomTestCase):
         m, ly = _mk()
         w = torch.randn(2, 32, 64, dtype=bf)
         m.load_online_slab(ly, "w13_weight", slice(0, 2), w)
-        ep, es = mxfp4.quantize_to_mxfp4(w)
+        ep, es = mxfp4_weights.quantize_to_mxfp4(w)
         eq((ly.w13_weight.dtype, ly.w13_weight.shape), (u8, (2, 32, 32)))
         ok_eq(ly.w13_weight.data, ep)
         ok_eq(ly.w13_weight_scale.data, es)
@@ -445,7 +447,7 @@ class TestMxfp4CutlassTpShard(CustomTestCase):
                 qi = ns(w13_weight=z(2, 8, 4), w2_weight=z(2, 4, exp_w))
                 core._run_masked_bf16_gemm(inp, qi, {"hidden_states_device": "cpu"})
                 eq((seen[1], seen[2]), (exp_act, (2, 3, exp_w)))
-        deq = mxfp4._dequant_mxfp4_to_bf16_torch
+        deq = mxfp4_weights._dequant_mxfp4_to_bf16_torch
         dq = lambda x, n="w13_weight": deq(get(x, n).data, get(x, f"{n}_scale").data)
         mu = lambda t: t.mean().item()
         vs = [torch.full((2, 32, 64), v) for v in (1.0, 2.0, -2.0, -4.0)]

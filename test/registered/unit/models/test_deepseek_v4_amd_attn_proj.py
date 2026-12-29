@@ -12,7 +12,7 @@ import torch
 
 from sglang.kernels.ops.gemm import dsv4_o_proj_gfx950 as o_proj
 from sglang.kernels.ops.gemm import dsv4_wqkv_a_gfx950 as wqkv_a
-from sglang.srt.layers.quantization import fp8_utils
+from sglang.srt.hardware_backend.gpu.quantization import fp8_aiter as fp8_utils
 from sglang.srt.models import deepseek_v4
 from sglang.srt.models.deepseek_common.amd import deepseek_v4_attn_proj_gfx950 as glue
 from sglang.srt.models.deepseek_common.amd import deepseek_v4_wo_a_fp8 as wo_a_fp8

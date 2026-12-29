@@ -6,9 +6,9 @@ from unittest import mock
 
 import torch
 
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.fp8 import Fp8Config
-from sglang.srt.layers.quantization.fp8_utils import Fp8GemmRunnerBackend
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.ops import fp8_block, fp8_dispatch
+from sglang.srt.layers.quantization.ops.fp8_dispatch import Fp8GemmRunnerBackend
 from sglang.srt.model_executor.forward_mode import ForwardMode
 from sglang.srt.model_loader.utils import set_default_torch_dtype
 from sglang.srt.utils import get_device_sm
@@ -20,7 +20,9 @@ register_cuda_ci(est_time=25, stage="base-b", runner_config="4-gpu-b200")
 
 
 @unittest.skipUnless(get_device_sm() in (100, 103), "Dense block-FP8 fusion on SM100")
-@mock.patch.object(fp8_utils, "FP8_GEMM_RUNNER_BACKEND", Fp8GemmRunnerBackend.DEEP_GEMM)
+@mock.patch.object(
+    fp8_dispatch, "FP8_GEMM_RUNNER_BACKEND", Fp8GemmRunnerBackend.DEEP_GEMM
+)
 class TestDenseSiluAndMulQuant(CustomTestCase):
     @classmethod
     def setUpClass(cls):
@@ -225,7 +227,7 @@ class TestDenseSiluAndMulQuant(CustomTestCase):
         """Other quantization/backends must retain activation tensors for down_proj."""
         from sglang.srt.layers.activation import SiluAndMul
         from sglang.srt.layers.linear import RowParallelLinear
-        from sglang.srt.layers.quantization.fp8_activation import DenseSiluAndMulQuant
+        from sglang.srt.layers.quantization.fp8.activation import DenseSiluAndMulQuant
         from sglang.srt.runtime_context import override_platform
         from sglang.test.parallel_groups import parallel_scope
 
@@ -248,7 +250,9 @@ class TestDenseSiluAndMulQuant(CustomTestCase):
             with (
                 self.subTest(config=options, backend=backend),
                 mock.patch.object(
-                    fp8_utils, "FP8_GEMM_RUNNER_BACKEND", Fp8GemmRunnerBackend(backend)
+                    fp8_dispatch,
+                    "FP8_GEMM_RUNNER_BACKEND",
+                    Fp8GemmRunnerBackend(backend),
                 ),
             ):
                 layer = RowParallelLinear(
@@ -280,7 +284,7 @@ class TestDenseSiluAndMulQuant(CustomTestCase):
     @torch.inference_mode()
     def test_small_m_w8a16_bypass(self):
         """small_m_w8a16 layers must keep BF16 for M <= 16 and fuse for M > 16."""
-        from sglang.srt.layers.quantization.fp8_activation import (
+        from sglang.srt.layers.quantization.fp8.activation import (
             deepgemm_prefers_bf16_input,
         )
 
@@ -450,7 +454,7 @@ class TestDenseSiluAndMulQuant(CustomTestCase):
     def test_fixed_geometry_and_live_projection_guards(self):
         """Cache support rules, but reject changed geometry/methods and other layers."""
         from sglang.srt.layers.linear import RowParallelLinear
-        from sglang.srt.layers.quantization.fp8_activation import DenseSiluAndMulQuant
+        from sglang.srt.layers.quantization.fp8.activation import DenseSiluAndMulQuant
 
         mlp = self._make_mlp("llama")
         layer = mlp.down_proj
@@ -463,7 +467,7 @@ class TestDenseSiluAndMulQuant(CustomTestCase):
                 layer, "weight", torch.nn.Parameter(layer.weight.clone(), False)
             ),
             mock.patch.object(
-                fp8_utils, "_deepgemm_block_fp8_supported", side_effect=AssertionError
+                fp8_block, "_deepgemm_block_fp8_supported", side_effect=AssertionError
             ),
         ):
             self.assertIsInstance(helper.forward_decode(x, mlp.act_fn, layer), tuple)

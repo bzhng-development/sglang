@@ -57,10 +57,8 @@ from sglang.srt.layers.cp.utils import (
     get_cp_strategy,
     is_cp_active,
 )
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    FP4E4M3Block16KVCacheMethod,
-)
-from sglang.srt.layers.quantization.unquant import sm120_qwen_request_rows
+from sglang.srt.layers.quantization.dense.bf16 import sm120_qwen_request_rows
+from sglang.srt.layers.quantization.kv.fp4 import FP4E4M3Block16KVCacheMethod
 from sglang.srt.mem_cache.memory_pool import HybridLinearKVPool, MHATokenToKVPool
 from sglang.srt.mem_cache.page_interleave_pool import PageInterleaveKVPoolMixin
 from sglang.srt.mem_cache.qsa_kv_pool import QSATokenToKVPool

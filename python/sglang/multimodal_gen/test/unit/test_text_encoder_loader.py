@@ -25,18 +25,20 @@ from sglang.multimodal_gen.runtime.layers.quantization.comfy.nvfp4 import (
     ComfyNvfp4Config,
     ComfyNvfp4LinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
-    ConvRotInt8Config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a4_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a4_config import (
     KitchenW4A4Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a8_config import (
     KitchenW4A8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import Fp8Config
-from sglang.multimodal_gen.runtime.layers.quantization.gguf import GGUFConfig
-from sglang.multimodal_gen.runtime.layers.quantization.mxfp8 import MXFP8Config
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
+    ConvRotInt8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import Fp8Config
+from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8 import MXFP8Config
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf import (
+    GGUFConfig,
+)
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import RotaryEmbedding
 from sglang.multimodal_gen.runtime.layers.rotary_embedding.factory import _ROPE_DICT
 from sglang.multimodal_gen.runtime.layers.vocab_parallel_embedding import (

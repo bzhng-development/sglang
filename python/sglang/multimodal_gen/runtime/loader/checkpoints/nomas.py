@@ -15,13 +15,13 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     ReplicatedLinear,
     RowParallelLinear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.quanto_int8_config import (
-    QuantoInt8Config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     BlockActivationFp8LinearMethod,
     Fp8Config,
     validate_fp8_block_device,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.quanto.config import (
+    QuantoInt8Config,
 )
 
 GROUP_SIZE = 128

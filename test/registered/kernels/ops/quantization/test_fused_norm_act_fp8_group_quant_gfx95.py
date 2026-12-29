@@ -39,7 +39,7 @@ def _e4m3_ulp(x: torch.Tensor) -> torch.Tensor:
 
 
 def _ref_quant(x: torch.Tensor):
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
         aiter_per1x128_quant,
         emit_transposed_bpreshuffle_scale,
         materialize_bpreshuffle_fp8_scale,
@@ -60,7 +60,7 @@ def _ref_quant(x: torch.Tensor):
 class TestFusedNormActFp8GroupQuant(CustomTestCase):
     @classmethod
     def setUpClass(cls):
-        from sglang.srt.layers.quantization import fp8_utils
+        from sglang.srt.hardware_backend.gpu.quantization import fp8_aiter as fp8_utils
 
         # The fusion only engages on the bpreshuffle GEMM path (ROCm >= 7.2).
         if not fp8_utils._use_aiter_bpreshuffle_gfx95:
@@ -122,12 +122,12 @@ class TestFusedNormActFp8GroupQuant(CustomTestCase):
         from sglang.kernels.ops.activation.silu_mul_fp8_group_quant import (
             silu_mul_fp8_group_quant,
         )
-        from sglang.srt.layers.activation import SiluAndMul
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
             emit_transposed_bpreshuffle_scale,
             materialize_bpreshuffle_fp8_scale,
             view_aiter_fused_rms_transposed_fp8_scale,
         )
+        from sglang.srt.layers.activation import SiluAndMul
 
         act = SiluAndMul()
         for d in INTERMEDIATE_SIZES:

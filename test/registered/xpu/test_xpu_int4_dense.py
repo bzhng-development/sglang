@@ -82,7 +82,7 @@ def _make_layer():
 
 
 def _awq_config(group_size: int):
-    from sglang.srt.layers.quantization.awq import AWQXPUConfig
+    from sglang.srt.layers.quantization.awq.config import AWQXPUConfig
 
     cfg = AWQXPUConfig.__new__(AWQXPUConfig)
     cfg.group_size = group_size
@@ -95,7 +95,7 @@ def _awq_config(group_size: int):
 
 
 def _gptq_config(group_size: int, desc_act: bool, fmt: str):
-    from sglang.srt.layers.quantization.gptq import GPTQXPUConfig
+    from sglang.srt.layers.quantization.gptq.config import GPTQXPUConfig
 
     cfg = GPTQXPUConfig.__new__(GPTQXPUConfig)
     cfg.group_size = group_size
@@ -336,7 +336,7 @@ class TestXPUCompressedTensorsWNA16Kernel(CustomTestCase):
         particular, which would otherwise be packed as int4."""
         from compressed_tensors.quantization import ActivationOrdering
 
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+        from sglang.srt.layers.quantization.compressed_tensors.wna16 import (
             XPUCompressedTensorsWNA16,
         )
 

@@ -10,8 +10,8 @@ from sglang.srt.hardware_backend.cpu.quantization.gptq_kernels import (
     _gptq_w8_to_channelwise_w8a8,
 )
 from sglang.srt.layers.linear import LinearBase
-from sglang.srt.layers.quantization.auto_round import AutoRoundConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.autoround.config import AutoRoundConfig
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.utils import cpu_has_amx_support, kill_process_tree
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.sgl_eval_utils import run_sgl_eval

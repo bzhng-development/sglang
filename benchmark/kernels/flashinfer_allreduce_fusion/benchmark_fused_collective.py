@@ -45,7 +45,9 @@ try:
     from sgl_kernel import fused_add_rmsnorm as SGL_FUSED_ADD_RMS_NORM
     from sgl_kernel import rmsnorm as SGL_RMS_NORM
 
-    from sglang.srt.layers.quantization.fp4_utils import fp4_quantize as SGL_FP4_QUANT
+    from sglang.srt.layers.quantization.ops.fp4_dispatch import (
+        fp4_quantize as SGL_FP4_QUANT,
+    )
 except Exception:  # pragma: no cover - fallback on non-supported platforms
     SGL_FUSED_ADD_RMS_NORM = None
     SGL_RMS_NORM = None

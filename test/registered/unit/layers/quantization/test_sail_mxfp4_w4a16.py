@@ -13,7 +13,7 @@ from sglang.srt.arg_groups.platform_hook import handle_sail_backends
 from sglang.srt.environ import envs
 from sglang.srt.hardware_backend.sail.quantization import mxfp4 as sail_mxfp4
 from sglang.srt.layers.moe.utils import MoeA2ABackend, MoeRunnerBackend
-from sglang.srt.layers.quantization import mxfp4
+from sglang.srt.layers.quantization.mxfp4 import moe as mxfp4_moe
 from sglang.srt.runtime_context import get_flags, override_platform
 from sglang.test.ci.ci_register import register_ppu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -31,7 +31,7 @@ class TestSailMxfp4W4a16(CustomTestCase):
 
     @staticmethod
     def _method(mma=False):
-        method = object.__new__(mxfp4.Mxfp4MoEMethod)
+        method = object.__new__(mxfp4_moe.Mxfp4MoEMethod)
         method.use_marlin = False
         method.use_mega_moe = False
         method.use_deep_gemm = False
@@ -50,13 +50,13 @@ class TestSailMxfp4W4a16(CustomTestCase):
         for runner, a2a, jit, error in cases:
             with (
                 self.subTest(runner=runner, a2a=a2a, jit=jit),
-                patch.object(mxfp4, "_is_sail", True),
+                patch.object(mxfp4_moe, "_is_sail", True),
                 patch.object(sail_mxfp4.deep_gemm_wrapper, "ENABLE_JIT_DEEPGEMM", jit),
                 envs.SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16.override(True),
                 get_flags().moe.override(runner_backend=runner, a2a_backend=a2a),
                 self.assertRaises(error),
             ):
-                mxfp4.Mxfp4MoEMethod("experts")
+                mxfp4_moe.Mxfp4MoEMethod("experts")
 
     def test_platform_validation_reads_resolved_backend(self):
         seed = SimpleNamespace(moe_runner_backend="auto", moe_a2a_backend="deepep")
@@ -120,7 +120,7 @@ class TestSailMxfp4W4a16(CustomTestCase):
         ):
             with (
                 self.subTest(sail=sail, valu=valu, mma=mma),
-                patch.object(mxfp4, "_is_sail", sail),
+                patch.object(mxfp4_moe, "_is_sail", sail),
                 patch.object(sail_mxfp4, "get_device_sm", return_value=89),
                 patch.object(sail_mxfp4.deep_gemm_wrapper, "ENABLE_JIT_DEEPGEMM", True),
                 get_flags().moe.override(
@@ -130,14 +130,14 @@ class TestSailMxfp4W4a16(CustomTestCase):
                 envs.SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16.override(valu),
                 envs.SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16_MMA.override(mma),
                 patch.object(
-                    mxfp4,
+                    mxfp4_moe,
                     "get_exec",
                     return_value=SimpleNamespace(
                         moe=SimpleNamespace(flashinfer_mxfp4_moe_precision="default")
                     ),
                 ),
             ):
-                method = mxfp4.Mxfp4MoEMethod("experts")
+                method = mxfp4_moe.Mxfp4MoEMethod("experts")
                 self.assertEqual(method.use_deepgemm_mxfp4_w4a16_valu, sail and valu)
                 self.assertEqual(method.use_deepgemm_mxfp4_w4a16_mma, sail and mma)
                 # The runner is DeepGEMM on both platforms; only NVIDIA's W4A8
@@ -179,7 +179,7 @@ class TestSailMxfp4W4a16(CustomTestCase):
             seen.clear()
             with (
                 self.subTest(sail=sail, valu=valu),
-                patch.object(mxfp4, "_is_sail", sail),
+                patch.object(mxfp4_moe, "_is_sail", sail),
             ):
                 self.assertIsNone(method.apply(layer, object()))
             (quant_info,) = seen
@@ -198,7 +198,7 @@ class TestSailMxfp4W4a16(CustomTestCase):
         layer.num_local_experts = 2
         layer.hidden_size = 65
         layer.intermediate_size_per_partition = 129
-        with patch.object(mxfp4, "_is_sail", True):
+        with patch.object(mxfp4_moe, "_is_sail", True):
             method.create_weights(layer, 2, 65, 129, torch.bfloat16)
         self.assertEqual(tuple(layer.w13_weight.shape), (2, 258, 32))
         self.assertEqual(tuple(layer.w2_weight.shape), (2, 65, 64))
@@ -215,7 +215,7 @@ class TestSailMxfp4W4a16(CustomTestCase):
             config = MoeRunnerConfig(inplace=True)
             with (
                 self.subTest(sail=sail),
-                patch.object(mxfp4, "_is_sail", sail),
+                patch.object(mxfp4_moe, "_is_sail", sail),
                 get_flags().moe.override(
                     runner_backend=MoeRunnerBackend.DEEP_GEMM,
                     a2a_backend=MoeA2ABackend.NONE,
@@ -247,11 +247,11 @@ class TestSailMxfp4W4a16(CustomTestCase):
         with (
             get_flags().moe.override(a2a_backend=MoeA2ABackend.NONE),
             patch(
-                "sglang.srt.layers.quantization.marlin_utils.check_moe_marlin_supports_layer",
+                "sglang.srt.layers.quantization.marlin.utils.check_moe_marlin_supports_layer",
                 return_value=True,
             ),
             patch(
-                "sglang.srt.layers.quantization.marlin_utils_fp4.prepare_moe_mxfp4_layer_for_marlin",
+                "sglang.srt.layers.quantization.marlin.fp4.prepare_moe_mxfp4_layer_for_marlin",
                 side_effect=prepared_scales,
             ),
             patch.object(torch.cuda, "empty_cache"),

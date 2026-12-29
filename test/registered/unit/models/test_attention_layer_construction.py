@@ -9,7 +9,7 @@ from transformers import Gemma2Config, GPT2Config
 
 from sglang.srt.layers.linear import LinearBase
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.models.gemma2 import Gemma2Model
 from sglang.srt.models.gpt2 import GPT2Attention
 from sglang.srt.runtime_context import get_parallel, reset_context

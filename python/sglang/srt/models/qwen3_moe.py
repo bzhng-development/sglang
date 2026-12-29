@@ -245,7 +245,7 @@ class Qwen3MoeSparseMoeBlock(nn.Module):
                 f"the number of experts {config.num_experts}."
             )
 
-        from sglang.srt.layers.quantization.gguf import GGUFConfig
+        from sglang.srt.layers.quantization.gguf.gguf import GGUFConfig
 
         norm_topk_prob = getattr(config, "norm_topk_prob", True)
         # CUDA GGUF uses the router weights directly, so only override the

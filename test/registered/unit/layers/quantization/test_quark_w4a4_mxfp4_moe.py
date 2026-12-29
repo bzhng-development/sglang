@@ -9,9 +9,8 @@ import pytest
 import torch
 
 from sglang.srt.layers.moe import MoeRunnerConfig
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
-    QuarkW4A4MXFp4MoE,
-)
+from sglang.srt.layers.quantization.quark.moe_load import get_online_weight_loader
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import QuarkW4A4MXFp4MoE
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -50,7 +49,7 @@ def _capturing_runner(store):
 
 
 def test_apply_weights_forwards_swiglu_limit_when_clamped(monkeypatch):
-    import sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe as mod
+    import sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe as mod
 
     monkeypatch.setattr(mod, "_use_triton_w4a16", False)
     monkeypatch.setattr(mod, "_is_gfx95", False)
@@ -126,7 +125,8 @@ def test_deterministic_mode_preshuffles_gate_up_interleaved(
     # Loaded before the aiter stubs below: with SGLANG_USE_AITER=1 it imports
     # AITER's fused_moe (through top-k), which needs the real modules they replace.
     import sglang.srt.layers.moe.token_dispatcher  # noqa: F401
-    import sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe as mod
+    import sglang.srt.layers.quantization.quark.moe_load as moe_load
+    import sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe as w4a4_mxfp4_moe
 
     case = {**_PRESHUFFLE_BASE, **change}
     deterministic, activation = case["deterministic"], case["activation"]
@@ -141,12 +141,13 @@ def test_deterministic_mode_preshuffles_gate_up_interleaved(
         SEPARATED=SimpleNamespace(value="SEPARATED"),
     )
     monkeypatch.setitem(sys.modules, "aiter.ops.flydsl.moe_common", fake_gate_mode)
-    monkeypatch.setattr(mod, "_is_gfx95", True)
+    monkeypatch.setattr(w4a4_mxfp4_moe, "_is_gfx95", True)
 
-    monkeypatch.setattr(mod, "_use_triton_w4a16", False)
-    monkeypatch.setattr(mod, "_use_aiter_moe_layout", True)
-    monkeypatch.setattr(mod, "_is_shuffle_moe_mxfp4", True)
-    monkeypatch.setattr(mod, "_is_gfx1250", False)
+    monkeypatch.setattr(w4a4_mxfp4_moe, "_use_triton_w4a16", False)
+    monkeypatch.setattr(w4a4_mxfp4_moe, "_use_aiter_moe_layout", True)
+    monkeypatch.setattr(moe_load, "_use_aiter_moe_layout", True)
+    monkeypatch.setattr(w4a4_mxfp4_moe, "_is_shuffle_moe_mxfp4", True)
+    monkeypatch.setattr(w4a4_mxfp4_moe, "_is_gfx1250", False)
     _deterministic_mode(monkeypatch, deterministic)
     scheme = _make_scheme()
     scheme._owns_moe_runner = case["owns_runner"]
@@ -155,8 +156,8 @@ def test_deterministic_mode_preshuffles_gate_up_interleaved(
     monkeypatch.setattr(
         scheme, "_shuffle_gu_interleaved", lambda layer: calls.append(layer)
     )
-    monkeypatch.setattr(mod, "e8m0_shuffle", lambda t: t, raising=False)
-    monkeypatch.setattr(mod, "shuffle_weight", lambda t, _: t, raising=False)
+    monkeypatch.setattr(w4a4_mxfp4_moe, "e8m0_shuffle", lambda t: t, raising=False)
+    monkeypatch.setattr(w4a4_mxfp4_moe, "shuffle_weight", lambda t, _: t, raising=False)
     layer = _fake_layer()
     monkeypatch.setattr(
         "sglang.srt.layers.moe.moe_runner.aiter.is_gfx95_supported", lambda: True
@@ -204,7 +205,7 @@ def test_deterministic_mode_preshuffles_gate_up_interleaved(
 
 @pytest.mark.parametrize("interleaved", [False, True])
 def test_apply_weights_gate_mode_follows_the_preshuffle(monkeypatch, interleaved):
-    import sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe as mod
+    import sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe as mod
 
     fake = SimpleNamespace(
         GateMode=SimpleNamespace(
@@ -253,7 +254,7 @@ class TestOnlineWeightLoader(CustomTestCase):
             _load_device=torch.device("cpu"),
         )
         original_loader = MagicMock()
-        loader = _make_scheme().get_online_weight_loader(layer, original_loader)
+        loader = get_online_weight_loader(layer, original_loader)
         args = (
             packed,
             torch.ones(2, 4),
@@ -262,7 +263,7 @@ class TestOnlineWeightLoader(CustomTestCase):
             1,
         )
         with patch(
-            "sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe.dynamic_mxfp4_quant"
+            "sglang.srt.layers.quantization.quark.moe_load.dynamic_mxfp4_quant"
         ) as quantize:
             if name == "invalid":
                 with self.assertRaisesRegex(ValueError, "Expected w13 or w2"):

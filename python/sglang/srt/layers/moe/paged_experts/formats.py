@@ -290,7 +290,7 @@ class UnquantizedFormat(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 
         return isinstance(base_method, UnquantizedFusedMoEMethod)
 
@@ -302,7 +302,7 @@ class Fp8BlockFormat(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+        from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
         return (
             isinstance(base_method, Fp8MoEMethod)
@@ -318,7 +318,7 @@ class W8A8Fp8Format(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.w8a8_fp8 import W8A8FP8MoEMethod
+        from sglang.srt.layers.quantization.fp8.channel import W8A8FP8MoEMethod
 
         return isinstance(base_method, W8A8FP8MoEMethod)
 
@@ -328,7 +328,7 @@ class W8A8Int8Format(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization import w8a8_int8
+        from sglang.srt.layers.quantization.int8 import channel as w8a8_int8
 
         # On AMX and arm64 hosts the method runs a CPU kernel instead of its runner.
         return (
@@ -343,7 +343,7 @@ class BlockInt8Format(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.blockwise_int8 import BlockInt8MoEMethod
+        from sglang.srt.layers.quantization.int8.block import BlockInt8MoEMethod
 
         return isinstance(base_method, BlockInt8MoEMethod)
 
@@ -355,7 +355,7 @@ class GptqFormat(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.gptq.gptq import GPTQMarlinMoEMethod
+        from sglang.srt.layers.quantization.gptq.config import GPTQMarlinMoEMethod
 
         return isinstance(base_method, GPTQMarlinMoEMethod)
 
@@ -365,7 +365,7 @@ class AwqFormat(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.awq.awq import AWQMoEMethod
+        from sglang.srt.layers.quantization.awq.config import AWQMoEMethod
 
         return isinstance(base_method, AWQMoEMethod)
 
@@ -375,7 +375,7 @@ class Mxfp4Format(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+        from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
         return isinstance(base_method, Mxfp4MoEMethod)
 
@@ -388,9 +388,7 @@ class Fp8Mxfp4ExpertsFormat(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.mxfp4_marlin_moe import (
-            Mxfp4MarlinMoEMethod,
-        )
+        from sglang.srt.layers.quantization.mxfp4.marlin import Mxfp4MarlinMoEMethod
 
         return isinstance(base_method, Mxfp4MarlinMoEMethod)
 
@@ -402,7 +400,7 @@ class ModelOptNvfp4Format(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.fp4_moe import (
             ModelOptNvFp4FusedMoEMethod,
         )
 
@@ -418,7 +416,7 @@ class CompressedTensorsWNA16Format(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_wNa16_moe import (
+        from sglang.srt.layers.quantization.compressed_tensors.wna16_moe import (
             CompressedTensorsWNA16MoE,
         )
 
@@ -437,7 +435,7 @@ class CompressedTensorsFp8Format(ExpertFormat):
     def supports(cls, base_method, scheme) -> bool:
         from compressed_tensors.quantization import QuantizationStrategy
 
-        from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8_moe import (
+        from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe import (
             CompressedTensorsW8A8Fp8MoE,
         )
 
@@ -454,7 +452,7 @@ class CompressedTensorsNvfp4Format(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w4a16_nvfp4_moe import (
+        from sglang.srt.layers.quantization.compressed_tensors.w4a16_nvfp4_moe import (
             CompressedTensorsW4A16Nvfp4MoE,
         )
 

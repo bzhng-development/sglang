@@ -10,10 +10,10 @@ import torch
 import torch.nn.functional as F
 
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe import (
     CompressedTensorsW8A8Fp8MoE,
 )
 from sglang.srt.model_loader.loader import DefaultModelLoader

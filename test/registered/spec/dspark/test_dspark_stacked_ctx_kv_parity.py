@@ -11,7 +11,7 @@ import unittest
 import torch
 
 from sglang.srt.layers.layernorm import RMSNorm
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.models.dflash import DFlashAttention
 from sglang.srt.models.dspark import DSparkDraftMixin

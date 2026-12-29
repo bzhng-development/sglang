@@ -257,7 +257,9 @@ def _x_quant_e8m0(layer) -> bool:
     GEMM (SGLANG_DSV4_DENSE_MXSCALE). Resolved on first use, after weight load."""
     cached = layer.__dict__.get("_x_quant_e8m0")
     if cached is None:
-        from sglang.srt.layers.quantization.fp8_utils import dense_mxscale_ready
+        from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+            dense_mxscale_ready,
+        )
 
         attn = layer.self_attn
         if getattr(attn, "fuse_wqa_wkv", False):

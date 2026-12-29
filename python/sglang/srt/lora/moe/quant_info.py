@@ -45,7 +45,7 @@ class MoeLoraFp8QuantInfo(msgspec.Struct, kw_only=True):
 
     @classmethod
     def from_layer(cls, base_layer: FusedMoE) -> MoeLoraFp8QuantInfo:
-        from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+        from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
         if isinstance(base_layer.quant_method, Fp8MoEMethod):
             w13_scale = base_layer.w13_weight_scale_inv
@@ -165,7 +165,7 @@ def bind_swizzled_blockscales(base_layer: FusedMoE) -> None:
     """lora_cutedsl's NVFP4 scale layout: tcgen05 atoms, swizzled into each scale
     parameter's own storage with ``w*_blockscale_swizzled`` as its alias, or bound
     as a padded parameter of that name when the shape needs padding."""
-    from sglang.srt.layers.quantization.utils import swizzle_blockscale
+    from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
     from sglang.srt.layers.utils import alias_or_bind_derived_param
 
     for name in ("w13", "w2"):
@@ -180,7 +180,7 @@ def bind_swizzled_blockscales(base_layer: FusedMoE) -> None:
 def bind_swizzled_blockscales_on_receiver(model: torch.nn.Module) -> None:
     """A remote_instance receiver copies a seed's parameters by name and skips
     weight prep: bind, before it receives, what a lora_cutedsl seed's prep binds."""
-    from sglang.srt.layers.quantization.modelopt_quant import (
+    from sglang.srt.layers.quantization.modelopt.fp4_moe import (
         ModelOptNvFp4FusedMoEMethod,
     )
 

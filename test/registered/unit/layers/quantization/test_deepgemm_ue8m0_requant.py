@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import torch
 
-import sglang.srt.layers.quantization.fp8_utils as fp8_utils
+import sglang.srt.layers.quantization.ops.ue8m0 as fp8_utils
 import sglang.srt.model_loader.utils as model_loader_utils
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.test.test_utils import CustomTestCase

@@ -19,8 +19,8 @@ from sglang.kernels.ops.quantization.mxfp8_amd_gfx95 import (
     fp8_grid_quantize,
 )
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization import fp8_hip
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.hardware_backend.gpu.quantization import fp8_hip
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
     Mxfp8DenseGemmBackend,
     dispatch_block_fp8_mxfp8_linear,
 )

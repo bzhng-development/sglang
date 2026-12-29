@@ -67,10 +67,8 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
 )
 from sglang.multimodal_gen.runtime.layers.mlp import FeedForward
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.nunchaku_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.nunchaku.config import (
     NunchakuConfig,
     is_nunchaku_available,
 )

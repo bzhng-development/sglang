@@ -224,6 +224,7 @@ def _reject_unsupported_hyv4_flash(cfg: Any) -> None:
 def _deepseek_family_overrides(server_args: Any, hf_config: Any) -> dict:
     """Declare DeepSeek/DSA defaults; ordered CP, KV-cache, and MoE passes run in model_hook."""
     cfg = resolving_view(server_args)
+    from sglang.srt.configs.checkpoint_quantization import unwrap_modelopt_quant_config
     from sglang.srt.configs.model_config import (
         HYV4_ARCHS,
         dsa_supports_dense_attention,
@@ -231,7 +232,6 @@ def _deepseek_family_overrides(server_args: Any, hf_config: Any) -> dict:
         hyv4_routed_experts_are_mxfp4,
         is_deepseek_dsa,
         is_kimi_k31,
-        unwrap_modelopt_quantization_config,
     )
 
     model_arch = (getattr(hf_config, "architectures", None) or [None])[0]
@@ -245,9 +245,7 @@ def _deepseek_family_overrides(server_args: Any, hf_config: Any) -> dict:
 
     if model_arch in HYV4_ARCHS:
         quant_cfg = getattr(hf_config, "quantization_config", None) or {}
-        quant_algo = unwrap_modelopt_quantization_config(quant_cfg).get(
-            "quant_algo", ""
-        )
+        quant_algo = unwrap_modelopt_quant_config(quant_cfg).get("quant_algo", "")
         if str(quant_algo).upper() == "MXFP8":
             from sglang.srt.layers import deep_gemm_wrapper
 

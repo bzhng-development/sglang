@@ -18,9 +18,9 @@ if TYPE_CHECKING:
 
 
 def may_get_weight_block_size(model_config, load_config):
-    from sglang.srt.model_loader.loader import _get_quantization_config
+    from sglang.srt.model_loader.quantization import build_quant_config
 
-    quant_config = _get_quantization_config(model_config, load_config)
+    quant_config = build_quant_config(model_config, load_config)
     if quant_config is None:
         return None
 

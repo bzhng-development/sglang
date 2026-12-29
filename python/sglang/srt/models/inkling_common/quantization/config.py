@@ -9,12 +9,13 @@ import huggingface_hub
 import torch
 from huggingface_hub import snapshot_download
 
-from sglang.srt.configs.model_config import ModelConfig
-from sglang.srt.layers.quantization.base import (
-    QuantizationConfig,
-    QuantizeMethodBase,
+from sglang.srt.configs.checkpoint_quantization import (
+    resolve_checkpoint_quant_spec,
+    unwrap_modelopt_quant_config,
 )
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.configs.model_config import ModelConfig
+from sglang.srt.layers.quantization.base import QuantizeMethodBase
+from sglang.srt.layers.quantization.modelopt.fp4 import (
     ModelOptFp4Config,
     ModelOptFp4LinearMethod,
 )
@@ -26,21 +27,10 @@ logger = logging.getLogger(__name__)
 def _get_raw_quant_config(
     model_config: ModelConfig,
 ) -> dict[str, Any] | None:
-    """
-    pared-down version of `model_loader.weight_utils.get_quant_config`
-
-    Returns just the loaded quant config.
-    """
-    hf_quant_config = getattr(model_config.hf_config, "quantization_config", None)
-    # some vision model may keep quantization_config in their text_config
-    hf_text_config = getattr(model_config.hf_config, "text_config", None)
-    if hf_quant_config is None and hf_text_config is not None:
-        hf_quant_config = getattr(hf_text_config, "quantization_config", None)
-    if hf_quant_config is None:
-        # compressed-tensors uses a compressions_config
-        hf_quant_config = getattr(model_config.hf_config, "compression_config", None)
-    if hf_quant_config is not None:
-        return hf_quant_config
+    """The checkpoint's quantization metadata, with the ModelOpt envelope removed."""
+    spec = resolve_checkpoint_quant_spec(model_config.hf_config)
+    if spec is not None:
+        return spec.config
 
     model_name_or_path = model_config.model_path
 
@@ -62,8 +52,7 @@ def _get_raw_quant_config(
     if not os.path.exists(quant_config_file):
         return None
     with open(quant_config_file) as f:
-        config = json.load(f)
-        return config
+        return unwrap_modelopt_quant_config(json.load(f))
 
 
 def _map_exclude_modules(exclude_modules: list[str]) -> list[str]:
@@ -89,12 +78,6 @@ def _map_exclude_modules(exclude_modules: list[str]) -> list[str]:
 
 class InklingQuantizationConfigBase:
     exclude_modules: list[str]
-
-    @classmethod
-    def maybe_from_model_config(
-        cls, model_config: ModelConfig
-    ) -> InklingQuantizationConfigBase | None:
-        raise NotImplementedError()
 
     @staticmethod
     def is_nvfp4(config: dict[str, Any]) -> bool:
@@ -157,12 +140,10 @@ class InklingModelOptNvfp4Config(ModelOptFp4Config, InklingQuantizationConfigBas
         # hidden to avoid circular imports
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.modelopt.fp4_moe import (
             ModelOptNvFp4FusedMoEMethod,
-        )
-        from sglang.srt.layers.quantization.unquant import (
-            UnquantizedFusedMoEMethod,
-            UnquantizedLinearMethod,
         )
 
         if isinstance(layer, LinearBase):
@@ -195,61 +176,26 @@ class InklingModelOptNvfp4Config(ModelOptFp4Config, InklingQuantizationConfigBas
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> InklingModelOptNvfp4Config:
         parent_config = ModelOptFp4Config.from_config(config)
-        assert "quantization" in config, "quantization config is required"
-        exclude_modules = _map_exclude_modules(parent_config.exclude_modules)
-        quant_config = config["quantization"]
-        scales_2d = quant_config.get("scales_2d", False)
+        weight_quant_cfg = config["modelopt_quant_config"]["quant_cfg"][
+            "*weight_quantizer"
+        ]
         return cls(
             is_checkpoint_nvfp4_serialized=parent_config.is_checkpoint_nvfp4_serialized,
             kv_cache_quant_algo=parent_config.kv_cache_quant_algo,
             group_size=parent_config.group_size,
-            exclude_modules=exclude_modules,
+            exclude_modules=_map_exclude_modules(parent_config.exclude_modules),
             packed_modules_mapping=parent_config.packed_modules_mapping,
-            scales_2d=scales_2d,
+            scales_2d=weight_quant_cfg["block_sizes"].get("-2") is not None,
         )
 
-    @classmethod
-    def maybe_from_model_config(
-        cls, model_config: ModelConfig
-    ) -> InklingModelOptNvfp4Config | None:
-
-        raw_quant_config = _get_raw_quant_config(model_config)
-
-        if raw_quant_config is None:
-            return None
-
-        quant_config = raw_quant_config
-        assert isinstance(quant_config, dict), "quant_config must be a dict"
-        if "quantization" in quant_config:
-            # nested format
-            quant_config = cls.get_from_keys(quant_config, ["quantization"])
-
-        weight_quant_cfg = quant_config["modelopt_quant_config"]["quant_cfg"][
-            "*weight_quantizer"
-        ]
-
-        if not cls.is_nvfp4(quant_config):
-            return None
-
-        scales_2d = weight_quant_cfg["block_sizes"].get("-2") is not None
-
-        quant_config["scales_2d"] = scales_2d
-
-        # force parent class to fallback to nested format.
-        return cls.from_config({"quantization": quant_config})
+    def is_linear_unquantized(self, prefix: str) -> bool:
+        return self.exclude_layer(prefix)
 
 
 def get_quantization_config(
     model_config: ModelConfig,
-) -> InklingQuantizationConfigBase | None:
-
-    quant_config = _get_raw_quant_config(model_config)
-    if quant_config is None:
+) -> InklingModelOptNvfp4Config | None:
+    config = _get_raw_quant_config(model_config)
+    if config is None or not InklingQuantizationConfigBase.is_nvfp4(config):
         return None
-    if "quantization" in quant_config:
-        # nested format
-        quant_config = QuantizationConfig.get_from_keys(quant_config, ["quantization"])
-
-    if InklingQuantizationConfigBase.is_nvfp4(quant_config):
-        return InklingModelOptNvfp4Config.maybe_from_model_config(model_config)
-    return None
+    return InklingModelOptNvfp4Config.from_config(config)

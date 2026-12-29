@@ -72,23 +72,23 @@ from sglang.srt.layers.multi_gate import (
 )
 from sglang.srt.layers.qk_norm import apply_qk_norm
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import (
-    Fp8Config,
-    Fp8LinearMethod,
-    Fp8MoEMethod,
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.ops.fp8_block import (
+    deepgemm_w8a8_block_fp8_linear_with_fallback,
+    triton_w8a8_block_fp8_linear,
 )
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_cast import (
     block_quant_dequant,
     block_quant_to_tensor_quant,
     channel_quant_to_tensor_quant,
-    deepgemm_w8a8_block_fp8_linear_with_fallback,
-    dispatch_w8a8_block_fp8_linear,
     normalize_e4m3fn_to_e4m3fnuz,
-    triton_w8a8_block_fp8_linear,
 )
-from sglang.srt.layers.quantization.int8_utils import (
-    block_dequant as int8_block_dequant,
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+    dispatch_w8a8_block_fp8_linear,
 )
+from sglang.srt.layers.quantization.ops.int8 import block_dequant as int8_block_dequant
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.layers.rotary_embedding.bailing_mrope import BailingMRotaryEmbedding
@@ -2375,8 +2375,8 @@ class BailingMoeV3ForCausalLM(nn.Module):
                 "Bailing MoE V3 uses different quant methods for routed experts "
                 "and shared experts."
             )
-        if quant_config and quant_config.get_name() == "compressed_tensors":
-            from sglang.srt.layers.quantization.compressed_tensors.utils import (
+        if quant_config and quant_config.get_name() == "compressed-tensors":
+            from sglang.srt.layers.quantization.compressed_tensors.matching import (
                 should_ignore_layer,
             )
 

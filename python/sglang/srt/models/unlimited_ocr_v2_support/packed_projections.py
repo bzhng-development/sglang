@@ -4,10 +4,8 @@ from typing import Optional, Sequence, Tuple
 
 import torch
 
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedLinearMethod,
-    get_bf16_gemm_backend,
-)
+from sglang.srt.layers.quantization.dense.bf16 import get_bf16_gemm_backend
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.utils import is_cuda
 
 

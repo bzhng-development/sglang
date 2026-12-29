@@ -63,15 +63,16 @@ def paged_view(raw, page_size, bytes_per_token):
 )
 class TestMegaAttention(CustomTestCase):
     def test_wq_b_permutation_matches_gemm_then_pack(self):
-        from sglang.srt.layers.quantization import fp8_utils
-        from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-        from sglang.srt.layers.quantization.mxfp8_input import Mxfp8SwizzledInput
+        from sglang.kernels.ops.quantization.mxfp8_input import Mxfp8SwizzledInput
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+        from sglang.srt.layers.quantization.ops import fp8_block, fp8_dispatch
 
         for backend in (
-            fp8_utils.Fp8GemmRunnerBackend.FLASHINFER_CUTLASS,
-            fp8_utils.Fp8GemmRunnerBackend.FLASHINFER_CUTEDSL,
+            fp8_dispatch.Fp8GemmRunnerBackend.FLASHINFER_CUTLASS,
+            fp8_dispatch.Fp8GemmRunnerBackend.FLASHINFER_CUTEDSL,
         ):
-            with patch.object(fp8_utils, "FP8_GEMM_RUNNER_BACKEND", backend):
+            with patch.object(fp8_dispatch, "FP8_GEMM_RUNNER_BACKEND", backend):
                 method = Fp8LinearMethod(
                     Fp8Config(
                         is_checkpoint_fp8_serialized=True,
@@ -96,7 +97,7 @@ class TestMegaAttention(CustomTestCase):
                 method._process_mxfp8_linear_weight_scale(linear)
                 x = torch.randn(1536, 1280, device="cuda", dtype=torch.bfloat16)
                 quantized = Mxfp8SwizzledInput(
-                    *fp8_utils.flashinfer_mxfp8_quantize(
+                    *fp8_block.flashinfer_mxfp8_quantize(
                         x[:3], is_sf_swizzled_layout=True, alignment=32
                     )
                 )

@@ -17,7 +17,6 @@ from torch import nn
 from sglang.srt.configs.inkling2 import Inkling2ModelConfig
 from sglang.srt.layers import logits_processor as logits_module
 from sglang.srt.layers.logits_processor import LogitsMetadata
-from sglang.srt.layers.quantization.inkling2 import Inkling2QuantConfig
 from sglang.srt.model_executor.forward_mode import ForwardMode
 from sglang.srt.model_loader.utils import set_default_torch_dtype
 from sglang.srt.models.inkling2 import (
@@ -31,6 +30,7 @@ from sglang.srt.models.inkling_common.inkling2_attn import (
     AttentionSources,
     Inkling2Attention,
 )
+from sglang.srt.models.inkling_common.quantization.inkling2 import Inkling2QuantConfig
 from sglang.srt.multimodal.inkling2 import Inkling2ImageProcessor
 from sglang.srt.multimodal.media_io import ImageData
 from sglang.srt.parser.inkling_renderer import render_inkling_messages
@@ -347,7 +347,7 @@ def test_packed_checkpoint_loads_bitwise_without_requantizing(
 def test_mega_nvfp4_padding_matches_padded_checkpoint():
     """Intermediate 1152 runs NVFP4 MegaMoE at 1280: zero gate/up rows, zero w2
     columns and zero scales, laid out as if the checkpoint were 1280 wide."""
-    from sglang.srt.layers.quantization.utils import swizzle_blockscale
+    from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
 
     E, H, I, pad = 2, 256, 1152, 128
     gen = torch.Generator().manual_seed(0)
@@ -1194,7 +1194,7 @@ def test_kvqr_raw_loaders_fail_fast_on_mixed_keys_and_nccl_uses_canonical_wire(
         ShardedStateLoader,
     )
 
-    monkeypatch.setattr(loader_mod, "_get_quantization_config", lambda *_: None)
+    monkeypatch.setattr(loader_mod, "build_quant_config", lambda *_: None)
     monkeypatch.setattr(loader_mod, "post_load_weights", lambda *_: None)
     monkeypatch.setattr(loader_mod.current_platform, "synchronize", lambda: None)
     monkeypatch.setattr(loader_mod.current_platform, "empty_cache", lambda: None)

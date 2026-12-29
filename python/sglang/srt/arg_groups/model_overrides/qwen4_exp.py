@@ -12,6 +12,7 @@ from sglang.srt.arg_groups.model_override_base import (
     resolving_view,
     use_mla_backend,
 )
+from sglang.srt.configs.checkpoint_quantization import unwrap_modelopt_quant_config
 from sglang.srt.runtime_context import get_platform
 
 logger = logging.getLogger(__name__)
@@ -22,9 +23,9 @@ def _checkpoint_kv_cache_quant_algo(hf_config: Any):
         quant = getattr(config, "quantization_config", None)
         if not isinstance(quant, dict):
             continue
-        for scope in (quant, quant.get("quantization") or {}):
-            if scope.get("kv_cache_quant_algo"):
-                return scope["kv_cache_quant_algo"]
+        algo = unwrap_modelopt_quant_config(quant).get("kv_cache_quant_algo")
+        if algo:
+            return algo
     return None
 
 

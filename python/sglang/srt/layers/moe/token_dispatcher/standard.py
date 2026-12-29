@@ -44,7 +44,7 @@ try:
         nvfp4_block_scale_interleave as nvfp4_block_scale_interleave_flashinfer,
     )
 
-    from sglang.srt.layers.quantization.fp4_utils import (
+    from sglang.srt.layers.quantization.ops.fp4_dispatch import (
         fp4_quantize as fp4_quantize_flashinfer,
     )
 except ImportError:

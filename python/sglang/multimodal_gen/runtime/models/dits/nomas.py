@@ -28,7 +28,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
 )
 from sglang.multimodal_gen.runtime.layers.mlp import MLP
-from sglang.multimodal_gen.runtime.layers.quantization.quanto_int8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.quanto.linear import (
     QuantoInt8LinearMethod,
 )
 from sglang.multimodal_gen.runtime.layers.visual_embedding import ModulateProjection

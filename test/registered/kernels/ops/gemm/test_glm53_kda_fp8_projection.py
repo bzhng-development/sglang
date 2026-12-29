@@ -21,8 +21,8 @@ from sglang.kernels.ops.gemm.fp8_kernel import (
 from sglang.kernels.ops.quantization.fp8_kernel import sglang_per_token_quant_fp8
 from sglang.kernels.spec import KernelBackend
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.ops import fp8_linear
 from sglang.srt.model_executor.model_runner_components.weight_exporter import (
     WeightExporter,
 )
@@ -76,7 +76,7 @@ def without_tuned_tables():
     # with no table both take the path of a GPU without tables.
     with (
         patch.object(glm5_next, "get_w8a8_channelwise_fp8_config", return_value=None),
-        patch.object(fp8_utils, "get_w8a8_channelwise_fp8_config", return_value=None),
+        patch.object(fp8_linear, "get_w8a8_channelwise_fp8_config", return_value=None),
     ):
         yield
 
@@ -293,7 +293,7 @@ class TestGlm53KdaFp8Projection(CustomTestCase):
         with (
             self.subTest(case="USE_TRITON_W8A8_FP8_KERNEL"),
             patch.object(glm5_next, "use_triton_w8a8_fp8_kernel", True),
-            patch.object(fp8_utils, "use_triton_w8a8_fp8_kernel", True),
+            patch.object(fp8_linear, "use_triton_w8a8_fp8_kernel", True),
         ):
             triton_method, triton_layer, _ = make_layer(n, k)
             check(

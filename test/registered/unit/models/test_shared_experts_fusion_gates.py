@@ -157,11 +157,11 @@ class TestGlmMoeLiteGate(_FusionGateCase):
 
         self._seed()
         mixed = SimpleNamespace(
-            get_name=lambda: "compressed_tensors",
+            get_name=lambda: "compressed-tensors",
             can_fuse_shared_expert=lambda: False,
         )
         matched = SimpleNamespace(
-            get_name=lambda: "compressed_tensors",
+            get_name=lambda: "compressed-tensors",
             can_fuse_shared_expert=lambda: True,
         )
         with self._on_cuda(glm4_moe_lite):
@@ -225,7 +225,7 @@ class TestGlm5NextGate(_FusionGateCase):
         """A Quark export shaped like amd/GLM-5.3-Flash-Quark-MXFP4: MXFP4 by
         default, layer 45 (the MTP draft) pinned to block-FP8 expert by expert,
         and its names mapped the way the loader maps them."""
-        from sglang.srt.layers.quantization.quark.quark import QuarkConfig
+        from sglang.srt.layers.quantization.quark.config import QuarkConfig
         from sglang.srt.models.glm5_next import Glm5NextForConditionalGeneration
 
         layer_quant_config = {}
@@ -264,7 +264,7 @@ class TestGlm5NextGate(_FusionGateCase):
         """A compressed-tensors export shaped like RedHatAI/GLM-5.3-Flash-NVFP4:
         NVFP4 routed experts, optional BF16 shared experts in `ignore`, and
         `forget_gate.{f_a_proj,f_b_proj}` ignore entries."""
-        from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+        from sglang.srt.layers.quantization.compressed_tensors.config import (
             CompressedTensorsConfig,
         )
         from sglang.srt.models.glm5_next import Glm5NextForConditionalGeneration
@@ -348,7 +348,7 @@ class TestGlm5NextGate(_FusionGateCase):
         (pure PP) the gate fused its BF16 shared expert into the packed 4-bit
         buffers and the load failed on their shape."""
         import sglang.srt.models.glm5_next as glm5_next
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.mixed import (
             ModelOptMixedPrecisionConfig,
         )
 
@@ -545,7 +545,7 @@ class TestMiniMaxGates(_FusionGateCase):
         """A Quark export shaped like amd/MiniMax-M3.1-Flash-Quark-MXFP4: layers
         0-2 dense, MXFP4 routed experts from the global spec, and every MoE layer
         naming its shared expert in layer_quant_config, mapped by the loader."""
-        from sglang.srt.layers.quantization.quark.quark import QuarkConfig
+        from sglang.srt.layers.quantization.quark.config import QuarkConfig
         from sglang.srt.models.minimax_m3_vl import (
             MiniMaxM3SparseForConditionalGeneration,
         )

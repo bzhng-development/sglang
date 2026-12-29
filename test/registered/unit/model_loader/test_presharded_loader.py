@@ -365,7 +365,7 @@ class TestBuildDumpPlan(unittest.TestCase):
 
 def _no_quantization():
     return mock.patch(
-        "sglang.srt.model_loader.loader._get_quantization_config", return_value=None
+        "sglang.srt.model_loader.loader.build_quant_config", return_value=None
     )
 
 
@@ -553,7 +553,6 @@ class TestModelOptFp8ShardConfig(CustomTestCase):
             cases = [
                 (quantization, MoeRunnerBackend.TRITON)
                 for quantization in (
-                    "modelopt",
                     "modelopt_fp8",
                     "modelopt_mixed",
                     "modelopt_fp4",
@@ -575,11 +574,7 @@ class TestModelOptFp8ShardConfig(CustomTestCase):
                     current = loader._collect_shard_config(model_config)
                     legacy = dict(current)
                     legacy.pop("modelopt_fp8_moe_layout_version", None)
-                    affected = quantization in (
-                        "modelopt",
-                        "modelopt_fp8",
-                        "modelopt_mixed",
-                    )
+                    affected = quantization in ("modelopt_fp8", "modelopt_mixed")
                     self.assertEqual(
                         loader._build_subfolder_name(legacy)
                         != loader._build_subfolder_name(current),

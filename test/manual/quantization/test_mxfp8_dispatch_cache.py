@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 _path = (
     Path(__file__).resolve().parents[3]
-    / "python/sglang/srt/layers/quantization/mxfp8_dispatch_cache.py"
+    / "python/sglang/srt/layers/quantization/ops/mxfp8_dispatch_cache.py"
 )
 _spec = importlib.util.spec_from_file_location("mxfp8_dispatch_cache", _path)
 _module = importlib.util.module_from_spec(_spec)

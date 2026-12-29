@@ -29,28 +29,30 @@ from sglang.srt.environ import envs
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsLinearMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
     CompressedTensorsW8A8Fp8,
-    CompressedTensorsWNA16,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_mxfp8 import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_mxfp8 import (
     MXFP8_GROUP_SIZE,
     dequant_mxfp8_weight,
 )
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.compressed_tensors.wna16 import (
+    CompressedTensorsWNA16,
+)
+from sglang.srt.layers.quantization.ops.fp8_cast import (
     block_quant_dequant,
     block_quant_to_tensor_quant,
     channel_quant_to_tensor_quant,
     input_to_float8,
-    inverse_transform_scale_ue8m0,
     normalize_e4m3fn_to_e4m3fnuz,
-    quant_weight_ue8m0,
 )
-from sglang.srt.layers.quantization.int8_utils import (
-    block_dequant as int8_block_dequant,
+from sglang.srt.layers.quantization.ops.int8 import block_dequant as int8_block_dequant
+from sglang.srt.layers.quantization.ops.ue8m0 import (
+    inverse_transform_scale_ue8m0,
+    quant_weight_ue8m0,
 )
 from sglang.srt.layers.utils import get_layer_id
 from sglang.srt.layers.utils.common import bind_or_assign
@@ -84,7 +86,7 @@ from sglang.srt.utils.aiter import use_aiter_gfx95
 _use_aiter_gfx95 = use_aiter_gfx95()
 _is_gfx942_supported = is_gfx942_supported()
 if _use_aiter_gfx95:
-    from sglang.srt.layers.quantization.quark.utils import quark_post_load_weights
+    from sglang.srt.layers.quantization.quark.conversion import quark_post_load_weights
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +99,7 @@ def has_expert_input_scale_checkpoint(
     if is_wint4afp8_or_wint4a16_config(quant_config):
         return True
 
-    from sglang.srt.layers.quantization.humming import HummingConfig
+    from sglang.srt.layers.quantization.humming.config import HummingConfig
 
     # Humming preserves the checkpoint quantization in full_config.
     return (

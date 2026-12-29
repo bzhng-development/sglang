@@ -330,7 +330,7 @@ def _sm120_clamp_limit(runner_config: MoeRunnerConfig) -> Optional[float]:
 
 
 def _quantize_mxfp8_activations(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    from sglang.srt.layers.quantization.fp8_utils import mxfp8_group_quantize
+    from sglang.srt.layers.quantization.ops.fp8_cast import mxfp8_group_quantize
 
     x_2d = x.view(-1, x.shape[-1]).contiguous()
     x_q, x_scale = mxfp8_group_quantize(x_2d)

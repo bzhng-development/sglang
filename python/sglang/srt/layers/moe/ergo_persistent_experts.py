@@ -16,7 +16,7 @@ from sglang.srt.layers.moe.topk import (
     select_experts_hooks_enabled,
 )
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config
+from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
 from sglang.srt.model_executor.cuda_graph_config import Backend
 from sglang.srt.runtime_context import (
     get_context,
@@ -55,9 +55,7 @@ _SLAB_LOAD_FORMATS = frozenset(
         "fastsafetensors",
         "instanttensor",
         "pt",
-        "npcache",
         "mistral",
-        "layered",
         "runai_streamer",
     }
 )

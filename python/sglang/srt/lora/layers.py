@@ -1111,7 +1111,7 @@ class FusedMoEWithLoRA(BaseLayerWithLoRA):
         # on Triton. Inkling shared experts use InklingBatchDenseMLP directly
         # and never reach this wrapper.
         if runner_backend.is_marlin():
-            from sglang.srt.layers.quantization.unquant import (
+            from sglang.srt.layers.quantization.dense.moe import (
                 UnquantizedFusedMoEMethod,
             )
 
@@ -1173,10 +1173,10 @@ class FusedMoEWithLoRA(BaseLayerWithLoRA):
         )
 
         if runner_backend.is_marlin():
-            from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+            from sglang.srt.layers.quantization.compressed_tensors.config import (
                 CompressedTensorsFusedMoEMethod,
             )
-            from sglang.srt.layers.quantization.modelopt_quant import (
+            from sglang.srt.layers.quantization.modelopt.fp4_moe import (
                 ModelOptNvFp4FusedMoEMethod,
             )
             from sglang.srt.lora.lora_moe_runner_marlin import (

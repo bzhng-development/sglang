@@ -10,7 +10,7 @@ from sglang.multimodal_gen.configs.models.encoders import BaseEncoderOutput
 from sglang.multimodal_gen.configs.models.encoders.ideogram import (
     Ideogram4TextEncoderConfig,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.bitsandbytes import (
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.bitsandbytes import (
     BitsAndBytesConfig,
     attach_bitsandbytes_4bit_quant_states,
     build_bitsandbytes_4bit_quant_states,

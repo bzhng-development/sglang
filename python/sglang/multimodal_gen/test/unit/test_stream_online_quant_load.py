@@ -22,19 +22,22 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     ReplicatedLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization import mxfp4, mxfp4_npu
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
     ConvRotInt8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import Fp8Config
-from sglang.multimodal_gen.runtime.layers.quantization.mixed_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import Fp8Config
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.online import (
+    NVFP4OnlineConfig,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.mx import mxfp4
+from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8 import MXFP8Config
+from sglang.multimodal_gen.runtime.layers.quantization.npu import mxfp4 as mxfp4_npu
+from sglang.multimodal_gen.runtime.layers.quantization.npu.modelslim import (
+    ModelSlimConfig,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.precision.mixed import (
     MixedPrecisionConfig,
     PrecisionRule,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.modelslim import ModelSlimConfig
-from sglang.multimodal_gen.runtime.layers.quantization.mxfp8 import MXFP8Config
-from sglang.multimodal_gen.runtime.layers.quantization.nvfp4_online import (
-    NVFP4OnlineConfig,
 )
 from sglang.multimodal_gen.runtime.loader import fsdp_load, quantization
 from sglang.multimodal_gen.runtime.loader.transformer_load_utils import (
@@ -469,7 +472,7 @@ class TestStreamOnlineQuantLoad(unittest.TestCase):
         with (
             patch.object(fsdp_load.current_platform, "is_mps", return_value=False),
             patch(
-                "sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config._jit_available",
+                "sglang.multimodal_gen.runtime.layers.quantization.convrot.config._jit_available",
                 return_value=False,
             ),
         ):

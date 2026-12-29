@@ -93,8 +93,10 @@ def _cpu_meta_quant_compat(device):
 
         try:
             from sglang.srt.layers.linear import LinearBase
-            from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config
-            from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+            from sglang.srt.layers.quantization.dense.linear import (
+                UnquantizedLinearMethod,
+            )
+            from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
         except ImportError:
             pass
         else:

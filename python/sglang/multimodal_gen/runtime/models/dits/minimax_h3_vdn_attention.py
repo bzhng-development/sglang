@@ -30,9 +30,7 @@ from sglang.multimodal_gen.runtime.layers.attention.parallel.usp import (
     _a2a_staging_buffer,
 )
 from sglang.multimodal_gen.runtime.layers.linear import RowParallelLinear
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.managers.forward_context import get_forward_context
 from sglang.multimodal_gen.runtime.models.dits.minimax_h3_vdn import (
     MiniMaxH3VDNLinearBranch,

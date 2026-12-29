@@ -15,7 +15,7 @@ from sglang.srt.hardware_backend.npu import utils
 from sglang.srt.hardware_backend.npu.quantization import moe_methods
 from sglang.srt.layers.moe.moe_runner import MoeRunnerConfig, ascend
 from sglang.srt.layers.moe.utils import AscendOpsConfig, MoeA2ABackend, MoeRunnerBackend
-from sglang.srt.layers.quantization.modelslim.modelslim import (
+from sglang.srt.layers.quantization.modelslim.config import (
     ModelSlimConfig,
     ModelSlimFusedMoEMethod,
 )

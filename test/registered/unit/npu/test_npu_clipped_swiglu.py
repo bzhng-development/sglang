@@ -4,7 +4,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import sglang.srt.layers.quantization.unquant  # noqa: F401
 from sglang.srt.hardware_backend.npu.moe.activation import (
     AllGatherActivationWrapper,
     NPUSwiglu,

@@ -17,12 +17,12 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.lightx2v_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.lightx2v import (
     LightX2VFp8Config,
     LightX2VFp8LinearMethod,
     build_lightx2v_fp8_config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.rowwise_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.rowwise import (
     RowwiseFp8Config,
 )
 from sglang.multimodal_gen.runtime.loader import transformer_load_utils
@@ -80,8 +80,7 @@ class TestLightX2VFp8(unittest.TestCase):
             metadata={"_quantization_metadata": json.dumps(metadata)},
         )
         with mock.patch(
-            "sglang.multimodal_gen.runtime.layers.quantization.lightx2v_fp8."
-            "build_lightx2v_fp8_config"
+            "sglang.multimodal_gen.runtime.layers.quantization.fp8.lightx2v.build_lightx2v_fp8_config"
         ) as fallback:
             resolved, detected = (
                 transformer_load_utils._resolve_weight_override_quantization(
@@ -96,8 +95,7 @@ class TestLightX2VFp8(unittest.TestCase):
     def test_rejects_aiter_preshuffled_gemm(self):
         config = LightX2VFp8Config(format_version="1.1", fp8_layers=frozenset({PREFIX}))
         with mock.patch(
-            "sglang.multimodal_gen.runtime.layers.quantization.lightx2v_fp8."
-            "use_aiter_bpreshuffle_gemm",
+            "sglang.multimodal_gen.runtime.layers.quantization.fp8.lightx2v.use_aiter_bpreshuffle_gemm",
             return_value=True,
         ) as use_preshuffle:
             with self.assertRaisesRegex(ValueError, "SGLANG_USE_AITER=0"):
@@ -111,8 +109,7 @@ class TestLightX2VFp8(unittest.TestCase):
         path = str(self.tmp_path / "bf16.safetensors")
         save_file(tensors, path)
         with mock.patch(
-            "sglang.multimodal_gen.runtime.layers.quantization.lightx2v_fp8."
-            "build_lightx2v_fp8_config"
+            "sglang.multimodal_gen.runtime.layers.quantization.fp8.lightx2v.build_lightx2v_fp8_config"
         ) as fallback:
             config, detected = (
                 transformer_load_utils._resolve_weight_override_quantization(

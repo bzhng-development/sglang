@@ -341,7 +341,7 @@ class TestQwen3AiterFusedQKNormRopeSetKV(CustomTestCase):
         self.assertEqual(host_kv_scale(None, None), 1.0)
         # load_kv_cache_scales stores a plain float.
         self.assertEqual(host_kv_scale(0.5, None), 0.5)
-        # BaseKVCacheMethod pairs the device scale with a float.
+        # CheckpointKVScales pairs the device scale with a float.
         device_scale = torch.tensor(2.0, device=self.device)
         self.assertEqual(host_kv_scale(device_scale, 2.0), 2.0)
         # Reading a device-only scale would sync inside graph capture.

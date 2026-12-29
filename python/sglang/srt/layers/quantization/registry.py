@@ -19,10 +19,9 @@ _CLI_CHOICES = (
     "awq_marlin",
     "bitsandbytes",
     "gguf",
-    "modelopt",
     "modelopt_fp8",
     "modelopt_fp4",
-    "nvfp4_online",
+    "nvfp4",
     "modelopt_mixed",
     "petit_nvfp4",
     "w8a8_int8",
@@ -31,7 +30,6 @@ _CLI_CHOICES = (
     "w4afp8",
     "mxfp4",
     "auto-round",
-    "auto-round-int8",
     "compressed-tensors",
     "modelslim",
     "mxfp_w4a8",
@@ -45,53 +43,70 @@ _CLI_CHOICES = (
     "humming",
 )
 
-# ModelConfig asks these in order whether a checkpoint overrides the method.
+# Presets that mlx_lm applies itself; they have no QuantizationConfig.
+_MLX_PRESETS = ("mlx_q4", "mlx_q8")
+
 _BASE_SPECS: dict[str, str] = {
-    "inkling2": f"{_Q}.inkling2:Inkling2QuantConfig",
-    "fp8": f"{_Q}.fp8:Fp8Config",
-    "mxfp8": f"{_Q}.fp8:Fp8Config",
-    "minimax_m3_nvfp4": f"{_Q}.minimax_m3_nvfp4:MiniMaxM3Nvfp4Config",
-    "blockwise_int8": f"{_Q}.blockwise_int8:BlockInt8Config",
-    "modelopt": f"{_Q}.modelopt_quant:ModelOptFp8Config",
-    "modelopt_fp8": f"{_Q}.modelopt_quant:ModelOptFp8Config",
-    "modelopt_fp4": f"{_Q}.modelopt_quant:ModelOptFp4Config",
-    "nvfp4_online": f"{_Q}.nvfp4_online:NvFp4OnlineConfig",
-    "modelopt_mixed": f"{_Q}.modelopt_quant:ModelOptMixedPrecisionConfig",
-    "w8a8_int8": f"{_Q}.w8a8_int8:W8A8Int8Config",
-    "w8a8_fp8": f"{_Q}.w8a8_fp8:W8A8Fp8Config",
-    "awq": f"{_Q}.awq.awq:AWQConfig",
-    "awq_marlin": f"{_Q}.awq.awq:AWQMarlinConfig",
-    "bitsandbytes": f"{_Q}.bitsandbytes:BitsAndBytesConfig",
-    "gguf": f"{_Q}.gguf:GGUFConfig",
-    "gptq_marlin": f"{_Q}.gptq.gptq:GPTQMarlinConfig",
-    "moe_wna16": f"{_Q}.moe_wna16:MoeWNA16Config",
-    "compressed-tensors": (
-        f"{_Q}.compressed_tensors.compressed_tensors:CompressedTensorsConfig"
+    "inkling2": (
+        "sglang.srt.models.inkling_common.quantization.inkling2:Inkling2QuantConfig"
     ),
-    "w4afp8": f"{_Q}.w4afp8:W4AFp8Config",
-    "petit_nvfp4": f"{_Q}.petit:PetitNvFp4Config",
-    "quark": f"{_Q}.quark.quark:QuarkConfig",
-    "quark_mxfp4": f"{_Q}.quark.quark:QuarkConfig",
-    "auto-round": f"{_Q}.auto_round:AutoRoundConfig",
-    "auto-round-int8": f"{_Q}.w8a8_int8:W8A8Int8Config",
-    "modelslim": f"{_Q}.modelslim.modelslim:ModelSlimConfig",
-    "quark_int4fp8_moe": f"{_Q}.quark_int4fp8_moe:QuarkInt4Fp8Config",
-    "humming": f"{_Q}.humming:HummingConfig",
-    "mxfp_w4a8": f"{_Q}.npu_mxfp4:Mxfp4W4A8Config",
-    "mistral5_mx": f"{_Q}.mistral5_mx:Mistral5MxConfig",
+    "fp8": f"{_Q}.fp8.config:Fp8Config",
+    "mxfp8": f"{_Q}.fp8.config:Fp8Config",
+    "minimax_m3_nvfp4": f"{_Q}.modelopt.minimax:MiniMaxM3Nvfp4Config",
+    "blockwise_int8": f"{_Q}.int8.block:BlockInt8Config",
+    "modelopt_fp8": f"{_Q}.modelopt.fp8:ModelOptFp8Config",
+    "modelopt_fp4": f"{_Q}.modelopt.fp4:ModelOptFp4Config",
+    "nvfp4": f"{_Q}.modelopt.online:NvFp4OnlineConfig",
+    "modelopt_mixed": f"{_Q}.modelopt.mixed:ModelOptMixedPrecisionConfig",
+    "w8a8_int8": f"{_Q}.int8.channel:W8A8Int8Config",
+    "w8a8_fp8": f"{_Q}.fp8.channel:W8A8Fp8Config",
+    "awq": f"{_Q}.awq.config:AWQConfig",
+    "awq_marlin": f"{_Q}.awq.config:AWQMarlinConfig",
+    "bitsandbytes": f"{_Q}.weight_only.bitsandbytes:BitsAndBytesConfig",
+    "gguf": f"{_Q}.gguf.gguf:GGUFConfig",
+    "gptq_marlin": f"{_Q}.gptq.config:GPTQMarlinConfig",
+    "moe_wna16": f"{_Q}.wna16.moe:MoeWNA16Config",
+    "compressed-tensors": f"{_Q}.compressed_tensors.config:CompressedTensorsConfig",
+    "w4afp8": f"{_Q}.fp8.w4afp8:W4AFp8Config",
+    "petit_nvfp4": f"{_Q}.weight_only.petit:PetitNvFp4Config",
+    "quark": f"{_Q}.quark.config:QuarkConfig",
+    "quark_mxfp4": f"{_Q}.quark.config:QuarkConfig",
+    "auto-round": f"{_Q}.autoround.config:AutoRoundConfig",
+    "modelslim": f"{_Q}.modelslim.config:ModelSlimConfig",
+    "quark_int4fp8_moe": f"{_Q}.quark.int4fp8:QuarkInt4Fp8Config",
+    "humming": f"{_Q}.humming.config:HummingConfig",
+    "mxfp_w4a8": f"{_Q}.modelslim.online_w4a8:Mxfp4W4A8Config",
+    "mistral5_mx": f"{_Q}.mxfp4.mistral5:Mistral5MxConfig",
 }
 
 _CPU_AMX_SPECS: dict[str, str] = {
-    "fp8": f"{_Q}.fp8:Fp8Config",
-    "w8a8_int8": f"{_Q}.w8a8_int8:W8A8Int8Config",
-    "compressed-tensors": (
-        f"{_Q}.compressed_tensors.compressed_tensors:CompressedTensorsConfig"
-    ),
-    "awq": f"{_Q}.awq.awq:AWQCPUConfig",
-    "gptq": f"{_Q}.gptq.gptq:CPUGPTQConfig",
-    "mxfp4": f"{_Q}.mxfp4:Mxfp4Config",
-    "auto-round": f"{_Q}.auto_round:AutoRoundConfig",
+    "fp8": f"{_Q}.fp8.config:Fp8Config",
+    "w8a8_int8": f"{_Q}.int8.channel:W8A8Int8Config",
+    "compressed-tensors": f"{_Q}.compressed_tensors.config:CompressedTensorsConfig",
+    "awq": f"{_Q}.awq.config:AWQCPUConfig",
+    "gptq": f"{_Q}.gptq.config:CPUGPTQConfig",
+    "mxfp4": f"{_Q}.mxfp4.config:Mxfp4Config",
+    "auto-round": f"{_Q}.autoround.config:AutoRoundConfig",
 }
+
+_ROCM_METHODS = frozenset(
+    {
+        "awq",
+        "fp8",
+        "gptq",
+        "compressed-tensors",
+        "w8a8_fp8",
+        "petit_nvfp4",
+        "quark",
+        "mxfp8",
+        "auto-round",
+        "quark_int4fp8_moe",
+        "quark_mxfp4",
+        "inkling2",
+        "minimax_m3_nvfp4",
+    }
+)
+_ROCM_GFX95_METHODS = frozenset({"mxfp4", "modelopt_fp8"})
 
 
 def cli_choices() -> tuple[str, ...]:
@@ -100,47 +115,49 @@ def cli_choices() -> tuple[str, ...]:
 
 
 def platform_specs() -> dict[str, str]:
-    """Config class spec of each method registered on this platform."""
+    """Config class spec of each method this platform admits."""
     # Deferred: importing sglang.srt.utils probes the device.
     from sglang.srt.utils import (
+        cpu_has_amx_support,
         is_cpu,
         is_cuda,
         is_gfx95_supported,
         is_hip,
-        is_mps,
         is_npu,
         is_xpu,
     )
+
+    if is_cpu() and cpu_has_amx_support():
+        return dict(_CPU_AMX_SPECS)
 
     specs = dict(_BASE_SPECS)
     # Backends without an OCP MXFP4 MoE kernel keep the "unknown quantization
     # method" error rather than falling through to a bf16 upcast.
     if is_cpu() or is_cuda() or is_gfx95_supported() or is_xpu():
-        specs["mxfp4"] = f"{_Q}.mxfp4:Mxfp4Config"
+        specs["mxfp4"] = f"{_Q}.mxfp4.config:Mxfp4Config"
     if is_npu():
-        specs["gptq"] = f"{_Q}.gptq.gptq:GPTQAscendConfig"
+        specs["gptq"] = f"{_Q}.gptq.config:GPTQAscendConfig"
         # On NPU, mxfp4 means single-level W4A4 MXFP4 for dense LLMs.
-        specs["mxfp4"] = f"{_Q}.npu_mxfp4_w4a4:Mxfp4W4A4Config"
+        specs["mxfp4"] = f"{_Q}.modelslim.online_w4a4:Mxfp4W4A4Config"
     if is_cpu():
-        specs["gptq"] = f"{_Q}.gptq.gptq:CPUGPTQConfig"
-    if is_hip():
-        specs["gptq"] = f"{_Q}.gptq.gptq:GPTQConfig"
+        specs["gptq"] = f"{_Q}.gptq.config:CPUGPTQConfig"
     if is_xpu():
-        specs["gptq"] = f"{_Q}.gptq.gptq:GPTQXPUConfig"
-        specs["awq"] = f"{_Q}.awq.awq:AWQXPUConfig"
-    if is_mps():
-        specs["mlx_q4"] = f"{_Q}.mlx:MlxQuantizationConfig"
-        specs["mlx_q8"] = f"{_Q}.mlx:MlxQuantizationConfig"
+        specs["gptq"] = f"{_Q}.gptq.config:GPTQXPUConfig"
+        specs["awq"] = f"{_Q}.awq.config:AWQXPUConfig"
+    if is_hip():
+        specs["gptq"] = f"{_Q}.gptq.config:GPTQConfig"
+        admitted = _ROCM_METHODS
+        if is_gfx95_supported():
+            admitted |= _ROCM_GFX95_METHODS
+        specs = {name: spec for name, spec in specs.items() if name in admitted}
     return specs
 
 
 def available_methods() -> tuple[str, ...]:
-    """Method names ``config_type`` accepts on this platform."""
-    from sglang.srt.utils import cpu_has_amx_support, is_cpu
+    """Method names this platform admits."""
+    from sglang.srt.utils import is_mps
 
-    if is_cpu() and cpu_has_amx_support():
-        return tuple(_CPU_AMX_SPECS)
-    return tuple(platform_specs())
+    return (*platform_specs(), *(_MLX_PRESETS if is_mps() else ()))
 
 
 @functools.cache
@@ -158,22 +175,17 @@ def load_type(spec: str) -> type[QuantizationConfig]:
 def config_type(name: str) -> type[QuantizationConfig]:
     """Load the config class for a method, or raise ValueError if it is unavailable."""
     from sglang.srt.platforms import current_platform
-    from sglang.srt.utils import cpu_has_amx_support, is_cpu
 
+    if name in _MLX_PRESETS:
+        raise ValueError(
+            f"--quantization {name} is applied by the MLX backend when it loads the "
+            "model. Set SGLANG_USE_MLX=1 to use it."
+        )
     specs = platform_specs()
     if name not in specs:
         raise ValueError(
             f"Invalid quantization method: {name}. Available methods: {list(specs)}"
         )
-
-    if is_cpu() and cpu_has_amx_support():
-        if name not in _CPU_AMX_SPECS:
-            raise ValueError(
-                f"Invalid quantization method on CPU: {name}. "
-                f"Available methods on CPU: {list(_CPU_AMX_SPECS)}"
-            )
-        return load_type(_CPU_AMX_SPECS[name])
-
     if current_platform.is_out_of_tree():
         config = current_platform.get_quantization_config(name)
         # None means the platform uses the default config.

@@ -112,8 +112,8 @@ def replace_projections(
     original fused forward already splits the result into Q/K/V or gate/up.
     Call after the core's BF16/FP32 precision policy, before loading weights.
     """
-    from sglang.multimodal_gen.runtime.layers.quantization.modelopt.fp8 import (
-        ModelOptFp8Config,
+    from sglang.multimodal_gen.runtime.layers.quantization.modelopt.static_fp8 import (
+        StaticFp8Config,
     )
 
     names = get_projection_names(model, components)
@@ -129,7 +129,7 @@ def replace_projections(
                 output_size,
                 bias=module.bias is not None,
                 params_dtype=torch.bfloat16,
-                quant_config=ModelOptFp8Config(),
+                quant_config=StaticFp8Config(),
                 prefix=name,
                 tensor_output=isinstance(module, nn.Linear),
                 output_dtype=module.weight.dtype,

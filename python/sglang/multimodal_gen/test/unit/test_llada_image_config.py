@@ -29,7 +29,7 @@ from sglang.multimodal_gen.runtime.pipelines.llada_image import _check_fp8_trans
 from sglang.multimodal_gen.runtime.pipelines_core.stages.model_specific_stages.llada_image.conditioning import (
     llada_image_text_encoder_quantization,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 from sglang.srt.layers.quantization.matching import is_layer_skipped
 
 

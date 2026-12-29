@@ -179,8 +179,7 @@ class TestLoraMoeRunnerDefault(CustomTestCase):
             dict(quantization="mxfp8"),
             dict(quantization="w8a8_fp8"),
             dict(quantization="compressed-tensors"),
-            # ModelOpt's CLI name resolves to the checkpoint's NVFP4 method.
-            dict(quantization="modelopt", resolved_quantization="modelopt_fp4"),
+            dict(resolved_quantization="modelopt_fp4"),
             dict(resolved_quantization="modelopt_mixed"),
         ):
             with self.subTest(**kwargs):

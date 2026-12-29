@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
 from sglang.test.test_utils import CustomTestCase
@@ -61,14 +61,13 @@ class TestGetLmHeadScheme(CustomTestCase):
         `find_matched_target`'s name pass is exact/regex only, so re-deriving
         the match downstream raised ValueError at load instead of resolving
         the scheme. The suffix match must be carried through."""
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+        from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
             CompressedTensorsW8A8Fp8,
         )
 
         config = _config(["lm_head"])
         with patch(
-            "sglang.srt.layers.quantization.compressed_tensors."
-            "compressed_tensors.CompressedTensorsConfig._check_scheme_supported",
+            "sglang.srt.layers.quantization.compressed_tensors.config.CompressedTensorsConfig._check_scheme_supported",
             return_value=True,
         ):
             scheme = config.get_lm_head_scheme(_Head(), "language_model.lm_head")

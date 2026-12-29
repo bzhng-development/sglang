@@ -21,11 +21,6 @@ from unittest import mock
 
 import torch
 
-# Import modelopt_quant before flashinfer_trtllm (see
-# test_modelopt_nvfp4_moe_scales.py for the circular-import reason).
-# isort: off
-
-# isort: on
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
@@ -41,18 +36,18 @@ class TestNvFp4MoeDispatch(CustomTestCase):
     def test_hybrid_nvfp4_dispatches_draft_experts(self):
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
         from sglang.srt.layers.moe.utils import initialize_moe_config
-        from sglang.srt.layers.quantization import fp8, modelopt_quant
-        from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
+        from sglang.srt.layers.quantization.modelopt import mixed
+        from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
+        from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
             Mxfp4FlashinferTrtllmMoEMethod,
         )
-        from sglang.srt.layers.quantization.mxfp4_marlin_moe import (
-            Mxfp4MarlinMoEMethod,
-        )
+        from sglang.srt.layers.quantization.mxfp4.marlin import Mxfp4MarlinMoEMethod
         from sglang.test.test_utils import published_topology
 
-        config = modelopt_quant.HybridFp8NvFp4Config(
-            fp8.Fp8Config(is_fp4_experts=True),
-            modelopt_quant.ModelOptFp4Config(
+        config = mixed.HybridFp8NvFp4Config(
+            Fp8Config(is_fp4_experts=True),
+            ModelOptFp4Config(
                 is_checkpoint_nvfp4_serialized=True,
                 group_size=16,
                 exclude_modules=["stages.*"],
@@ -63,8 +58,8 @@ class TestNvFp4MoeDispatch(CustomTestCase):
 
         with (
             published_topology(moe_runner_backend="marlin"),
-            mock.patch.object(modelopt_quant, "get_platform") as get_platform,
-            mock.patch.object(modelopt_quant, "ModelOptNvFp4FusedMoEMethod") as nvfp4,
+            mock.patch.object(mixed, "get_platform") as get_platform,
+            mock.patch.object(mixed, "ModelOptNvFp4FusedMoEMethod") as nvfp4,
         ):
             initialize_moe_config()
             self.assertIs(
@@ -93,22 +88,19 @@ class TestNvFp4MoeDispatch(CustomTestCase):
         not device 0 (a Hopper GPU here)."""
         from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
         from sglang.srt.layers.moe.utils import initialize_moe_config
-        from sglang.srt.layers.quantization import (
-            fp8,
-            modelopt_quant,
-            mxfp4_flashinfer_cutlass_moe,
-        )
-        from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
+        from sglang.srt.layers.quantization.modelopt import mixed
+        from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
+        from sglang.srt.layers.quantization.mxfp4 import flashinfer_cutlass
+        from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
             Mxfp4FlashinferTrtllmMoEMethod,
         )
-        from sglang.srt.layers.quantization.mxfp4_marlin_moe import (
-            Mxfp4MarlinMoEMethod,
-        )
+        from sglang.srt.layers.quantization.mxfp4.marlin import Mxfp4MarlinMoEMethod
         from sglang.test.test_utils import published_topology
 
-        config = modelopt_quant.HybridFp8NvFp4Config(
-            fp8.Fp8Config(is_fp4_experts=True),
-            modelopt_quant.ModelOptFp4Config(
+        config = mixed.HybridFp8NvFp4Config(
+            Fp8Config(is_fp4_experts=True),
+            ModelOptFp4Config(
                 is_checkpoint_nvfp4_serialized=True,
                 group_size=16,
                 exclude_modules=["stages.*"],
@@ -122,16 +114,14 @@ class TestNvFp4MoeDispatch(CustomTestCase):
         with (
             published_topology(moe_runner_backend="flashinfer_cutlass"),
             mock.patch.object(
-                modelopt_quant,
+                mixed,
                 "get_platform",
                 return_value=SimpleNamespace(is_sm90=True, is_sm120=False),
             ),
-            mock.patch.object(modelopt_quant, "is_cuda", return_value=True),
+            mock.patch.object(mixed, "is_cuda", return_value=True),
+            mock.patch.object(mixed, "_worker_device_capability") as worker_capability,
             mock.patch.object(
-                modelopt_quant, "_worker_device_capability"
-            ) as worker_capability,
-            mock.patch.object(
-                mxfp4_flashinfer_cutlass_moe, "Mxfp4FlashinferCutlassMoEMethod"
+                flashinfer_cutlass, "Mxfp4FlashinferCutlassMoEMethod"
             ) as cutlass,
         ):
             initialize_moe_config()
@@ -192,8 +182,8 @@ class TestNvFp4MoeDispatch(CustomTestCase):
             _fuses_routed_scaling_factor_in_topk,
         )
         from sglang.srt.layers.moe.moe_runner import flashinfer_trtllm as kernels
-        from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
-        from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+        from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
         from sglang.srt.runtime_context import get_parallel
 
         logits = torch.tensor([[0.0, 1.0, -2.0, 2.0]])

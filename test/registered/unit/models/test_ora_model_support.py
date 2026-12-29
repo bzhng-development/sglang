@@ -5,13 +5,14 @@ import pytest
 import torch
 
 from sglang.srt.layers.linear import ColumnParallelLinear, ReplicatedLinear
-from sglang.srt.layers.quantization import row_fp8_weights as rfp8
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8 import row as rfp8
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.modelopt.fp4 import (
     ModelOptFp4Config,
     ModelOptFp4LinearMethod,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
 from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 from sglang.srt.models.dflash import CandidateSelector, DFlash2DraftModel
 from sglang.srt.speculative.dflash_candidate_topk import _project_candidate_logits
@@ -153,7 +154,7 @@ def test_prepacked_nvfp4_linear_forward_and_helpers():
         cap["m"] = (a.shape, b.shape, a_s.shape, b_s.shape, dt, backend)
         return torch.full((a.shape[0], b.shape[1]), 3.0, dtype=dt)
 
-    mod = "sglang.srt.layers.quantization.row_fp8_weights"
+    mod = "sglang.srt.layers.quantization.fp8.row"
     with patch(f"{mod}.fp4_quantize", _fq), patch(f"{mod}._flashinfer_mm_fp4", _mm):
         out, bias = layer(torch.randn(2, 5, 32, dtype=torch.bfloat16))
     assert bias is None and out.shape == (2, 5, 16) and out.dtype == torch.bfloat16
@@ -161,7 +162,7 @@ def test_prepacked_nvfp4_linear_forward_and_helpers():
     assert cap["m"] == ((10, 16), (16, 16), (10, 2), (2, 16), torch.bfloat16, "cutlass")
 
     if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 10:
-        from sglang.srt.layers.quantization.fp4_utils import fp4_quantize
+        from sglang.srt.layers.quantization.ops.fp4_dispatch import fp4_quantize
 
         torch.manual_seed(0)
         dev = torch.device("cuda:0")

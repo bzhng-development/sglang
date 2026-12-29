@@ -16,8 +16,10 @@ import unittest
 
 import torch
 
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+    unshuffle_aiter_fp8_weight,
+)
 from sglang.srt.layers.cp.cp_decode_attn_tp import CpDecodeAttnTpContext
-from sglang.srt.layers.quantization.fp8_utils import unshuffle_aiter_fp8_weight
 from sglang.srt.utils import is_hip
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase

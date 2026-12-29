@@ -5,8 +5,8 @@ from unittest.mock import Mock, patch
 
 import torch
 
-from sglang.srt.layers.quantization import moe_wna16
-from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Config, MoeWNA16Method
+from sglang.srt.layers.quantization.wna16 import moe as moe_wna16
+from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Config, MoeWNA16Method
 from sglang.srt.runtime_context import get_parallel
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase, published_topology

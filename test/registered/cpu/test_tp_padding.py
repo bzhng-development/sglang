@@ -17,7 +17,7 @@ from sglang.srt.configs.qwen3_5 import Qwen3_5TextConfig
 from sglang.srt.configs.update_config import adjust_config_with_unaligned_cpu_tp
 from sglang.srt.hf_transformers import get_config, get_hf_text_config
 from sglang.srt.layers.linear import ColumnParallelLinear, MergedColumnParallelLinear
-from sglang.srt.layers.quantization.auto_round import AutoRoundConfig
+from sglang.srt.layers.quantization.autoround.config import AutoRoundConfig
 from sglang.srt.runtime_context import reset_context
 from sglang.srt.server_args import ServerArgs
 from sglang.srt.utils import cpu_has_amx_support

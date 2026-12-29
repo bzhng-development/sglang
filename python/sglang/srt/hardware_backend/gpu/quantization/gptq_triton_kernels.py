@@ -16,7 +16,7 @@ from sglang.kernels.ops.quantization.gptq_triton import (
     gptq_w4a16_skinny_gemm,
     repack_gptq_w4_to_skinny,
 )
-from sglang.srt.layers.quantization.utils import replace_parameter
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 
 if TYPE_CHECKING:
     from sglang.srt.layers.quantization.base import QuantizationConfig

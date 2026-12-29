@@ -102,8 +102,8 @@ class TestGptOssW4A8FlydslMoEGfx1250(CustomTestCase):
     @classmethod
     def setUpClass(cls):
         from sglang.srt.layers.moe.fused_moe_triton import aiter_mxfp4_w4a8_moe
-        from sglang.srt.layers.quantization.quark.schemes import (
-            quark_w4a8_mxfp4_moe,
+        from sglang.srt.layers.quantization.quark import (
+            w4a8_mxfp4_moe as quark_w4a8_mxfp4_moe,
         )
 
         cls.moe = aiter_mxfp4_w4a8_moe

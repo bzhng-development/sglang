@@ -19,17 +19,17 @@ from compressed_tensors.quantization import QuantizationStrategy
 from sglang.srt.hardware_backend.sail.quantization.compressed_tensors_w8a8_int8 import (
     CompressedTensorsW8A8Int8MoE,
 )
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
     CompressedTensorsFusedMoEMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe import (
     CompressedTensorsW8A8Fp8MoE,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
-from sglang.srt.layers.quantization.w8a8_fp8 import W8A8FP8MoEMethod
-from sglang.srt.layers.quantization.w8a8_int8 import W8A8Int8MoEMethod
+from sglang.srt.layers.quantization.fp8.channel import W8A8FP8MoEMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.int8.channel import W8A8Int8MoEMethod
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE

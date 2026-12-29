@@ -39,13 +39,13 @@ class NpuMoEFormat(ExpertFormat):
 
     @classmethod
     def supports(cls, base_method, scheme) -> bool:
-        from sglang.srt.layers.quantization.modelslim.modelslim import (
+        from sglang.srt.layers.quantization.base import BaseMoEScheme
+        from sglang.srt.layers.quantization.modelslim.config import (
             ModelSlimFusedMoEMethod,
         )
-        from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimMoEScheme
 
         return isinstance(base_method, ModelSlimFusedMoEMethod) and all(
-            isinstance(s, ModelSlimMoEScheme) for s in scheme
+            isinstance(s, BaseMoEScheme) for s in scheme
         )
 
 

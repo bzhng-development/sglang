@@ -77,7 +77,7 @@ def _quantize(family: str, w: torch.Tensor):
 
 
 def _bind(family, w13_q, w2_q, w13_scales, w2_scales):
-    from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+    from sglang.srt.layers.quantization.marlin.fp8 import (
         prepare_moe_fp8_layer_for_marlin,
     )
     from sglang.srt.lora.moe.quant_info import MoeLoraFp8MarlinQuantInfo
@@ -102,7 +102,8 @@ def _bind(family, w13_q, w2_q, w13_scales, w2_scales):
 
 def _load_mxfp8_layer(w13: torch.Tensor, w2: torch.Tensor):
     from sglang.srt.layers.moe.utils import MoeRunnerBackend
-    from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
     from sglang.srt.lora.moe.quant_info import MoeLoraFp8MarlinQuantInfo
     from sglang.srt.runtime_context import get_flags
 
@@ -543,7 +544,7 @@ def test_compressed_tensors_marlin_keeps_separate_gate_and_up_scales():
         moe_align_block_size,
     )
     from sglang.srt.layers.moe.utils import MoeRunnerBackend
-    from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8_moe import (
+    from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe import (
         CompressedTensorsW8A8Fp8MoE,
     )
     from sglang.srt.lora.moe.quant_info import MoeLoraFp8MarlinQuantInfo

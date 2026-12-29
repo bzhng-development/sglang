@@ -35,7 +35,7 @@ if _is_cuda:
     from sglang.srt.layers.moe.moe_runner.triton_utils.moe_align_block_size import (
         moe_align_block_size,
     )
-    from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
+    from sglang.srt.layers.quantization.marlin.utils import marlin_make_workspace
 
 
 def check_lora_fits_marlin_width(

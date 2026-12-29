@@ -130,7 +130,7 @@ def _draft_quant_config(draft_model_config: ModelConfig):
     """The quant config the draft model keeps once built, which its `auto` KV
     cache dtype resolves from; read before the draft loads."""
     from sglang.srt.configs.load_config import LoadConfig
-    from sglang.srt.model_loader.loader import built_quant_config
+    from sglang.srt.model_loader.quantization import built_quant_config
 
     load_config = LoadConfig(
         download_dir=get_model().download_dir,

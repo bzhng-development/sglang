@@ -23,7 +23,7 @@ from sglang.srt.layers.logits_processor import LogitsProcessor
 from sglang.srt.layers.pooler import Pooler, PoolingType
 from sglang.srt.layers.qk_norm import apply_qk_norm_rope, can_use_jit_qk_norm_rope
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8_activation import (
+from sglang.srt.layers.quantization.fp8.activation import (
     aiter_prefers_bf16_input,
     aiter_takes_fp8_group_input,
     boundary_checks_sp_entry,
@@ -32,7 +32,7 @@ from sglang.srt.layers.quantization.fp8_activation import (
     fp8_group_quant_fusion_allowed,
     norm_read_uses_sp,
 )
-from sglang.srt.layers.quantization.silu_fp4_quant_fusion import (
+from sglang.srt.layers.quantization.ops.silu_fp4 import (
     maybe_enable_silu_fp4_quant_fusion,
 )
 from sglang.srt.layers.radix_attention import RadixAttention
@@ -179,7 +179,7 @@ def aiter_fused_qk_norm_rope_set_kv(
 
 
 def _host_kv_scale(scale, scale_float) -> float:
-    """Host value of a RadixAttention per-tensor KV scale. ``BaseKVCacheMethod``
+    """Host value of a RadixAttention per-tensor KV scale. ``CheckpointKVScales``
     pairs its device scale with a float, ``load_kv_cache_scales`` sets a plain
     float, and without a scale the pool writes unscaled."""
     if scale is None:

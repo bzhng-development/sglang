@@ -52,7 +52,7 @@ def test_post_combine_sm103_matches_fallback_across_boundaries(
     from sglang.kernels.ops.layernorm.mhc_post_combine_norm_sm103 import (
         mhc_post_combine_norm_decode_sm103,
     )
-    from sglang.srt.layers.quantization.fp8_utils import flashinfer_mxfp8_quantize
+    from sglang.srt.layers.quantization.ops.fp8_block import flashinfer_mxfp8_quantize
 
     x, residual, post, comb, pre, weight = _post_inputs(m)
 

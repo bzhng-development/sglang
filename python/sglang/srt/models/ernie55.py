@@ -1185,7 +1185,7 @@ _WO_A_BLOCK = 128
 
 
 def _quantize_wo_a(attn: Ernie5_5HcaAttention, weight: torch.Tensor) -> None:
-    from sglang.srt.layers.quantization.fp8_utils import per_block_cast_to_fp8
+    from sglang.srt.layers.quantization.ops.ue8m0 import per_block_cast_to_fp8
 
     groups, rank = attn.n_local_groups, attn.o_lora_rank
     # The checkpoint holds every group; attention TP gives each rank a run of them.
@@ -1487,7 +1487,7 @@ class Ernie5_5WeightLoader:
             return
         # Layers without the fp8 wo_a GEMM (the DSpark draft, or
         # SGLANG_OPT_FP8_WO_A_GEMM=0) run it in bf16.
-        from sglang.srt.layers.quantization.fp8_utils import block_quant_dequant
+        from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
 
         device = self.params[name].device
         self._load(

@@ -17,7 +17,7 @@ from sglang.kernels.ops.activation.silu_mul_quant import (
 )
 from sglang.srt.environ import envs
 from sglang.srt.layers import deep_gemm_wrapper
-from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 from sglang.srt.runtime_context import get_lora
 from sglang.srt.utils import get_device_sm
 

@@ -17,8 +17,7 @@ from unittest.mock import patch
 
 import torch
 
-# The quantization package must load before the MoE runner (circular import otherwise).
-import sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe as mxfp4
+import sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm as mxfp4
 from sglang.srt.environ import envs
 from sglang.srt.layers.moe.moe_runner import flashinfer_trtllm
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig

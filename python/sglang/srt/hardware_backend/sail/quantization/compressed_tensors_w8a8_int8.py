@@ -14,7 +14,7 @@ from sglang.srt.hardware_backend.sail.quantization.int8_moe_runner import (
 )
 from sglang.srt.layers.moe.moe_runner import MoeRunner, MoeRunnerConfig
 from sglang.srt.layers.moe.moe_runner.triton import TritonMoeQuantInfo
-from sglang.srt.layers.quantization.compressed_tensors.schemes.w8a8_int8_moe_common import (
+from sglang.srt.layers.quantization.compressed_tensors.int8_weights import (
     DynamicTokenInt8MoEScheme,
 )
 

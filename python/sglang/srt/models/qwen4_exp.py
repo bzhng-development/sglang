@@ -84,11 +84,11 @@ from sglang.srt.layers.ple_host_table import (
     make_ple_file_rss_trimmer,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptMixedPrecisionConfig
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedEmbeddingMethod,
+from sglang.srt.layers.quantization.dense.bf16 import (
     register_gfx950_unquantized_gemm_shapes,
 )
+from sglang.srt.layers.quantization.dense.linear import UnquantizedEmbeddingMethod
+from sglang.srt.layers.quantization.modelopt.mixed import ModelOptMixedPrecisionConfig
 from sglang.srt.layers.utils import PPMissingLayer, get_layer_id
 from sglang.srt.layers.vocab_parallel_embedding import VocabParallelEmbedding
 from sglang.srt.mem_cache.engram.embedding import HiCacheVocabParallelEmbedding
@@ -3285,7 +3285,7 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
         self.pooler.head.load_state_dict(state_dict, strict=True)
 
     def precompile_kernels_after_loading(self) -> None:
-        from sglang.srt.layers.quantization.unquant import precompile_splitk_tactics
+        from sglang.srt.layers.quantization.dense.bf16 import precompile_splitk_tactics
 
         if precompile_splitk_tactics():
             logger.info("Precompiled BF16 split-K GEMM tactics for Qwen4-Exp")

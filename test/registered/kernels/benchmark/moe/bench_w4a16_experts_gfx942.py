@@ -24,9 +24,7 @@ from sglang.kernels.jit.benchmark import marker
 from sglang.srt.layers.moe import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
-    QuarkW4A4MXFp4MoE,
-)
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import QuarkW4A4MXFp4MoE
 from sglang.test.ci.ci_register import register_amd_ci
 
 register_amd_ci(est_time=90, stage="base-a-jit-kernel-benchmark", runner_config="amd")

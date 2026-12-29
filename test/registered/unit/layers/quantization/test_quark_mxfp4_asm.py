@@ -10,8 +10,8 @@ from unittest import mock
 import torch
 from torch._subclasses.fake_tensor import FakeTensorMode
 
-from sglang.srt.layers.quantization.quark.schemes import quark_w4a4_mxfp4
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4 import (
+from sglang.srt.layers.quantization.quark import w4a4_mxfp4 as quark_w4a4_mxfp4
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4 import (
     _asm_fp4_prequantized_input,
     _shuffle_asm_fp4_act_scale,
     _swizzle_asm_fp4_scale,

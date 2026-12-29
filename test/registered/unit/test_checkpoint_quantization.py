@@ -4,9 +4,9 @@ import unittest
 
 from transformers import PretrainedConfig
 
-from sglang.srt.layers.modelopt_utils import canonicalize_modelopt_quant_algo
-from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.model_loader.checkpoint_quantization import (
+from sglang.srt.configs.checkpoint_quantization import (
+    canonicalize_modelopt_quant_algo,
+    resolve_checkpoint_method,
     resolve_checkpoint_quant_spec,
 )
 from sglang.test.ci.ci_register import register_cpu_ci
@@ -31,18 +31,45 @@ class TestResolveCheckpointQuantSpec(CustomTestCase):
             with self.subTest(quant_algo=quant_algo):
                 self.assertEqual(canonicalize_modelopt_quant_algo(quant_algo), expected)
 
-    def test_srt_modelopt_override_uses_the_exact_algorithm_allowlist(self):
+    def test_modelopt_envelope_is_flattened(self):
+        spec = resolve_checkpoint_quant_spec(
+            {
+                "quantization_config": {
+                    "producer": {"name": "modelopt"},
+                    "quant_algo": None,
+                    "quantization": {"quant_algo": "NVFP4", "exclude_modules": []},
+                }
+            }
+        )
         self.assertEqual(
-            QuantizationConfig._modelopt_override_quantization_method(
-                {"quant_algo": "NVFP4"}, "modelopt"
-            ),
-            "modelopt_fp4",
+            spec.config,
+            {
+                "producer": {"name": "modelopt"},
+                "quant_algo": "NVFP4",
+                "exclude_modules": [],
+            },
         )
-        self.assertIsNone(
-            QuantizationConfig._modelopt_override_quantization_method(
-                {"quant_algo": "NVFP4_FAKE"}, "modelopt"
-            )
+
+    def test_checkpoint_method_against_the_request(self):
+        gptq = {"quant_method": "gptq", "bits": 4, "group_size": 128, "sym": True}
+        cases = (
+            # The declared ModelOpt method wins, except over an online conversion.
+            ({"quant_method": "modelopt_fp4"}, None, "modelopt_fp4"),
+            ({"quant_method": "modelopt_fp8"}, "modelopt_fp4", "modelopt_fp8"),
+            ({"quant_method": "modelopt_fp8"}, "nvfp4", None),
+            ({"quant_method": "modelopt_mixed"}, "w4afp8", "modelopt_mixed"),
+            ({"quant_method": "w4afp8"}, "w4afp8", None),
+            ({"quant_method": "mxfp8"}, None, None),
+            ({"quant_method": "mxfp4"}, "humming", None),
+            (gptq, "humming", "humming"),
+            (gptq, "gptq", None),
+            ({"quant_method": "fp8"}, None, None),
         )
+        for config, requested, expected in cases:
+            with self.subTest(config=config, requested=requested):
+                self.assertEqual(
+                    resolve_checkpoint_method(dict(config), requested), expected
+                )
 
     def test_compression_config_fallback(self):
         config = PretrainedConfig(

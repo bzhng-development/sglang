@@ -363,7 +363,7 @@ def _sanity_check_input(x_fp8: Tuple[torch.Tensor, torch.Tensor]):
     if not DEEPGEMM_SCALE_UE8M0:
         return
 
-    from sglang.srt.layers.quantization.fp8_utils import ceil_to_ue8m0
+    from sglang.srt.layers.quantization.ops.ue8m0 import ceil_to_ue8m0
 
     x_scale_ceil = ceil_to_ue8m0(x_scale)
     assert torch.all(x_scale == x_scale_ceil), f"{x_scale=} {x_scale_ceil=}"

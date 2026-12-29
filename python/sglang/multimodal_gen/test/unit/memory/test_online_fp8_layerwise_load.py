@@ -12,8 +12,8 @@ from sglang.multimodal_gen.runtime.distributed.parallel_state import (
     model_parallel_is_initialized,
 )
 from sglang.multimodal_gen.runtime.layers.linear import ReplicatedLinear
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import Fp8Config
-from sglang.multimodal_gen.runtime.layers.quantization.mxfp8 import MXFP8Config
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import Fp8Config
+from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8 import MXFP8Config
 from sglang.multimodal_gen.runtime.loader import fsdp_load
 from sglang.multimodal_gen.runtime.loader.quantization import (
     process_model_weights_after_loading,

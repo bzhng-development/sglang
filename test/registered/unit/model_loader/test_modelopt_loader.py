@@ -1,21 +1,20 @@
-"""
-Unit tests for ModelOptModelLoader class.
-
-This test module verifies the functionality of ModelOptModelLoader, which
-applies NVIDIA Model Optimizer quantization to models during loading.
-"""
+"""Unit tests for loading NVIDIA Model Optimizer checkpoints."""
 
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import torch
 import torch.nn as nn
 from transformers import PretrainedConfig
 
+from sglang.srt.configs.checkpoint_quantization import (
+    parse_modelopt_quant_config,
+    unwrap_modelopt_quant_config,
+)
 from sglang.srt.configs.load_config import LoadConfig
 from sglang.srt.configs.model_config import ModelConfig, ModelImpl
 from sglang.srt.layers.linear import (
@@ -26,31 +25,26 @@ from sglang.srt.layers.linear import (
 )
 from sglang.srt.layers.logits_processor import should_apply_lm_head_quant_method
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.fp8 import (
-    Fp8Config,
-    Fp8LinearMethod,
-    Fp8MoEMethod,
-)
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.modelopt.fp4 import (
     ModelOptFp4Config,
     ModelOptFp4LinearMethod,
-    ModelOptFp8Config,
-    ModelOptMixedPrecisionConfig,
     ModelOptNvFp4A16LinearMethod,
 )
-from sglang.srt.layers.quantization.nvfp4_online import (
+from sglang.srt.layers.quantization.modelopt.mixed import ModelOptMixedPrecisionConfig
+from sglang.srt.layers.quantization.modelopt.online import (
     ModelOptNvFp4OnlineFusedMoEMethod,
 )
 from sglang.srt.model_loader.auto_loader import WeightsMapper
 from sglang.srt.model_loader.loader import (
     DefaultModelLoader,
-    ModelOptModelLoader,
-    built_quant_config,
     get_model_loader,
 )
-from sglang.srt.model_loader.weight_utils import (
-    _modelopt_quant_section,
-    get_quant_config,
+from sglang.srt.model_loader.quantization import (
+    built_quant_config,
+    quant_config_from_checkpoint,
 )
 from sglang.srt.models.minimax_m3 import MiniMaxM3SparseForCausalLM
 from sglang.srt.models.muse_glimmer import MuseGlimmerForConditionalGeneration
@@ -63,92 +57,8 @@ from sglang.test.test_utils import CustomTestCase
 register_cuda_ci(est_time=13, stage="base-b", runner_config="1-gpu-small")
 
 
-class TestModelOptModelLoader(CustomTestCase):
-    """Test cases for ModelOptModelLoader functionality."""
-
-    def setUp(self):
-        """Set up test fixtures."""
-        # Mock distributed functionality to avoid initialization errors
-        self.mock_tp_rank = patch(
-            "sglang.srt.distributed.parallel_state.get_tensor_model_parallel_rank",
-            return_value=0,
-        )
-        self.mock_tp_rank.start()
-
-        self.mock_rank0_log = patch("sglang.srt.model_loader.loader.rank0_log")
-        self.mock_rank0_log.start()
-
-        # Mock logger to avoid issues
-        self.mock_logger = patch("sglang.srt.model_loader.loader.logger")
-        self.mock_logger.start()
-
-        # Mock all distributed functions that might be called
-        self.mock_get_tp_group = patch("sglang.srt.distributed.parallel_state._TP")
-        self.mock_get_tp_group.start()
-
-        # Mock model parallel initialization check
-        self.mock_mp_is_initialized = patch(
-            "sglang.srt.distributed.parallel_state.model_parallel_is_initialized",
-            return_value=True,
-        )
-        self.mock_mp_is_initialized.start()
-
-        self.model_path = "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
-
-    def tearDown(self):
-        """Clean up test fixtures."""
-        # Stop mocks
-        self.mock_tp_rank.stop()
-        self.mock_rank0_log.stop()
-        self.mock_logger.stop()
-        self.mock_get_tp_group.stop()
-        self.mock_mp_is_initialized.stop()
-
-    def test_unified_quantization_flag_support(self):
-        """Test that ModelOptModelLoader supports unified quantization flags."""
-        # Test modelopt_fp8
-        config_fp8 = ModelConfig(
-            model_path=self.model_path, quantization="modelopt_fp8"
-        )
-        self.assertEqual(config_fp8._get_modelopt_quant_type(), "fp8")
-
-        # Test modelopt_fp4
-        config_fp4 = ModelConfig(
-            model_path=self.model_path, quantization="modelopt_fp4"
-        )
-        self.assertEqual(config_fp4._get_modelopt_quant_type(), "nvfp4")
-
-        # Test auto-detection
-        config_auto = ModelConfig(model_path=self.model_path, quantization="modelopt")
-        # Should default to fp8 when no config is detected
-        self.assertEqual(config_auto._get_modelopt_quant_type(), "fp8")
-
-    def test_quantize_and_serve_config_validation(self):
-        """Test that quantize_and_serve is properly disabled."""
-        # Test that quantize-and-serve mode raises NotImplementedError
-        with self.assertRaises(NotImplementedError) as context:
-            ModelConfig(
-                model_path="TinyLlama/TinyLlama-1.1B-Chat-v1.0",
-                quantization="modelopt_fp8",
-                quantize_and_serve=True,
-            )
-
-        # Verify the error message contains helpful instructions
-        error_msg = str(context.exception)
-        self.assertIn("disabled due to compatibility issues", error_msg)
-        self.assertIn("separate quantize-then-deploy workflow", error_msg)
-
-        # Test invalid configuration - no quantization
-        with self.assertRaises(ValueError) as context:
-            ModelConfig(
-                model_path="TinyLlama/TinyLlama-1.1B-Chat-v1.0",
-                quantize_and_serve=True,
-            )
-        self.assertIn("requires ModelOpt quantization", str(context.exception))
-
-
 class TestParseQuantHfConfig(CustomTestCase):
-    """Tests for _parse_quant_hf_config and _parse_modelopt_quant_config.
+    """Tests for _parse_quant_hf_config and parse_modelopt_quant_config.
 
     Regression tests for the fix where quant_method='modelopt' ignoring quant_algo.
     """
@@ -211,20 +121,17 @@ class TestParseQuantHfConfig(CustomTestCase):
 
     def test_modelopt_mxfp8_config(self):
         """ModelOpt MXFP8 metadata must select block scales and retain FP8 KV policy."""
-        model_config = ModelConfig.__new__(ModelConfig)
         for kv_cache_config in (
             {"kv_cache_quant_algo": "FP8"},
             {"kv_cache_scheme": {"type": "float", "num_bits": 8}},
         ):
             with self.subTest(kv_cache_config=kv_cache_config):
-                result = model_config._parse_modelopt_quant_config(
+                result = parse_modelopt_quant_config(
                     {
-                        "quantization": {
-                            "quant_algo": "MXFP8",
-                            "group_size": 32,
-                            "exclude_modules": ["lm_head"],
-                            **kv_cache_config,
-                        }
+                        "quant_algo": "MXFP8",
+                        "group_size": 32,
+                        "exclude_modules": ["lm_head"],
+                        **kv_cache_config,
                     }
                 )
                 self.assertEqual(result["quant_method"], "mxfp8")
@@ -237,29 +144,20 @@ class TestParseQuantHfConfig(CustomTestCase):
                 self.assertIn("lm_head", quant_config.ignored_layers)
                 self.assertEqual(quant_config.kv_cache_quant_algo, "FP8")
 
-        nested_result = model_config._parse_modelopt_quant_config(
-            {
-                "quantization": {
+        nested_result = parse_modelopt_quant_config(
+            unwrap_modelopt_quant_config(
+                {
                     "quantization": {
                         "quant_algo": "MXFP8",
                         "group_size": 32,
                         "exclude_modules": ["lm_head"],
                     }
                 }
-            }
+            )
         )
         self.assertEqual(nested_result["quant_method"], "mxfp8")
         self.assertEqual(nested_result["scale_fmt"], "ue8m0")
         self.assertIn("lm_head", nested_result["modules_to_not_convert"])
-
-    def test_modelopt_mxfp8_override(self):
-        """Generic ModelOpt selection must not route MXFP8 to scalar FP8."""
-        self.assertEqual(
-            ModelOptFp8Config.override_quantization_method(
-                {"quant_algo": "MXFP8"}, "modelopt"
-            ),
-            "mxfp8",
-        )
 
     def test_modelopt_mxfp8_weight_loading(self):
         """ModelOpt MXFP8 block scales must reach native scale parameters."""
@@ -370,34 +268,32 @@ class TestModelOptFp4LoaderSelection(CustomTestCase):
                     ),
                 )
 
-                config = get_quant_config(model_config, LoadConfig(), {})
+                config = quant_config_from_checkpoint(model_config, LoadConfig(), {})
 
                 self.assertEqual(config.get_name(), "modelopt_fp4")
                 self.assertEqual(config.is_checkpoint_nvfp4_serialized, is_serialized)
 
-    def test_unquantized_modelopt_fp4_preserves_modelopt_workflows(self):
-        model_config = SimpleNamespace(
-            quantization="modelopt_fp4",
-            hf_config=PretrainedConfig(),
-            _is_already_quantized=lambda: False,
-        )
+    def test_unquantized_modelopt_checkpoint(self):
+        with tempfile.TemporaryDirectory() as model_path:
 
-        # Online conversion runs through the regular per-layer weight loaders.
-        online_loader = get_model_loader(LoadConfig(), model_config)
-        self.assertIsInstance(online_loader, DefaultModelLoader)
-        self.assertNotIsInstance(online_loader, ModelOptModelLoader)
-
-        # Explicit ModelOpt checkpoint/export workflows still need its loader.
-        for option in (
-            "modelopt_checkpoint_restore_path",
-            "modelopt_checkpoint_save_path",
-            "modelopt_export_path",
-        ):
-            with self.subTest(option=option):
-                loader = get_model_loader(
-                    LoadConfig(**{option: "/tmp/modelopt"}), model_config
+            def quant_config(quantization):
+                model_config = SimpleNamespace(
+                    model_path=model_path,
+                    quantization=quantization,
+                    hf_config=PretrainedConfig(),
+                    is_draft_model=False,
                 )
-                self.assertIsInstance(loader, ModelOptModelLoader)
+                self.assertIsInstance(
+                    get_model_loader(LoadConfig(), model_config), DefaultModelLoader
+                )
+                return quant_config_from_checkpoint(model_config, LoadConfig(), {})
+
+            # FP4 converts online through the regular per-layer weight loaders.
+            self.assertFalse(
+                quant_config("modelopt_fp4").is_checkpoint_nvfp4_serialized
+            )
+            with self.assertRaisesRegex(ValueError, "Quantize and export the model"):
+                quant_config("modelopt_fp8")
 
 
 class TestModelOptMixedPrecisionConfig(CustomTestCase):
@@ -517,7 +413,7 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
             },
             "packed_modules_mapping": {},
         }
-        mq = "sglang.srt.layers.quantization.modelopt_quant"
+        mq = "sglang.srt.layers.quantization.modelopt.mixed"
         for blackwell in (False, True):
             with (
                 self.subTest(blackwell=blackwell),
@@ -613,8 +509,8 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
             is_draft_quantization_explicit=is_explicit,
         )
         spec = SimpleNamespace(speculative_draft_model_quantization=draft_quantization)
-        with patch("sglang.srt.model_loader.weight_utils.get_spec", return_value=spec):
-            return get_quant_config(model_config, LoadConfig(), {})
+        with patch("sglang.srt.model_loader.quantization.get_spec", return_value=spec):
+            return quant_config_from_checkpoint(model_config, LoadConfig(), {})
 
     def test_explicit_modelopt_fp4_draft_converts_block_fp8_experts(self):
         quant_config = self._draft_mixed_quant_config(
@@ -674,7 +570,7 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
                 is_draft_quantization_explicit=False,
             )
 
-            config = get_quant_config(
+            config = quant_config_from_checkpoint(
                 model_config, LoadConfig(), packed_modules_mapping
             )
 
@@ -731,7 +627,7 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
                             is_draft_quantization_explicit=False,
                         )
 
-                        config = get_quant_config(
+                        config = quant_config_from_checkpoint(
                             model_config, LoadConfig(), packed_modules_mapping
                         )
 
@@ -742,7 +638,7 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
                             config.packed_modules_mapping, packed_modules_mapping
                         )
 
-    @patch("sglang.srt.model_loader.weight_utils.snapshot_download")
+    @patch("sglang.srt.model_loader.quantization.snapshot_download")
     def test_complete_inline_config_does_not_download_metadata(self, mock_download):
         packed_modules_mapping = {
             "qkv_proj": ["q_proj", "k_proj", "v_proj"],
@@ -767,7 +663,9 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
             is_draft_quantization_explicit=False,
         )
 
-        config = get_quant_config(model_config, LoadConfig(), packed_modules_mapping)
+        config = quant_config_from_checkpoint(
+            model_config, LoadConfig(), packed_modules_mapping
+        )
 
         self.assertIsInstance(config, ModelOptMixedPrecisionConfig)
         self.assertEqual(config.quantized_layers, inline_quantized_layers)
@@ -899,54 +797,40 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
         )
 
     def test_nemotron_mixed_precision_with_nvfp4_layers_uses_modelopt_mixed(self):
-        model_config = ModelConfig.__new__(ModelConfig)
-        model_config.hf_config = MagicMock()
-        model_config.hf_config.model_type = "nemotron_h"
-        model_config.hf_config.architectures = ["NemotronHForCausalLM"]
-
-        result = model_config._parse_modelopt_quant_config(
+        result = parse_modelopt_quant_config(
             {
-                "quantization": {
-                    "quant_algo": "MIXED_PRECISION",
-                    "quantized_layers": {
-                        "backbone.layers.0.mixer.in_proj": {"quant_algo": "FP8"},
-                        "backbone.layers.0.mixer.out_proj": {"quant_algo": "FP8"},
-                        "backbone.layers.1.mixer.experts.0.up_proj": {
-                            "quant_algo": "NVFP4",
-                            "group_size": 16,
-                        },
-                        "backbone.layers.1.mixer.experts.0.down_proj": {
-                            "quant_algo": "NVFP4",
-                            "group_size": 16,
-                        },
+                "quant_algo": "MIXED_PRECISION",
+                "quantized_layers": {
+                    "backbone.layers.0.mixer.in_proj": {"quant_algo": "FP8"},
+                    "backbone.layers.0.mixer.out_proj": {"quant_algo": "FP8"},
+                    "backbone.layers.1.mixer.experts.0.up_proj": {
+                        "quant_algo": "NVFP4",
+                        "group_size": 16,
                     },
-                }
+                    "backbone.layers.1.mixer.experts.0.down_proj": {
+                        "quant_algo": "NVFP4",
+                        "group_size": 16,
+                    },
+                },
             }
         )
 
         self.assertEqual(result["quant_method"], "modelopt_mixed")
 
     def test_qwen_mixed_precision_with_nvfp4a16_layers_uses_modelopt_mixed(self):
-        model_config = ModelConfig.__new__(ModelConfig)
-        model_config.hf_config = MagicMock()
-        model_config.hf_config.model_type = "qwen3_5_moe"
-        model_config.hf_config.architectures = ["Qwen3_5MoeForConditionalGeneration"]
-
-        result = model_config._parse_modelopt_quant_config(
+        result = parse_modelopt_quant_config(
             {
-                "quantization": {
-                    "quant_algo": "MIXED_PRECISION",
-                    "quantized_layers": {
-                        "lm_head": {"quant_algo": "W4A16_NVFP4", "group_size": 16},
-                        "model.language_model.layers.0.mlp.shared_expert.up_proj": {
-                            "quant_algo": "W4A16_NVFP4",
-                            "group_size": 16,
-                        },
-                        "model.language_model.layers.0.linear_attn.in_proj_qkv": {
-                            "quant_algo": "FP8"
-                        },
+                "quant_algo": "MIXED_PRECISION",
+                "quantized_layers": {
+                    "lm_head": {"quant_algo": "W4A16_NVFP4", "group_size": 16},
+                    "model.language_model.layers.0.mlp.shared_expert.up_proj": {
+                        "quant_algo": "W4A16_NVFP4",
+                        "group_size": 16,
                     },
-                }
+                    "model.language_model.layers.0.linear_attn.in_proj_qkv": {
+                        "quant_algo": "FP8"
+                    },
+                },
             }
         )
 
@@ -958,9 +842,7 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
         Regression for Cosmos3-style checkpoints that put quant_algo at the top
         level (no nested ``quantization`` key).
         """
-        model_config = ModelConfig.__new__(ModelConfig)
-
-        result = model_config._parse_modelopt_quant_config(
+        result = parse_modelopt_quant_config(
             {
                 "quant_method": "modelopt",
                 "quant_algo": "FP8",
@@ -973,39 +855,14 @@ class TestModelOptMixedPrecisionConfig(CustomTestCase):
         self.assertEqual(result["quant_algo"], "FP8")
 
     def test_hf_quant_config_missing_quant_algo_returns_none(self):
-        model_config = ModelConfig.__new__(ModelConfig)
         self.assertIsNone(
-            model_config._parse_modelopt_quant_config(
+            parse_modelopt_quant_config(
                 {"quant_method": "modelopt", "producer": {"name": "modelopt"}}
             )
         )
 
-    def test_modelopt_quant_section_supports_nested_and_flat(self):
-        nested = {"quantization": {"quant_algo": "FP8", "exclude_modules": ["lm_head"]}}
-        self.assertEqual(
-            _modelopt_quant_section(nested)["quant_algo"],
-            "FP8",
-        )
-
-        flat = {
-            "quant_method": "modelopt",
-            "quant_algo": "FP8",
-            "ignore": ["lm_head"],
-            "producer": {"name": "modelopt"},
-        }
-        self.assertIs(_modelopt_quant_section(flat), flat)
-        self.assertEqual(_modelopt_quant_section(flat)["quant_algo"], "FP8")
-
-    def test_mixed_precision_override_does_not_hijack_w4afp8(self):
-        self.assertIsNone(
-            ModelOptMixedPrecisionConfig.override_quantization_method(
-                {"quant_method": "w4afp8", "quant_algo": "MIXED_PRECISION"},
-                "w4afp8",
-            )
-        )
-
     @patch(
-        "sglang.srt.layers.quantization.modelopt_quant.envs.SGLANG_FLASHINFER_NVFP4_PER_TOKEN_ACTIVATION.get",
+        "sglang.srt.layers.quantization.modelopt.fp4.envs.SGLANG_FLASHINFER_NVFP4_PER_TOKEN_ACTIVATION.get",
         return_value=True,
     )
     def test_explicit_nvfp4_per_token_activation_false_overrides_env(self, _):

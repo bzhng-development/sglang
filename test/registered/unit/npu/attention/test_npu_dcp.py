@@ -234,7 +234,7 @@ class _FakeGroup:
 
 class TestNpuDcpReplicatedQ(CustomTestCase):
     def setUp(self):
-        from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimW8A8Int8
+        from sglang.srt.layers.quantization.modelslim.w8a8_int8 import ModelSlimW8A8Int8
 
         super().setUp()
 
@@ -312,9 +312,7 @@ class TestNpuDcpReplicatedQ(CustomTestCase):
         torch.testing.assert_close(self.layer.w_kc_qrep, torch.cat([kc + 32, kc]))
 
     def test_modelslim_mxfp8_preserves_weight_and_paired_scale_layout(self):
-        from sglang.srt.layers.quantization.modelslim.schemes import (
-            ModelSlimMXFP8Scheme,
-        )
+        from sglang.srt.layers.quantization.modelslim.mxfp8 import ModelSlimMXFP8Scheme
 
         self.hf_config = SimpleNamespace(
             architectures=["KimiK31ForConditionalGeneration"], index_topk=2048
@@ -358,7 +356,7 @@ class TestNpuDcpReplicatedQ(CustomTestCase):
         self.assertIsNotNone(self.layer.w_kc_qrep)
 
     def test_unquantized_projection_storage(self):
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
         for rank, name, dtype, mlapo, prolog in (
             (0, "q_b_proj", torch.bfloat16, False, False),

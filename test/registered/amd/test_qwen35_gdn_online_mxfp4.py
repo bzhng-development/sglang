@@ -25,7 +25,7 @@ class TestQwen35GdnOnlineMxfp4(CustomTestCase):
     def test_matches_dequantized_reference(self):
         from aiter import per_1x32_f4_quant_hip
 
-        from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4 import (
+        from sglang.srt.layers.quantization.quark.w4a4_mxfp4 import (
             AiterMxfp4OnlineLinearMethod,
             _dequant_mxfp4_to_bf16,
             _dynamic_mxfp4_quant_orig,

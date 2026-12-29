@@ -47,9 +47,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     MergedColumnParallelLinear,
     RowParallelLinear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import (
     apply_flashinfer_rope_qk_inplace,
 )
@@ -1422,7 +1420,7 @@ class LLaDAImageSigVQModel(ModelMixin, ConfigMixin):
 
 
 def _require_supported_quantization(hf_config: dict, quant_config) -> None:
-    from sglang.multimodal_gen.runtime.layers.quantization.fp8 import Fp8Config
+    from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import Fp8Config
     from sglang.multimodal_gen.runtime.loader.component_loaders.component_loader import (
         ComponentCheckpointUnsupportedError,
     )

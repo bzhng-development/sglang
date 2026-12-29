@@ -56,10 +56,8 @@ from sglang.multimodal_gen.runtime.layers.lora.linear import (
     ColumnParallelLinearWithLoRA,
 )
 from sglang.multimodal_gen.runtime.layers.mlp import MLP
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
     ModelOptFp4LinearMethod,
 )
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import (
@@ -741,10 +739,10 @@ class WanTransformerBlock(nn.Module):
         ):
             return "unquantized"
 
-        from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+        from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
             Fp8LinearMethod,
         )
-        from sglang.multimodal_gen.runtime.layers.quantization.mxfp8_online import (
+        from sglang.multimodal_gen.runtime.layers.quantization.mx.online import (
             MXFP8OnlineLinearMethod,
         )
 
@@ -955,7 +953,7 @@ class WanTransformerBlock(nn.Module):
                     value, _ = self.to_v(prequant)
                     return query, key, value
             else:
-                from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+                from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
                     Fp8LinearMethod,
                     online_fp8_takes_prequant,
                 )
@@ -1019,7 +1017,7 @@ class WanTransformerBlock(nn.Module):
                 if fused_q is not None:
                     kind, weight, weight_scale, bias = fused_q
                     if kind == "fp8":
-                        from sglang.srt.layers.quantization.fp8_utils import (
+                        from sglang.srt.layers.quantization.ops.fp8_linear import (
                             apply_fp8_linear,
                         )
 
@@ -1042,7 +1040,7 @@ class WanTransformerBlock(nn.Module):
                         from sglang.kernels.ops.quantization.mxfp8_swizzled_triton import (
                             mxfp8_quantize_swizzled,
                         )
-                        from sglang.multimodal_gen.runtime.layers.quantization.mxfp8_online import (
+                        from sglang.multimodal_gen.runtime.layers.quantization.mx.online import (
                             mxfp8_scaled_mm,
                         )
 

@@ -65,7 +65,7 @@ class FusedMoEWithLoRAInplaceTest(CustomTestCase):
         the unpadded offset, so wrapping a gated layer whose halves Marlin prep
         padded (96 to 128) stops at startup instead of serving wrong outputs."""
         from sglang.srt.layers.moe import MoeRunnerBackend
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.fp4_moe import (
             ModelOptNvFp4FusedMoEMethod,
         )
         from sglang.srt.lora.layers import FusedMoEWithLoRA

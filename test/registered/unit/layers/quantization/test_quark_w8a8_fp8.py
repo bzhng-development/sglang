@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.srt.layers.quantization.quark.schemes.quark_w8a8_fp8 import QuarkW8A8Fp8
+from sglang.srt.layers.quantization.quark.w8a8_fp8 import QuarkW8A8Fp8
 from sglang.test.test_utils import CustomTestCase
 
-_MODULE = "sglang.srt.layers.quantization.quark.schemes.quark_w8a8_fp8"
+_MODULE = "sglang.srt.layers.quantization.quark.w8a8_fp8"
 
 
 def _per_channel_scheme() -> QuarkW8A8Fp8:

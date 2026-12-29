@@ -76,9 +76,7 @@ from sglang.multimodal_gen.runtime.utils.precision import (
     resolve_component_precision,
     resolve_precision,
 )
-from sglang.srt.model_loader.checkpoint_quantization import (
-    resolve_checkpoint_quant_spec,
-)
+from sglang.srt.configs.checkpoint_quantization import resolve_checkpoint_quant_spec
 
 logger = init_logger(__name__)
 

@@ -5,24 +5,22 @@ from unittest.mock import MagicMock, patch
 import torch
 
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.fp8 import (
-    Fp8MoEMethod,
-    _is_cuda,
-    _is_gfx95_supported,
-    _is_hip,
-)
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.ops import fp8_dispatch, fp8_linear
+from sglang.srt.layers.quantization.ops.fp8_cast import block_fp8_scale_to_mxfp8_e8m0
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
     Fp8GemmRunnerBackend,
     Mxfp8DenseGemmBackend,
-    block_fp8_scale_to_mxfp8_e8m0,
     can_serve_block_fp8_as_mxfp8,
+    resolve_block_fp8_mxfp8_backend,
+)
+from sglang.srt.layers.quantization.ops.ue8m0 import (
     inverse_transform_scale_ue8m0,
     quant_weight_ue8m0,
-    resolve_block_fp8_mxfp8_backend,
     transform_scale_ue8m0,
 )
 from sglang.srt.runtime_context import get_platform, override_platform
+from sglang.srt.utils import is_cuda, is_gfx95_supported
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -43,15 +41,15 @@ class TestFlashinferBmmPrequantContract(unittest.TestCase):
         expected = torch.empty((2, 3), dtype=output_dtype, device="cpu")
 
         with (
-            patch.object(fp8_utils, "static_quant_fp8") as quantize,
+            patch.object(fp8_linear, "static_quant_fp8") as quantize,
             patch.object(
-                fp8_utils,
+                fp8_linear,
                 "flashinfer_bmm_fp8",
                 return_value=expected,
                 create=True,
             ) as bmm,
         ):
-            actual = fp8_utils.apply_fp8_linear_bmm_flashinfer(
+            actual = fp8_linear.apply_fp8_linear_bmm_flashinfer(
                 qinput,
                 weight,
                 weight_scale,
@@ -79,7 +77,7 @@ class TestFlashinferBmmBiasEpilogueGate(unittest.TestCase):
         """Biased calls below the threshold keep bmm_fp8 + add, which a tuned bmm_fp8
         makes faster there; both paths give the same output, so only this catches a
         gate that always or never takes the epilogue."""
-        min_rows = fp8_utils._FP8_BIAS_EPILOGUE_MIN_ROWS
+        min_rows = fp8_linear._FP8_BIAS_EPILOGUE_MIN_ROWS
         for rows, uses_epilogue in ((min_rows - 1, False), (min_rows, True)):
             with self.subTest(rows=rows):
                 self.assertIs(self._uses_epilogue(rows), uses_epilogue)
@@ -88,10 +86,10 @@ class TestFlashinferBmmBiasEpilogueGate(unittest.TestCase):
         matmul_output = torch.tensor([[1, 2, 3], [4, 5, 6]], dtype=torch.bfloat16)
         bias = torch.tensor([1, -2, 3], dtype=torch.bfloat16)
         with (
-            patch.object(fp8_utils, "flashinfer_bmm_fp8", create=True) as bmm,
+            patch.object(fp8_linear, "flashinfer_bmm_fp8", create=True) as bmm,
             patch.object(torch, "_scaled_mm", return_value=matmul_output) as scaled_mm,
         ):
-            actual = fp8_utils.apply_fp8_linear_bmm_flashinfer(
+            actual = fp8_linear.apply_fp8_linear_bmm_flashinfer(
                 input=torch.empty((2, 4), dtype=torch.float8_e4m3fn),
                 weight=torch.empty((4, 3), dtype=torch.float8_e4m3fn),
                 weight_scale=torch.tensor([0.01]),
@@ -110,11 +108,11 @@ class TestFlashinferBmmBiasEpilogueGate(unittest.TestCase):
         output = torch.zeros((rows, 3), dtype=torch.bfloat16)
         with (
             patch.object(
-                fp8_utils, "flashinfer_bmm_fp8", return_value=output, create=True
+                fp8_linear, "flashinfer_bmm_fp8", return_value=output, create=True
             ) as bmm,
             patch.object(torch, "_scaled_mm", return_value=output) as scaled_mm,
         ):
-            fp8_utils.apply_fp8_linear_bmm_flashinfer(
+            fp8_linear.apply_fp8_linear_bmm_flashinfer(
                 input=torch.empty((rows, 4), dtype=torch.float8_e4m3fn),
                 weight=torch.empty((4, 3), dtype=torch.float8_e4m3fn),
                 weight_scale=torch.tensor([0.01]),
@@ -129,9 +127,7 @@ class TestFlashinferBmmBiasEpilogueGate(unittest.TestCase):
 class TestMxfp8MoeScaleLayout(CustomTestCase):
     @classmethod
     def setUpClass(cls):
-        if not (
-            (_is_cuda and get_platform().is_sm100) or (_is_hip and _is_gfx95_supported)
-        ):
+        if not ((is_cuda() and get_platform().is_sm100) or is_gfx95_supported()):
             raise unittest.SkipTest(
                 "MXFP8 MoE quantization requires SM100 or ROCm gfx95"
             )
@@ -172,7 +168,7 @@ class TestMxfp8MoeScaleLayout(CustomTestCase):
         method = object.__new__(Fp8MoEMethod)
 
         with patch(
-            "sglang.srt.layers.quantization.fp8.get_moe_runner_backend",
+            "sglang.srt.layers.quantization.fp8.moe_weights.get_moe_runner_backend",
             return_value=CutlassBackend(),
         ):
             method._process_mxfp8_moe_weights(layer, quantize=False)
@@ -236,11 +232,11 @@ class TestBlockFp8AsMxfp8(CustomTestCase):
         platform.is_blackwell = True
         cutedsl = next(b for b in Mxfp8DenseGemmBackend if b.is_flashinfer_cutedsl())
         with (
-            patch.object(fp8_utils, "_is_cuda", True),
-            patch.object(fp8_utils, "get_platform", return_value=platform),
-            patch.object(fp8_utils, "is_flashinfer_available", return_value=True),
+            patch.object(fp8_dispatch, "_is_cuda", True),
+            patch.object(fp8_dispatch, "get_platform", return_value=platform),
+            patch.object(fp8_dispatch, "is_flashinfer_available", return_value=True),
             patch.object(
-                fp8_utils, "resolve_mxfp8_dense_gemm_backend", return_value=cutedsl
+                fp8_dispatch, "resolve_mxfp8_dense_gemm_backend", return_value=cutedsl
             ),
         ):
             for name, expected in (
@@ -253,7 +249,9 @@ class TestBlockFp8AsMxfp8(CustomTestCase):
                 with (
                     self.subTest(backend=name),
                     patch.object(
-                        fp8_utils, "FP8_GEMM_RUNNER_BACKEND", Fp8GemmRunnerBackend(name)
+                        fp8_dispatch,
+                        "FP8_GEMM_RUNNER_BACKEND",
+                        Fp8GemmRunnerBackend(name),
                     ),
                 ):
                     self.assertEqual(
@@ -263,7 +261,7 @@ class TestBlockFp8AsMxfp8(CustomTestCase):
                         resolve_block_fp8_mxfp8_backend().is_unsupported(), not expected
                     )
             with patch.object(
-                fp8_utils,
+                fp8_dispatch,
                 "FP8_GEMM_RUNNER_BACKEND",
                 Fp8GemmRunnerBackend.FLASHINFER_CUTEDSL,
             ):
@@ -291,8 +289,6 @@ class TestApplyFp8LinearScaleDispatch(CustomTestCase):
         return input, qinput, weight, input_scale, weight_scale
 
     def test_native_scalar_a_static_prequant_and_dynamic_scale_shapes(self):
-        import sglang.srt.layers.quantization.fp8_utils as fp8_utils
-
         exec_config = SimpleNamespace(
             graph=SimpleNamespace(
                 cuda_graph_config=SimpleNamespace(
@@ -327,23 +323,23 @@ class TestApplyFp8LinearScaleDispatch(CustomTestCase):
                 capabilities[capability] = True
                 with (
                     patch.object(
-                        fp8_utils,
+                        fp8_linear,
                         "get_platform",
                         return_value=SimpleNamespace(**capabilities),
                     ),
                     patch.object(
-                        fp8_utils, "fp8_scaled_mm", side_effect=fake_fp8_scaled_mm
+                        fp8_linear, "fp8_scaled_mm", side_effect=fake_fp8_scaled_mm
                     ),
-                    patch.object(fp8_utils, "get_exec", return_value=exec_config),
+                    patch.object(fp8_linear, "get_exec", return_value=exec_config),
                 ):
-                    fp8_utils.apply_fp8_linear(
+                    fp8_linear.apply_fp8_linear(
                         input,
                         weight,
                         weight_scale,
                         input_scale=input_scale,
                         cutlass_fp8_supported=True,
                     )
-                    fp8_utils.apply_fp8_linear(
+                    fp8_linear.apply_fp8_linear(
                         input,
                         weight,
                         weight_scale,
@@ -352,7 +348,7 @@ class TestApplyFp8LinearScaleDispatch(CustomTestCase):
                         use_per_token_if_dynamic=True,
                         compressed_tensor_quant=True,
                     )
-                    fp8_utils.apply_fp8_linear(
+                    fp8_linear.apply_fp8_linear(
                         qinput,
                         weight,
                         weight_scale,
@@ -360,7 +356,7 @@ class TestApplyFp8LinearScaleDispatch(CustomTestCase):
                         cutlass_fp8_supported=True,
                         pre_quant_output_dtype=input.dtype,
                     )
-                    fp8_utils.apply_fp8_linear(
+                    fp8_linear.apply_fp8_linear(
                         input,
                         weight,
                         weight_scale,
@@ -376,8 +372,6 @@ class TestApplyFp8LinearScaleDispatch(CustomTestCase):
                 self.assertEqual(tuple(seen_scales[3].shape), (input.shape[0], 1))
 
     def test_without_native_scalar_a_static_scale_is_repeated(self):
-        import sglang.srt.layers.quantization.fp8_utils as fp8_utils
-
         input, qinput, weight, input_scale, weight_scale = self._make_inputs()
         seen_scales = []
 
@@ -389,7 +383,7 @@ class TestApplyFp8LinearScaleDispatch(CustomTestCase):
 
         with (
             patch.object(
-                fp8_utils,
+                fp8_linear,
                 "get_platform",
                 return_value=SimpleNamespace(
                     is_sm90=False,
@@ -397,16 +391,16 @@ class TestApplyFp8LinearScaleDispatch(CustomTestCase):
                     is_sm120=False,
                 ),
             ),
-            patch.object(fp8_utils, "fp8_scaled_mm", side_effect=fake_fp8_scaled_mm),
+            patch.object(fp8_linear, "fp8_scaled_mm", side_effect=fake_fp8_scaled_mm),
         ):
-            fp8_utils.apply_fp8_linear(
+            fp8_linear.apply_fp8_linear(
                 input,
                 weight,
                 weight_scale,
                 input_scale=input_scale,
                 cutlass_fp8_supported=True,
             )
-            fp8_utils.apply_fp8_linear(
+            fp8_linear.apply_fp8_linear(
                 qinput,
                 weight,
                 weight_scale,
@@ -435,10 +429,10 @@ class TestApplyFp8LinearPrequantOutputDtype(CustomTestCase):
         torch.set_default_device("cuda")
 
     def _run(self, dtype):
-        from sglang.srt.layers.quantization.fp8_utils import (
-            apply_fp8_linear,
+        from sglang.srt.layers.quantization.ops.fp8_dispatch import (
             cutlass_fp8_supported,
         )
+        from sglang.srt.layers.quantization.ops.fp8_linear import apply_fp8_linear
 
         torch.manual_seed(0)
         M, K, N = 33, 512, 256
@@ -506,7 +500,7 @@ class TestApplyFp8LinearBmmFlashinferBias(CustomTestCase):
     def setUpClass(cls):
         if not (
             torch.cuda.is_available()
-            and fp8_utils.flashinfer_per_tensor_fp8_supported()
+            and fp8_dispatch.flashinfer_per_tensor_fp8_supported()
         ):
             raise unittest.SkipTest(
                 "FlashInfer per-tensor FP8 GEMM needs SM90 or newer"
@@ -514,7 +508,7 @@ class TestApplyFp8LinearBmmFlashinferBias(CustomTestCase):
 
     def test_bias_matches_separate_add(self):
         torch.manual_seed(0)
-        m, k, n = fp8_utils._FP8_BIAS_EPILOGUE_MIN_ROWS, 1024, 3072
+        m, k, n = fp8_linear._FP8_BIAS_EPILOGUE_MIN_ROWS, 1024, 3072
         for dtype in (torch.float16, torch.bfloat16):
             with self.subTest(dtype=dtype):
                 input = torch.randn(m, k, dtype=dtype, device="cuda")
@@ -534,8 +528,8 @@ class TestApplyFp8LinearBmmFlashinferBias(CustomTestCase):
                     weight_scale=weight_scale,
                     input_scale=input_scale,
                 )
-                out = fp8_utils.apply_fp8_linear_bmm_flashinfer(**args, bias=bias)
-                ref = fp8_utils.apply_fp8_linear_bmm_flashinfer(**args)
+                out = fp8_linear.apply_fp8_linear_bmm_flashinfer(**args, bias=bias)
+                ref = fp8_linear.apply_fp8_linear_bmm_flashinfer(**args)
                 self.assertEqual(out.dtype, dtype)
                 # The epilogue adds the bias before rounding and the reference after it,
                 # so outputs of magnitude ~20 may differ by one rounding step.
@@ -552,13 +546,13 @@ class TestApplyFp8LinearBmmFlashinferBias(CustomTestCase):
         s = torch.tensor(0.02, dtype=torch.float32, device="cuda")
 
         with override_platform(is_sm90=True, is_sm120=False):
-            out_sm90 = fp8_utils.flashinfer_bmm_fp8(q, w, s, s, torch.bfloat16)
+            out_sm90 = fp8_linear.flashinfer_bmm_fp8(q, w, s, s, torch.bfloat16)
 
         w_pad = torch.zeros((64, 80), device="cuda", dtype=torch.float8_e4m3fn)[
             :, :64
         ].t()
         with override_platform(is_sm120=True):
-            empty = fp8_utils.flashinfer_bmm_fp8(q[:0], w, s, s, torch.bfloat16)
+            empty = fp8_linear.flashinfer_bmm_fp8(q[:0], w, s, s, torch.bfloat16)
             self.assertEqual(
                 (tuple(empty.shape), empty.dtype), ((0, 64), torch.bfloat16)
             )
@@ -569,8 +563,10 @@ class TestApplyFp8LinearBmmFlashinferBias(CustomTestCase):
                 (q, w, s.expand(2).contiguous()),
             ):
                 with self.assertRaises(ValueError):
-                    fp8_utils.flashinfer_bmm_fp8(q_arg, w_arg, s_arg, s, torch.bfloat16)
-            out_sm120 = fp8_utils.flashinfer_bmm_fp8(q, w, s, s, torch.bfloat16)
+                    fp8_linear.flashinfer_bmm_fp8(
+                        q_arg, w_arg, s_arg, s, torch.bfloat16
+                    )
+            out_sm120 = fp8_linear.flashinfer_bmm_fp8(q, w, s, s, torch.bfloat16)
         self.assertTrue(torch.equal(out_sm120, out_sm90))
 
 
@@ -603,21 +599,21 @@ class TestSailDeepGemmPrequantOutputDtype(CustomTestCase):
 
         with (
             patch.object(
-                fp8_utils,
+                fp8_linear,
                 "_sail_channelwise_fp8_linear",
                 sail_fp8.try_channelwise_fp8_linear,
             ),
-            patch.object(fp8_utils.deep_gemm_wrapper, "ENABLE_JIT_DEEPGEMM", True),
+            patch.object(fp8_linear.deep_gemm_wrapper, "ENABLE_JIT_DEEPGEMM", True),
             patch.object(sail_fp8, "get_device_sm", return_value=90),
             patch.object(
-                fp8_utils,
+                fp8_linear,
                 "get_platform",
                 lambda: SimpleNamespace(is_sm90=False, is_sm100=False, is_sm120=False),
             ),
-            patch.object(fp8_utils, "gemm_nt_f8f8bf16", fake_gemm_nt_f8f8bf16),
+            patch.object(fp8_linear, "gemm_nt_f8f8bf16", fake_gemm_nt_f8f8bf16),
             envs.SGLANG_SAIL_DEEPGEMM_DENSE.override(True),
         ):
-            out = fp8_utils.apply_fp8_linear(
+            out = fp8_linear.apply_fp8_linear(
                 input=qinput,
                 weight=weight,
                 weight_scale=weight_scale,

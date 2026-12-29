@@ -285,7 +285,7 @@ def _uses_deep_gemm_moe_runner(
     if moe_runner_backend != "auto" or quantization not in ("fp8", "mxfp8"):
         return False
     from sglang.srt.layers.moe.utils import MoeA2ABackend, MoeRunnerBackend
-    from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     return Fp8MoEMethod.is_deepgemm_moe_runner_backend_enabled(
         MoeRunnerBackend(moe_runner_backend), MoeA2ABackend(moe_a2a_backend)

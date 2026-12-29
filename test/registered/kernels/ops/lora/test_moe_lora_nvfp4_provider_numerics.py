@@ -36,7 +36,7 @@ def _skip_unless_supported():
 
 
 def _marlin_quant_info(family, w13, w2, gated):
-    from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+    from sglang.srt.layers.quantization.marlin.fp4 import (
         prepare_moe_mxfp4_layer_for_marlin,
         prepare_moe_nvfp4_layer_for_marlin,
     )

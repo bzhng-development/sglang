@@ -161,9 +161,9 @@ from sglang.srt.layers.cp.utils import from_cp_sharded
 from sglang.srt.layers.dp_attention import get_dp_tp_group, require_mlp_sync
 from sglang.srt.layers.layernorm_sp import is_muse_spark_architecture
 from sglang.srt.layers.moe import initialize_moe_config
-from sglang.srt.layers.quantization.fp4_utils import initialize_fp4_gemm_config
-from sglang.srt.layers.quantization.fp8_utils import initialize_fp8_gemm_config
-from sglang.srt.layers.quantization.unquant import initialize_bf16_gemm_config
+from sglang.srt.layers.quantization.dense.bf16 import initialize_bf16_gemm_config
+from sglang.srt.layers.quantization.ops.fp4_dispatch import initialize_fp4_gemm_config
+from sglang.srt.layers.quantization.ops.fp8_dispatch import initialize_fp8_gemm_config
 from sglang.srt.lora.lora_drainer import LoRADrainer
 from sglang.srt.lora.lora_overlap_loader import LoRAOverlapLoader
 from sglang.srt.managers.decode_rows import DecodeRows

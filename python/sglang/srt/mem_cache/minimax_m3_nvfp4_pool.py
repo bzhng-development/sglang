@@ -9,9 +9,7 @@ from typing import TYPE_CHECKING, Optional
 import torch
 
 from sglang.srt.constants import GPU_MEMORY_TYPE_KV_CACHE
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    UnquantizedKVCacheMethod,
-)
+from sglang.srt.layers.quantization.kv.method import UnquantizedKVCacheMethod
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.mem_cache.memory_pool import (
     KVCache,
@@ -257,7 +255,7 @@ class MiniMaxM3Nvfp4IndexKPool(KVCache):
                 f"MSA-v1 index K must have dim {self.INDEX_HEAD_DIM}, "
                 f"got shape={tuple(cache_k.shape)}."
             )
-        from sglang.srt.layers.quantization.kvfp4_tensor import NVFP4KVQuantizeUtil
+        from sglang.srt.layers.quantization.kv.packing import NVFP4KVQuantizeUtil
 
         cache_k = cache_k.reshape(-1, 1, self.INDEX_HEAD_DIM).contiguous()
         packed_k, block_scales, _ = NVFP4KVQuantizeUtil.quantize(
@@ -512,7 +510,7 @@ class MiniMaxM3Nvfp4MainKVPool(KVCache):
                 f"[tokens, {self.head_num}, {self.head_dim}], got "
                 f"K={tuple(cache_k.shape)}, V={tuple(cache_v.shape)}."
             )
-        from sglang.srt.layers.quantization.kvfp4_tensor import NVFP4KVQuantizeUtil
+        from sglang.srt.layers.quantization.kv.packing import NVFP4KVQuantizeUtil
 
         packed_k, k_scales, _ = NVFP4KVQuantizeUtil.quantize(
             cache_k.contiguous(), self.global_scale

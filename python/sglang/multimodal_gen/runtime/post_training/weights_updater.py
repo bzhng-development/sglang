@@ -51,7 +51,7 @@ from sglang.multimodal_gen.runtime.cache.conditioning import (
     invalidate_conditioning_caches,
 )
 from sglang.multimodal_gen.runtime.cache.teacache import TeaCacheMixin
-from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only import (
     is_promoted_fp8_linear,
     is_weight_only_fp8_linear,
     requires_paired_fp8_weight_update,

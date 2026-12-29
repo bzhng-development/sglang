@@ -5,9 +5,7 @@ import torch
 from sgl_kernel.scalar_type import scalar_types
 
 from sglang.kernels.ops.gemm.gptq_marlin import gptq_marlin_gemm
-from sglang.srt.layers.quantization.marlin_utils import (
-    marlin_make_workspace,
-)
+from sglang.srt.layers.quantization.marlin.utils import marlin_make_workspace
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.test_marlin_utils import (
     awq_marlin_quantize,

@@ -62,9 +62,7 @@ from sglang.srt.layers.attention.verify_mask import VerifyMask, maybe_create_ver
 from sglang.srt.layers.cp.base import CPAttentionBackendKind, get_cp_strategy
 from sglang.srt.layers.cp.utils import is_cp_active
 from sglang.srt.layers.dcp import cp_lse_ag_out_rs_mha, get_dcp_lens
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    KVCacheAttentionAccessKind,
-)
+from sglang.srt.layers.quantization.kv.method import KVCacheAttentionAccessKind
 from sglang.srt.layers.radix_attention import AttentionType, RadixAttention
 from sglang.srt.mem_cache.kv.alloc.id_space import IdSpaceKind
 from sglang.srt.mem_cache.layout.paged_view import paged_kv_view

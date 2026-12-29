@@ -40,7 +40,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.bitsandbytes import (
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.bitsandbytes import (
     attach_bitsandbytes_4bit_quant_states,
     build_bitsandbytes_4bit_quant_states,
     split_bitsandbytes_4bit_state,

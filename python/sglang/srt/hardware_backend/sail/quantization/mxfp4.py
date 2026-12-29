@@ -1,6 +1,6 @@
 """MXFP4 knowledge that only SAIL needs.
 
-``layers/quantization/mxfp4.py`` describes the checkpoint format and is shared
+``layers/quantization/mxfp4/`` describes the checkpoint format and is shared
 with the NVIDIA backends. The pieces that depend on SAIL's DeepGEMM build live
 here instead: the dense FP4xFF4 linear method, the W4A16 mode guards and the
 E8M0 scale preprocessing. The shared module imports them on the SAIL path only,
@@ -48,18 +48,14 @@ def resolve_mixed_mxfp4_method(config, layer, prefix):
     """Select SAIL's BF16, FP8 and MXFP4 methods without changing other platforms."""
     from sglang.srt.layers.linear import LinearBase
     from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-    from sglang.srt.layers.quantization.compressed_tensors.utils import (
+    from sglang.srt.layers.quantization.compressed_tensors.matching import (
         should_ignore_layer,
     )
+    from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+    from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
     from sglang.srt.layers.quantization.matching import is_layer_skipped
-    from sglang.srt.layers.quantization.mxfp4 import (
-        Mxfp4DynamicQuantMoEMethod,
-        Mxfp4MoEMethod,
-    )
-    from sglang.srt.layers.quantization.unquant import (
-        UnquantizedFusedMoEMethod,
-        UnquantizedLinearMethod,
-    )
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.online import Mxfp4DynamicQuantMoEMethod
 
     if not isinstance(layer, (LinearBase, FusedMoE)):
         return None
@@ -68,7 +64,7 @@ def resolve_mixed_mxfp4_method(config, layer, prefix):
         ignored_layers=config.fp8_channelwise_layers,
         fused_mapping=config.packed_modules_mapping,
     ):
-        from sglang.srt.layers.quantization.w8a8_fp8 import W8A8Fp8Config
+        from sglang.srt.layers.quantization.fp8.channel import W8A8Fp8Config
 
         return W8A8Fp8Config(is_checkpoint_fp8_serialized=True).get_quant_method(
             layer, prefix

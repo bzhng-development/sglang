@@ -44,7 +44,7 @@ import dataclasses
 import functools
 import json
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import (
     Annotated,
     Any,
@@ -66,7 +66,7 @@ class Arg(msgspec.Struct, frozen=True):
     """CLI argument metadata attached to a field via ``Annotated``."""
 
     help: str = ""
-    choices: list | None = None
+    choices: Sequence | None = None
     aliases: list[str] | None = None
     cli_name: str | None = None
     type_parser: Callable | None = None

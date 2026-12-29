@@ -13,7 +13,7 @@ from sglang.srt.layers.moe import MoeRunnerConfig
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
-    from sglang.srt.layers.quantization.awq.awq import AWQConfig
+    from sglang.srt.layers.quantization.awq.config import AWQConfig
 
 __all__ = ["AWQIntelAMXLinearKernel", "AWQIntelAMXMoEKernel"]
 

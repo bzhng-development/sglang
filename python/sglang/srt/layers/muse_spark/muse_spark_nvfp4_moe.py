@@ -7,7 +7,7 @@ from typing import cast
 
 import torch
 
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.modelopt.fp4_moe import (
     ModelOptNvFp4FusedMoEMethod,
     _compute_gemm1_alphas,
 )
@@ -22,7 +22,7 @@ def _align_fp4_moe_weights_for_flashinfer_trtllm(layer) -> None:
     ``[w1, w3] -> [w3, w1]`` reorder before the standard shuffle. The aligned
     tensors replace the canonical parameters so the model keeps only one copy.
     """
-    from sglang.srt.layers.quantization.utils import (
+    from sglang.srt.layers.quantization.ops.packing import (
         prepare_static_weights_for_trtllm_fp4_moe,
         reorder_w1w3_to_w3w1,
     )

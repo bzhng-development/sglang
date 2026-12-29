@@ -44,7 +44,7 @@ class DualGemm:
         if not is_cuda():
             return False
 
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
         return (
             isinstance(gate_up_proj.quant_method, UnquantizedLinearMethod)
@@ -69,7 +69,7 @@ class DualGemm:
             DualGemmQuantMode,
             can_use_dual_gemm,
         )
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
         gate_up_method = gate_up_proj.quant_method
         if isinstance(gate_up_method, UnquantizedLinearMethod):
@@ -79,13 +79,13 @@ class DualGemm:
                 else None
             )
         else:
-            from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+            from sglang.srt.layers.quantization.compressed_tensors.config import (
                 CompressedTensorsLinearMethod,
             )
-            from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+            from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
                 CompressedTensorsW8A8Fp8,
             )
-            from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+            from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
             layers = (gate_up_proj, self.down_proj)
             native_fp8 = all(

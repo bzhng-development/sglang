@@ -5,11 +5,9 @@ from __future__ import annotations
 import argparse
 from types import MappingProxyType
 from typing import (
-    Dict,
     List,
     Literal,
     Optional,
-    Union,
 )
 
 import msgspec
@@ -24,8 +22,8 @@ from sglang.srt.arg_groups.arg_utils import (
 from sglang.srt.arg_groups.choices import (
     KV_CACHE_DTYPE_CHOICES,
     LOAD_FORMAT_CHOICES,
-    QUANTIZATION_CHOICES,
 )
+from sglang.srt.layers.quantization.registry import cli_choices
 from sglang.srt.utils.common import human_readable_int
 
 
@@ -89,8 +87,6 @@ class Model(msgspec.Struct):
             '"safetensors" will load the weights in the safetensors format. '
             '"instanttensor" will load Safetensors weights using '
             "InstantTensor's high-performance distributed loader. "
-            '"npcache" will load the weights in pytorch format and store '
-            "a numpy cache to speed up the loading. "
             '"dummy" will initialize the weights with random values, '
             "which is mainly for profiling."
             '"gguf" will load the weights in the gguf format. '
@@ -99,9 +95,6 @@ class Model(msgspec.Struct):
             "model with routed experts stored in an SSD expert pack. "
             '"bitsandbytes" will load the weights using bitsandbytes '
             "quantization."
-            '"layered" loads weights layer by layer so that one can quantize a '
-            "layer before loading another to make the peak memory envelope "
-            "smaller."
             '"presharded" performs a normal first-time load (with quantization), '
             "then dumps a per-rank/per-tensor sharded checkpoint with content "
             "deduplication into "
@@ -259,7 +252,7 @@ class Model(msgspec.Struct):
         Optional[str],
         Arg(
             help="The quantization method.",
-            choices=QUANTIZATION_CHOICES,
+            choices=cli_choices(),
             resolvable=True,
         ),
     ] = None
@@ -357,48 +350,6 @@ class Model(msgspec.Struct):
             choices=["auto", "bfloat16", "fp8_e4m3"],
         ),
     ] = "auto"
-    modelopt_quant: A[
-        Optional[Union[str, Dict]],
-        (
-            "The ModelOpt quantization configuration. Supported values: 'fp8', "
-            "'int4_awq', 'w4a8_awq', 'nvfp4', 'nvfp4_awq'. This requires the "
-            "NVIDIA Model Optimizer library to be installed: pip install "
-            "nvidia-modelopt"
-        ),
-    ] = None
-    modelopt_checkpoint_restore_path: A[
-        Optional[str],
-        (
-            "Path to restore a previously saved ModelOpt quantized checkpoint. "
-            "If provided, the quantization process will be skipped and the model "
-            "will be loaded from this checkpoint."
-        ),
-    ] = None
-    modelopt_checkpoint_save_path: A[
-        Optional[str],
-        (
-            "Path to save the ModelOpt quantized checkpoint after quantization. "
-            "This allows reusing the quantized model in future runs."
-        ),
-    ] = None
-    modelopt_export_path: A[
-        Optional[str],
-        (
-            "Path to export the quantized model in HuggingFace format after "
-            "ModelOpt quantization. The exported model can then be used directly "
-            "with SGLang for inference. If not provided, the model will not be "
-            "exported."
-        ),
-    ] = None
-    quantize_and_serve: A[
-        bool,
-        (
-            "Quantize the model with ModelOpt and immediately serve it without "
-            "exporting. This is useful for development and prototyping. For "
-            "production, it's recommended to use separate quantization and "
-            "deployment steps."
-        ),
-    ] = False
     rl_quant_profile: A[
         Optional[str],
         "Path to the FlashRL quantization profile. Required when using --load-format flash_rl.",

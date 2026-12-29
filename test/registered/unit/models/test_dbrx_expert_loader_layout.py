@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.layers.linear import ReplicatedLinear
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.models.dbrx import DbrxExperts
 from sglang.srt.runtime_context import SpawnRanks, get_parallel, publish, reset_context
 from sglang.srt.server_args import ServerArgs

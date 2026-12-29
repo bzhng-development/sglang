@@ -87,7 +87,9 @@ def attn_block_scope(
 @contextlib.contextmanager
 def _scope(plan: _Plan):
     global _ACTIVE
-    from sglang.srt.layers.quantization.fp8_utils import bpreshuffle_gemm_override
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+        bpreshuffle_gemm_override,
+    )
 
     prev, _ACTIVE = _ACTIVE, plan
     try:
@@ -101,8 +103,10 @@ def _scope(plan: _Plan):
 
 
 def _make_plan(attn, x: torch.Tensor, forward_batch: ForwardBatch) -> Optional[_Plan]:
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+        _use_aiter_bpreshuffle_gfx95,
+    )
     from sglang.srt.layers.cp.utils import is_cp_active
-    from sglang.srt.layers.quantization.fp8_utils import _use_aiter_bpreshuffle_gfx95
 
     mode = forward_batch.forward_mode
     verify = mode.is_target_verify()
@@ -163,7 +167,9 @@ def _q_front(attn, rows: int) -> Optional[_QFront]:
         and not attn._q_lora_quant_e8m0(with_indexer=True)
     ):
         return None
-    from sglang.srt.layers.quantization.fp8_utils import _use_aiter_bpreshuffle_gfx95
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+        _use_aiter_bpreshuffle_gfx95,
+    )
 
     return _QFront(
         weight_ptr=attn.wqkv_a.weight.data_ptr(),
@@ -294,7 +300,7 @@ def take_q_norm_quant(
         return None
     _, q_normed, q_fp8, q_scale = stash
     if qf.transpose_scale:
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
             view_aiter_fused_rms_transposed_fp8_scale,
         )
 

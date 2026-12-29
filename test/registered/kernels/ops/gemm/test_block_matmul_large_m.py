@@ -7,7 +7,7 @@ import torch
 import triton
 
 from sglang.kernels.ops.gemm.fp8_kernel import w8a8_block_fp8_matmul_triton
-from sglang.srt.layers.quantization.int8_utils import apply_w8a8_block_int8_linear
+from sglang.srt.layers.quantization.ops.int8 import apply_w8a8_block_int8_linear
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.test_utils import CustomTestCase
 

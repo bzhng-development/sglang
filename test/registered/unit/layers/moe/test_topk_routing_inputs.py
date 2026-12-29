@@ -32,7 +32,7 @@ from sglang.srt.layers.moe.utils import (
     MoeRunnerBackend,
     initialize_moe_config,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_context import (
     ForwardContext,

@@ -462,7 +462,7 @@ def _build_stacked_wkv_weight(
             )
             return _StackedWkvWeight(weight=weight, fp8_scale=None, mxfp8_scale=scale)
         if wkv_linears[0].weight_scale_inv.dtype == torch.int32:
-            from sglang.srt.layers.quantization.fp8_utils import (
+            from sglang.srt.layers.quantization.ops.ue8m0 import (
                 inverse_transform_scale_ue8m0,
                 transform_scale_ue8m0,
             )

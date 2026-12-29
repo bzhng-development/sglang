@@ -9,10 +9,10 @@ from sglang.srt.layers.moe import MoeRunnerBackend
 from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
-from sglang.srt.layers.quantization import moe_wna16
-from sglang.srt.layers.quantization.awq import AWQXPUConfig
-from sglang.srt.layers.quantization.gptq import GPTQXPUConfig
-from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Method
+from sglang.srt.layers.quantization.awq.config import AWQXPUConfig
+from sglang.srt.layers.quantization.gptq.config import GPTQXPUConfig
+from sglang.srt.layers.quantization.wna16 import moe as moe_wna16
+from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Method
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import is_xpu
 from sglang.test.ci.ci_register import register_xpu_ci

@@ -13,7 +13,7 @@ from sglang.multimodal_gen.runtime.layers.lora.linear import (
     _compute_lora_delta,
     wrap_with_lora_layer,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only import (
     WeightOnlyFP8Linear,
 )
 from sglang.multimodal_gen.runtime.managers.forward_context import set_forward_context

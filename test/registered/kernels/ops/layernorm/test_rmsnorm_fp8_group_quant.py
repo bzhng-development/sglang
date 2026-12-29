@@ -19,7 +19,7 @@ from sglang.srt.layers.layer_boundary.residual.add_norm import (
     PLAIN_ADD,
 )
 from sglang.srt.layers.layernorm import GemmaRMSNorm, RMSNorm
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_block import (
     _deepgemm_packed_input_valid,
     deepgemm_w8a8_block_fp8_linear_with_fallback,
 )
@@ -161,7 +161,7 @@ class TestRMSNormFP8GroupQuant(CustomTestCase):
     def test_deepgemm_consumption_and_cuda_graph_replay(self):
         """Packed output must satisfy DeepGEMM contracts and match through GEMM + graph replay."""
         from sglang.srt.layers.linear import ColumnParallelLinear
-        from sglang.srt.layers.quantization.fp8 import Fp8Config
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
         from sglang.srt.model_loader.utils import set_default_torch_dtype
         from sglang.test.layer_ut_utils import init_single_process_dist
 

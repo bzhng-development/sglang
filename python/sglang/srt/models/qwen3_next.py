@@ -47,7 +47,9 @@ from sglang.srt.layers.logits_processor import LogitsProcessor
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 from sglang.srt.layers.moe.utils import get_num_fused_shared_experts
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.utils import validate_quant_param_compatibility
+from sglang.srt.layers.quantization.wna16.dynamic import (
+    validate_quant_param_compatibility,
+)
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.radix_linear_attention import RadixLinearAttention
 from sglang.srt.layers.rotary_embedding import RotaryEmbedding, get_rope

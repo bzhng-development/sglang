@@ -11,7 +11,7 @@ from sglang.srt.constants import GPU_MEMORY_TYPE_WEIGHTS
 from sglang.srt.hardware_backend.npu.dsv4 import engram_host_uva
 from sglang.srt.layers.engram import EngramEmbedding, _e8m0_to_float
 from sglang.srt.layers.offloader import create_offloader
-from sglang.srt.layers.quantization.modelslim.engram import table_dtype
+from sglang.srt.layers.quantization.modelslim.engram_weights import table_dtype
 from sglang.srt.managers.scheduler_components.weight_updater import (
     _export_static_state,
     _import_static_state,

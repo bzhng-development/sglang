@@ -18,7 +18,7 @@ from unittest.mock import patch
 import torch
 import torch.nn.functional as F
 
-import sglang.srt.layers.quantization.unquant as unquant
+import sglang.srt.layers.quantization.dense.bf16 as unquant
 from sglang.srt.layers.linear import ReplicatedLinear
 from sglang.test.test_utils import CustomTestCase
 

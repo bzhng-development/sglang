@@ -54,7 +54,7 @@ try:
         create_communication,
     )
 
-    from sglang.srt.layers.quantization.fp4_utils import fp4_quantize
+    from sglang.srt.layers.quantization.ops.fp4_dispatch import fp4_quantize
 
     use_flashinfer = True
 except ImportError:
@@ -405,7 +405,7 @@ class FlashinferDispatcher(BaseDispatcher):
             if x.shape[0] > 0:
                 from flashinfer import mxfp8_quantize
 
-                from sglang.srt.layers.quantization.batch_invariant_quant import (
+                from sglang.srt.layers.quantization.ops.batch_invariant import (
                     use_flashinfer_bi_quantizers,
                 )
 

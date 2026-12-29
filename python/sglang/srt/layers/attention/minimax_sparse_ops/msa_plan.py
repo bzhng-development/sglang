@@ -889,7 +889,7 @@ class MSAV1PrefillPlan:
             cls._validate_global_scale_contract(global_scale)
             return _dequantize_nvfp4_to_fp8(packed, scales)
 
-        from sglang.srt.layers.quantization.kvfp4_tensor import NVFP4KVQuantizeUtil
+        from sglang.srt.layers.quantization.kv.packing import NVFP4KVQuantizeUtil
 
         return NVFP4KVQuantizeUtil.dequantize(
             packed,

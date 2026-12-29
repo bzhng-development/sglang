@@ -198,7 +198,7 @@ class TestDualGemm(CustomTestCase):
         torch.testing.assert_close(actual, expected, rtol=2e-2, atol=2.5e-1)
 
     def test_fp8_handoff_skips_down_quantization(self):
-        from sglang.srt.layers.quantization.fp8 import Fp8Config
+        from sglang.srt.layers.quantization.fp8.config import Fp8Config
 
         mlp, generator = _make_llama_mlp(Fp8Config())
         for projection in (mlp.gate_up_proj, mlp.down_proj):
@@ -218,7 +218,7 @@ class TestDualGemm(CustomTestCase):
                 DualGemmQuantMode.DYNAMIC_PER_TOKEN,
             )
             with patch(
-                "sglang.srt.layers.quantization.fp8_utils.sglang_per_token_quant_fp8",
+                "sglang.srt.layers.quantization.ops.fp8_linear.sglang_per_token_quant_fp8",
                 side_effect=AssertionError("down projection requantized its input"),
             ):
                 actual = mlp(x)
@@ -226,7 +226,7 @@ class TestDualGemm(CustomTestCase):
         torch.testing.assert_close(actual, expected, rtol=1e-1, atol=5e-1)
 
     def test_static_fp8_handoff_skips_down_quantization(self):
-        from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+        from sglang.srt.layers.quantization.compressed_tensors.config import (
             CompressedTensorsConfig,
         )
 
@@ -291,11 +291,11 @@ class TestDualGemm(CustomTestCase):
                     side_effect=AssertionError("MLP requantized its input"),
                 ),
                 patch(
-                    "sglang.srt.layers.quantization.fp8_utils.static_quant_fp8",
+                    "sglang.srt.layers.quantization.ops.fp8_linear.static_quant_fp8",
                     side_effect=AssertionError("down projection requantized its input"),
                 ),
                 patch(
-                    "sglang.srt.layers.quantization.fp8_utils._apply_fallback_scaled_mm",
+                    "sglang.srt.layers.quantization.ops.fp8_linear._apply_fallback_scaled_mm",
                     side_effect=AssertionError(
                         "down projection used the unfused scaling fallback"
                     ),

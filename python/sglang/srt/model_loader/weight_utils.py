@@ -34,7 +34,6 @@ from typing import (
 
 import filelock
 import huggingface_hub.constants
-import numpy as np
 import safetensors.torch
 import torch
 from huggingface_hub import (
@@ -51,40 +50,21 @@ from sglang.srt.beam_search.trie_config import TRIE_OUTPUT_HEAD_FILENAME
 from sglang.srt.configs.load_config import (
     _DEFAULT_LOAD_GROUP,
     LoadConfig,
-    LoadFormat,
     LoadGroup,
 )
-from sglang.srt.configs.model_config import (
-    REQUANTIZATION_METHODS,
-    ModelConfig,
-    is_qwen3_5_mtp_draft,
-)
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptFp4Config,
-    ModelOptFp8Config,
-    ModelOptMixedPrecisionConfig,
-)
-from sglang.srt.layers.quantization.registry import config_type
-from sglang.srt.model_loader.checkpoint_quantization import (
-    resolve_checkpoint_quant_spec,
-)
 from sglang.srt.model_loader.ci_weight_validation import (
     _raise_if_read_only_cache,
     ci_download_with_validation_and_retry,
     ci_validate_and_cleanup_local_snapshot,
 )
-from sglang.srt.model_loader.utils import _is_moe_model
 from sglang.srt.platforms import current_platform
-from sglang.srt.runtime_context import get_parallel, get_spec
+from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import (
     BAR_FORMAT,
     find_local_repo_dir,
     is_cpu,
     is_cuda_alike,
-    is_hip,
     is_xpu,
     log_info_on_rank0,
     print_warning_once,
@@ -224,66 +204,6 @@ class DisabledTqdm(tqdm):
         super().__init__(*args, **kwargs)
 
 
-def _resolve_explicit_draft_quant_config(
-    model_config: ModelConfig,
-    quant_config: QuantizationConfig,
-) -> QuantizationConfig:
-    if not (
-        model_config.is_draft_model and model_config.is_draft_quantization_explicit
-    ):
-        return quant_config
-
-    if model_config.quantization == "modelopt_fp4" and (
-        isinstance(quant_config, ModelOptFp4Config)
-        and quant_config.is_checkpoint_nvfp4_serialized
-        and quant_config.is_layer_excluded("mtp.layers.0.mlp.experts")
-    ):
-        return ModelOptFp4Config.for_online_weight_quantization(
-            quant_config.packed_modules_mapping
-        )
-
-    # MIXED_PRECISION exports can ship block-FP8 MTP experts; they resolve to
-    # modelopt_mixed, so read the requested draft quantization from the spec args.
-    if (
-        isinstance(quant_config, ModelOptMixedPrecisionConfig)
-        and get_spec().speculative_draft_model_quantization == "modelopt_fp4"
-    ):
-        quant_config.convert_block_fp8_experts_to_nvfp4()
-
-    return quant_config
-
-
-def _quark_draft_online_quant_config(
-    model_config: ModelConfig, hf_quant_config: dict
-) -> Optional[QuantizationConfig]:
-    """Explicit ``--speculative-draft-model-quantization quark_mxfp4`` on a Quark
-    checkpoint whose MTP/NextN draft experts were exported in bf16 (listed under
-    ``exclude``): quantize the draft's routed experts online to MXFP4 instead of
-    running them through the bf16 MoE path. Only the draft model is affected; the
-    target model keeps its serialized Quark scheme."""
-    if not (
-        model_config.is_draft_model
-        and model_config.is_draft_quantization_explicit
-        and model_config.quantization == "quark_mxfp4"
-        and hf_quant_config.get("quant_method") == "quark"
-        # ROCm + Qwen3.5 MTP draft only (validated combination); anything else is
-        # left exactly as before.
-        and is_hip()
-        and is_qwen3_5_mtp_draft(model_config.hf_config)
-    ):
-        return None
-    excluded = hf_quant_config.get("exclude") or []
-    if not any(str(name).startswith("mtp.layers.0.mlp.experts") for name in excluded):
-        return None
-    from sglang.srt.layers.quantization.quark.quark import QuarkConfig
-
-    logger.info(
-        "Draft MTP experts are unquantized in the Quark checkpoint; "
-        "quantizing them online to MXFP4 (quark_mxfp4) for the draft model."
-    )
-    return QuarkConfig(online_scheme="quark_mxfp4", hf_config=model_config.hf_config)
-
-
 def _read_safetensors_header_keys(path: str) -> Set[str]:
     with open(path, "rb") as f:
         header_len_bytes = f.read(8)
@@ -400,264 +320,6 @@ def inspect_safetensors_tensor_names(
             e,
         )
     return None
-
-
-def _maybe_attach_checkpoint_tensor_names(
-    quant_config: Optional[QuantizationConfig],
-    model_config: ModelConfig,
-    load_config: LoadConfig,
-    local_folder: Optional[str] = None,
-) -> None:
-    if (
-        quant_config is None
-        or not hasattr(quant_config, "set_checkpoint_tensor_names")
-        or not getattr(quant_config, "uses_checkpoint_tensor_manifest", True)
-    ):
-        return
-    local_files_only = (
-        huggingface_hub.constants.HF_HUB_OFFLINE
-        or load_config.load_format == LoadFormat.DUMMY
-    )
-    tensor_names = inspect_safetensors_tensor_names(
-        model_config.model_path,
-        revision=model_config.revision,
-        cache_dir=load_config.download_dir,
-        local_files_only=local_files_only,
-        local_folder=local_folder,
-    )
-    if tensor_names is not None:
-        quant_config.set_checkpoint_tensor_names(tensor_names)
-
-
-def _modelopt_quant_section(config: dict) -> dict:
-    """Return ModelOpt quant settings from nested or flat ``hf_quant_config.json``.
-
-    Nested LLM format::
-
-        {"quantization": {"quant_algo": "FP8", "exclude_modules": [...]}}
-
-    Flat format (``config.json`` ``quantization_config`` / Cosmos3-style exports)::
-
-        {"quant_algo": "FP8", "ignore": [...], "quant_method": "modelopt", ...}
-    """
-    quantization = config.get("quantization")
-    if isinstance(quantization, dict):
-        return quantization
-    return config
-
-
-def get_quant_config(
-    model_config: ModelConfig,
-    load_config: LoadConfig,
-    packed_modules_mapping: Dict[str, List[str]],
-    remap_prefix: Dict[str, str] | None = None,
-) -> QuantizationConfig:
-    quant_config = _get_quant_config(
-        model_config, load_config, packed_modules_mapping, remap_prefix
-    )
-    if getattr(quant_config, "is_nvfp4_online", False):
-        quant_config.set_quantize_dense_linears(
-            not _is_moe_model(model_config, model_config.hf_config.architectures)
-        )
-    return quant_config
-
-
-def _get_quant_config(
-    model_config: ModelConfig,
-    load_config: LoadConfig,
-    packed_modules_mapping: Dict[str, List[str]],
-    remap_prefix: Dict[str, str] | None = None,
-) -> QuantizationConfig:
-    quant_cls = config_type(model_config.quantization)
-
-    # GGUF doesn't have config file
-    if model_config.quantization == "gguf":
-        return quant_cls.from_config({})
-
-    checkpoint_quant_spec = resolve_checkpoint_quant_spec(model_config.hf_config)
-    hf_quant_config = (
-        checkpoint_quant_spec.config if checkpoint_quant_spec is not None else None
-    )
-    if hf_quant_config is not None:
-        # ModelOpt can put the layer map or KV-cache settings in the sidecar.
-        modelopt_mixed_config_incomplete = (
-            model_config.quantization == "modelopt_mixed"
-            and (
-                "quantized_layers" not in hf_quant_config
-                or (
-                    "kv_cache_quant_algo" not in hf_quant_config
-                    and "kv_cache_scheme" not in hf_quant_config
-                )
-            )
-        )
-        # Backend-only ModelSlim metadata has its per-layer descriptions in
-        # quant_model_description.json rather than config.json.
-        modelslim_config_incomplete = model_config.quantization == "modelslim" and not (
-            hf_quant_config.keys() - {"quant_method"}
-        )
-        if not (modelopt_mixed_config_incomplete or modelslim_config_incomplete):
-            hf_quant_config["packed_modules_mapping"] = packed_modules_mapping
-            hf_quant_config["hf_config"] = model_config.hf_config
-
-            # This is only used by quantization methods that support requantization (e.g. from nvfp4/fp8 to mxfp4).
-            if model_config.quantization in REQUANTIZATION_METHODS:
-                hf_quant_config["requantization_method"] = model_config.quantization
-            draft_online = _quark_draft_online_quant_config(
-                model_config, hf_quant_config
-            )
-            if draft_online is not None:
-                return draft_online
-            quant_config = _resolve_explicit_draft_quant_config(
-                model_config, quant_cls.from_config(hf_quant_config)
-            )
-            _maybe_attach_checkpoint_tensor_names(
-                quant_config, model_config, load_config
-            )
-            return quant_config
-
-    # In case of bitsandbytes/QLoRA, get quant config from the adapter model.
-    if model_config.quantization == "bitsandbytes":
-        if (
-            not load_config.model_loader_extra_config
-            or "qlora_adapter_name_or_path" not in load_config.model_loader_extra_config
-        ):
-            return quant_cls.from_config({"adapter_name_or_path": ""})
-        model_name_or_path = load_config.model_loader_extra_config[
-            "qlora_adapter_name_or_path"
-        ]
-    else:
-        model_name_or_path = model_config.model_path
-
-    is_local = os.path.isdir(model_name_or_path)
-    if not is_local:
-        # Download the config files.
-        with get_lock(model_name_or_path, load_config.download_dir):
-            hf_folder = snapshot_download(
-                model_name_or_path,
-                revision=model_config.revision,
-                allow_patterns="*.json",
-                cache_dir=load_config.download_dir,
-                local_files_only=huggingface_hub.constants.HF_HUB_OFFLINE,
-                tqdm_class=DisabledTqdm,
-            )
-    else:
-        hf_folder = model_name_or_path
-
-    possible_config_filenames = quant_cls.get_config_filenames()
-
-    # If the quantization config is not found, use the default config.
-    # TODO: standardize the handling of online quantization with custom handlenames (mxfp8, quark_mxfp4, etc.)
-    if not possible_config_filenames:
-        if model_config.quantization == "mxfp8":
-            if not issubclass(quant_cls, Fp8Config):
-                quant_cls = Fp8Config
-            return quant_cls(use_mxfp8=True, is_checkpoint_fp8_serialized=False)
-        if model_config.quantization == "quark_mxfp4":
-            # Some ModelOpt NVFP4 checkpoints store quant metadata only in
-            # hf_quant_config.json; others duplicate it in config.json. Read
-            # hf_quant_config.json first when present and FP4-typed.
-            modelopt_quant_path = os.path.join(hf_folder, "hf_quant_config.json")
-            if os.path.isfile(modelopt_quant_path):
-                with open(modelopt_quant_path) as f:
-                    raw_quant_config = json.load(f)
-                source_quant = raw_quant_config.get("quantization", raw_quant_config)
-                if "FP4" in (source_quant.get("quant_algo") or "").upper():
-                    flat_quant_config = dict(source_quant)
-                    flat_quant_config["quant_method"] = (
-                        raw_quant_config.get("producer", {}).get("name") or "modelopt"
-                    )
-                    flat_quant_config["requantization_method"] = (
-                        model_config.quantization
-                    )
-                    flat_quant_config["packed_modules_mapping"] = packed_modules_mapping
-                    flat_quant_config["hf_config"] = model_config.hf_config
-                    return quant_cls.from_config(flat_quant_config)
-            return quant_cls(
-                online_scheme=model_config.quantization,
-                hf_config=model_config.hf_config,
-            )
-        if model_config.quantization == "nvfp4_online":
-            return quant_cls(packed_modules_mapping=packed_modules_mapping)
-        return quant_cls()
-
-    config_files = glob.glob(os.path.join(glob.escape(hf_folder), "*.json"))
-
-    quant_config_files = [
-        f for f in config_files if any(f.endswith(x) for x in possible_config_filenames)
-    ]
-    if len(quant_config_files) == 0:
-        if (
-            model_config.quantization == "modelopt_mixed"
-            and hf_quant_config is not None
-            and hf_quant_config.get("quantized_layers")
-        ):
-            # An inline-only export may leave the KV cache unquantized.
-            hf_quant_config["packed_modules_mapping"] = packed_modules_mapping
-            return _resolve_explicit_draft_quant_config(
-                model_config, quant_cls.from_config(hf_quant_config)
-            )
-        if model_config.quantization == "modelopt_fp4":
-            # Without serialized metadata, quantize MoE expert weights online;
-            # leave dense layers in source precision.
-            if not issubclass(quant_cls, ModelOptFp4Config):
-                quant_cls = ModelOptFp4Config
-            return quant_cls.for_online_weight_quantization(packed_modules_mapping)
-        raise ValueError(f"Cannot find the config file for {model_config.quantization}")
-    if len(quant_config_files) > 1:
-        raise ValueError(
-            f"Found multiple config files for {model_config.quantization}: "
-            f"{quant_config_files}"
-        )
-
-    quant_config_file = quant_config_files[0]
-    with open(quant_config_file) as f:
-        config = json.load(f)
-        quant_section = _modelopt_quant_section(config)
-        if remap_prefix is not None:
-            # Nested configs use ``exclude_modules``; flat ModelOpt exports use ``ignore``.
-            exclude_key = (
-                "exclude_modules" if "exclude_modules" in quant_section else "ignore"
-            )
-            if exclude_key in quant_section:
-                quant_section[exclude_key] = [
-                    replace_prefix(key, remap_prefix)
-                    for key in quant_section[exclude_key]
-                ]
-        config["packed_modules_mapping"] = packed_modules_mapping
-        if getattr(quant_cls, "needs_hf_config_for_sidecar", False):
-            config["hf_config"] = model_config.hf_config
-
-        if model_config.quantization == "bitsandbytes":
-            config["adapter_name_or_path"] = model_name_or_path
-        elif model_config.quantization.startswith("modelopt") and (
-            config.get("producer", {}).get("name", "").startswith("modelopt")
-        ):
-            quant_algo = quant_section.get("quant_algo")
-            if quant_algo is None:
-                # (yizhang2077) workaround for nvidia/Llama-4-Maverick-17B-128E-Eagle3
-                if model_config.hf_config.architectures[0] != "LlamaForCausalLMEagle3":
-                    raise ValueError(
-                        f"Invalid quant_config, quantization method: {model_config.quantization},"
-                        f"hf architectures: {model_config.hf_config.architectures[0]}. "
-                    )
-                return None
-            elif quant_algo == "FP8" or model_config.quantization == "modelopt_fp8":
-                if not issubclass(quant_cls, ModelOptFp8Config):
-                    quant_cls = ModelOptFp8Config
-                return quant_cls.from_config(config)
-            elif "FP4" in quant_algo:
-                if not issubclass(quant_cls, ModelOptFp4Config):
-                    quant_cls = ModelOptFp4Config
-                return _resolve_explicit_draft_quant_config(
-                    model_config, quant_cls.from_config(config)
-                )
-        quant_config = _resolve_explicit_draft_quant_config(
-            model_config, quant_cls.from_config(config)
-        )
-        _maybe_attach_checkpoint_tensor_names(
-            quant_config, model_config, load_config, local_folder=hf_folder
-        )
-        return quant_config
 
 
 def _check_index_files_exist(
@@ -1160,55 +822,6 @@ def filter_files_not_needed_for_inference(hf_weights_files: List[str]) -> List[s
         f for f in hf_weights_files if not any(f.endswith(x) for x in blacklist)
     ]
     return hf_weights_files
-
-
-def np_cache_weights_iterator(
-    model_name_or_path: str,
-    cache_dir: Optional[str],
-    hf_folder: str,
-    hf_weights_files: List[str],
-) -> Generator[Tuple[str, torch.Tensor], None, None]:
-    """Iterate over the weights in the model np files.
-
-    Will dump the model weights to numpy files if they are not already dumped.
-    """
-    enable_tqdm = (
-        not torch.distributed.is_initialized() or torch.distributed.get_rank() == 0
-    )
-    # Convert the model weights from torch tensors to numpy arrays for
-    # faster loading.
-    np_folder = os.path.join(hf_folder, "np")
-    os.makedirs(np_folder, exist_ok=True)
-    weight_names_file = os.path.join(np_folder, "weight_names.json")
-    # Use file lock to prevent multiple processes from
-    # dumping the same model weights to numpy at the same time.
-    with get_lock(model_name_or_path, cache_dir):
-        if not os.path.exists(weight_names_file):
-            weight_names: List[str] = []
-            for bin_file in tqdm(
-                hf_weights_files,
-                desc="Loading np_cache checkpoint shards",
-                disable=not enable_tqdm,
-                bar_format=BAR_FORMAT,
-                position=tqdm._get_free_pos(),
-            ):
-                state = torch.load(bin_file, map_location="cpu", weights_only=True)
-                for name, param in state.items():
-                    param_path = os.path.join(np_folder, name)
-                    with open(param_path, "wb") as f:
-                        np.save(f, param.cpu().detach().numpy())
-                    weight_names.append(name)
-            with open(weight_names_file, "w") as f:
-                json.dump(weight_names, f)
-
-    with open(weight_names_file) as f:
-        weight_names = json.load(f)
-
-    for name in weight_names:
-        param_path = os.path.join(np_folder, name)
-        with open(param_path, "rb") as f:
-            param = np.load(f)
-        yield name, torch.from_numpy(param)
 
 
 _PREFETCH_RAM_THRESHOLD_PCT = 90

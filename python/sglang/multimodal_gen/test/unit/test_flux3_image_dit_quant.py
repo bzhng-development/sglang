@@ -16,21 +16,25 @@ from safetensors.torch import save_file
 
 from sglang.multimodal_gen.runtime.layers import linear
 from sglang.multimodal_gen.runtime.layers.linear import UnquantizedLinearMethod
-from sglang.multimodal_gen.runtime.layers.quantization import flux3_prims_ts
-from sglang.multimodal_gen.runtime.layers.quantization.flux3_prims_ts import (
-    Flux3Fp8LinearMethod,
-    Flux3ModelOptFp4Config,
-    Flux3PrimsTsRole,
-    Flux3RowwiseFp8Config,
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.rowwise import (
+    RowwiseFp8Config,
 )
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp4Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
     _linear_nvfp4_scales_to_tma,
     _rebase_partition_weight_scales,
     _swizzled_nvfp4_scales_to_linear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.rowwise_fp8 import (
-    RowwiseFp8Config,
+from sglang.multimodal_gen.runtime.layers.quantization.precision import (
+    flux3 as flux3_prims_ts,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.precision.flux3 import (
+    Flux3Fp8LinearMethod,
+    Flux3ModelOptFp4Config,
+    Flux3PrimsTsRole,
+    Flux3RowwiseFp8Config,
 )
 from sglang.multimodal_gen.runtime.pipelines.flux3_image_weights import (
     build_flux3_image_fp8r_quant_config,

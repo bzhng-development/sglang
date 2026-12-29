@@ -343,11 +343,13 @@ def _runs_sgl_kernel_xpu(base_method) -> bool:
 
     if accelerator_type() != "xpu":
         return False
+    from sglang.srt.hardware_backend.xpu.quantization.fp8_scaled_mm import (
+        can_use_xpu_fp8_moe,
+    )
     from sglang.srt.layers.moe.utils import get_moe_runner_backend
-    from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
-    from sglang.srt.layers.quantization.fp8_utils import can_use_xpu_fp8_moe
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
-    from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+    from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
     if isinstance(base_method, Mxfp4MoEMethod):
         return True

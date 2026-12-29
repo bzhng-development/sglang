@@ -767,7 +767,7 @@ class DefaultPoolConfigurator(MemoryPoolConfigurator):
             cell_size = kv_row_elements * effective_num_layers * kv_size
 
             if is_float4_e2m1fn_x2(kv_cache_dtype):
-                from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
+                from sglang.srt.layers.quantization.kv.method import (
                     get_kv_cache_quant_method,
                     resolve_kv_cache_quant,
                 )

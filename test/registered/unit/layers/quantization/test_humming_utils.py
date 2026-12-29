@@ -15,7 +15,9 @@ maybe_stub_sgl_kernel()
 from humming import dtypes  # noqa: E402
 from humming.config import InputQuantizationMode  # noqa: E402
 
-from sglang.srt.layers.quantization import humming_utils  # noqa: E402
+from sglang.srt.layers.quantization.humming import (  # noqa: E402
+    dispatch as humming_utils,
+)
 
 register_cpu_ci(est_time=3, suite="base-a-test-cpu")
 

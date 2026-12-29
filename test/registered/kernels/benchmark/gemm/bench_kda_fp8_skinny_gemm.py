@@ -12,7 +12,7 @@ from sglang.kernels.kda_kernels.sm120_fp8_skinny_gemm_sm120 import (
 )
 from sglang.kernels.ops.gemm.sm120_fp8_gemv import sm120_fp8_gemv
 from sglang.kernels.ops.quantization.fp8_kernel import static_quant_fp8
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_linear import (
     apply_fp8_linear,
     apply_fp8_linear_bmm_flashinfer,
 )

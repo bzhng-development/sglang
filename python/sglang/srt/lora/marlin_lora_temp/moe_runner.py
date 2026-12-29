@@ -34,7 +34,7 @@ if _is_cuda:
     from sglang.srt.layers.moe.fused_moe_triton.fused_marlin_moe import (
         get_scalar_type,
     )
-    from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
+    from sglang.srt.layers.quantization.marlin.utils import marlin_make_workspace
     from sglang.srt.lora.marlin_lora_temp.activation import silu_and_mul_add_delta
     from sglang.srt.lora.marlin_lora_temp.direct_decode import (
         direct_decode_down_shrink,

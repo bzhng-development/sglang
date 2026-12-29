@@ -11,10 +11,8 @@ import torch
 from sglang.srt.configs.nemotron_decision import nemotron_decision_state_end_token_id
 from sglang.srt.environ import envs
 from sglang.srt.layers.linear import LinearBase
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptFp8LinearMethod,
-    ModelOptMixedPrecisionConfig,
-)
+from sglang.srt.layers.quantization.modelopt.fp8 import ModelOptFp8LinearMethod
+from sglang.srt.layers.quantization.modelopt.mixed import ModelOptMixedPrecisionConfig
 from sglang.srt.layers.radix_attention import AttentionType, RadixAttention
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.model_loader.auto_loader import WeightsMapper

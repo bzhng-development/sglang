@@ -120,10 +120,12 @@ def test_experts_load_in_mfma_order(monkeypatch, precision, tokens, aiter):
     from types import SimpleNamespace
 
     from sglang.kernels.ops.moe import inkling2_experts_hip as experts_hip
-    from sglang.srt.layers.quantization.inkling2 import Inkling2QuantConfig
     from sglang.srt.model_loader.utils import set_default_torch_dtype
     from sglang.srt.models.inkling_common import inkling2_moe as moe
     from sglang.srt.models.inkling_common import inkling2_moe_aiter
+    from sglang.srt.models.inkling_common.quantization.inkling2 import (
+        Inkling2QuantConfig,
+    )
     from sglang.test.inkling2_test_utils import precision_group
 
     if not experts_hip.MFMA_ORDER:

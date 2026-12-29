@@ -385,7 +385,7 @@ with one E4M3 scale per 16 inputs and one FP32 scale per layer, and each call
 quantizes its activation the same way before the FlashInfer FP4 GEMM. On
 B200/B300 and GB200/GB300 (SM100/SM103) the activation gets one FP32 scale per
 token, computed with the quantization in one kernel, and weights are rounded
-with the 4-over-6 MSE search, as in SRT's `nvfp4_online`. On RTX PRO 6000
+with the 4-over-6 MSE search, as in SRT's `nvfp4`. On RTX PRO 6000
 Blackwell, RTX 50 series and DGX Spark (SM12x), whose FP4 GEMMs take one
 activation scale, each call uses one scale from the activation's absolute
 maximum.

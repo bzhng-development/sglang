@@ -35,7 +35,7 @@ from sglang.multimodal_gen.configs.sample.lora import parse_lora_paths
 from sglang.multimodal_gen.configs.task_type import ModelTaskType
 from sglang.multimodal_gen.configs.utils import expand_path_fields
 from sglang.multimodal_gen.runtime.disaggregation.roles import RoleType
-from sglang.multimodal_gen.runtime.layers.quantization.configs.nunchaku_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.nunchaku.config import (
     NunchakuConfig,
 )
 from sglang.multimodal_gen.runtime.loader.utils import BYTES_PER_GB
@@ -3299,7 +3299,7 @@ class ServerArgs(DisaggServerArgsMixin):
                 "CC 10.0+; layers outside the transformer blocks, AdaLN "
                 "modulation and the first and last block stay in BF16). "
                 "Other methods "
-                "('modelopt', 'modelopt_fp8', 'modelopt_fp4', 'mxfp8', "
+                "('modelopt_fp8', 'modelopt_fp4', 'mxfp8', "
                 "'mxfp4_npu', 'modelslim') require a pre-quantized checkpoint. "
                 "Note: 'mxfp4', 'mxfp6' and 'a6w4' (MXFP6 activations by MXFP4 "
                 "weights) target ROCm + MI350+ (gfx95x); "
@@ -4010,11 +4010,11 @@ class ServerArgs(DisaggServerArgsMixin):
         )
 
     def _normalize_quantization_overrides(self) -> None:
-        from sglang.multimodal_gen.runtime.layers.quantization import (
-            MIXED_PRECISION_FORMATS,
-        )
-        from sglang.multimodal_gen.runtime.layers.quantization.mixed_precision import (
+        from sglang.multimodal_gen.runtime.layers.quantization.precision.mixed import (
             parse_precision_rules,
+        )
+        from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+            MIXED_PRECISION_FORMATS,
         )
 
         if not self.quantization_overrides:

@@ -2,19 +2,13 @@ from typing import Iterable, NamedTuple, Optional, Tuple
 
 import torch
 
-from sglang.srt.layers.quantization.fp8 import (
-    Fp8LinearMethod,
-    Fp8MoEMethod,
-    unshuffle_fp8_weight,
-)
-from sglang.srt.layers.quantization.fp8_utils import (
-    block_quant_dequant,
-    inverse_transform_scale_ue8m0,
-)
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptFp4LinearMethod,
-    ModelOptNvFp4FusedMoEMethod,
-)
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8.moe_weights import unshuffle_fp8_weight
+from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4LinearMethod
+from sglang.srt.layers.quantization.modelopt.fp4_moe import ModelOptNvFp4FusedMoEMethod
+from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
+from sglang.srt.layers.quantization.ops.ue8m0 import inverse_transform_scale_ue8m0
 
 # chunk to avoid too high GPU memory peak
 CHUNK_NUMEL = 64 * 1024 * 1024

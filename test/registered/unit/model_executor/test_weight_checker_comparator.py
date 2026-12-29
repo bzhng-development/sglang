@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.ue8m0 import (
     quant_weight_ue8m0,
     transform_scale_ue8m0,
 )
@@ -188,16 +188,14 @@ class TestSelectComparableWeight(CustomTestCase):
         self.assertIsNone(select_comparable_weight(None))
 
     def test_returns_none_for_raw_safe_method(self):
-        from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+        from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
         # unquantized / int4 / mxfp8 all route to raw (None).
         fake = UnquantizedLinearMethod.__new__(UnquantizedLinearMethod)
         self.assertIsNone(select_comparable_weight(fake))
 
     def test_raises_on_nvfp4(self):
-        from sglang.srt.layers.quantization.modelopt_quant import (
-            ModelOptFp4LinearMethod,
-        )
+        from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4LinearMethod
 
         # nvfp4 has no ComparableWeight yet -> must raise, not silently raw-compare.
         fake = ModelOptFp4LinearMethod.__new__(ModelOptFp4LinearMethod)

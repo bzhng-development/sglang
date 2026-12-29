@@ -21,6 +21,11 @@ from typing import Optional
 import torch
 import torch.nn as nn
 
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+    emit_transposed_bpreshuffle_scale,
+    materialize_bpreshuffle_fp8_scale_tuple,
+    view_aiter_fused_rms_transposed_fp8_scale_tuple,
+)
 from sglang.srt.layers.dp_attention import is_dp_attention_enabled
 from sglang.srt.layers.flashinfer_comm_fusion import (
     is_flashinfer_allreduce_unavailable,
@@ -33,11 +38,6 @@ from sglang.srt.layers.layer_boundary.adapters.attention import (
 )
 from sglang.srt.layers.layer_boundary.residual import LayerResidualOps
 from sglang.srt.layers.layernorm import GemmaRMSNorm, RMSNorm
-from sglang.srt.layers.quantization.fp8_utils import (
-    emit_transposed_bpreshuffle_scale,
-    materialize_bpreshuffle_fp8_scale_tuple,
-    view_aiter_fused_rms_transposed_fp8_scale_tuple,
-)
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_mode import ForwardMode
 from sglang.srt.runtime_context import get_exec, get_parallel, get_platform
@@ -71,10 +71,7 @@ if _use_aiter:
 
     if _is_gfx95_supported:
         from aiter.ops.triton.fused_fp8_quant import fused_rms_fp8_group_quant
-
-        from sglang.srt.layers.quantization.rocm_mxfp4_utils import (
-            fused_rms_mxfp4_quant,
-        )
+        from aiter.ops.triton.fused_mxfp4_quant import fused_rms_mxfp4_quant
 
 
 def _fused_rmsnorm_fp8_per_token_quant(

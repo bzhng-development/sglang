@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 
 from sglang.srt.layers.activation import SiluAndMul
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_wNa16 import (
+from sglang.srt.layers.quantization.compressed_tensors.wna16 import (
     CompressedTensorsWNA16,
 )
 from sglang.test.ci.ci_register import register_cuda_ci

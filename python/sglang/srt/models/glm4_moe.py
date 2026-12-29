@@ -72,7 +72,7 @@ from sglang.srt.layers.moe.utils import (
 )
 from sglang.srt.layers.qk_norm import apply_qk_norm
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.unquant import precompile_sm107_splitk_tactics
+from sglang.srt.layers.quantization.dense.bf16 import precompile_sm107_splitk_tactics
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.layers.utils import PPMissingLayer
@@ -780,7 +780,7 @@ class Glm4MoeDecoderLayer(nn.Module):
         if scheme is not None:
             from compressed_tensors.quantization import QuantizationStrategy
 
-            from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8 import (
+            from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
                 CompressedTensorsW8A8Fp8,
             )
 

@@ -21,7 +21,7 @@ Use this skill for the ModelOpt-to-SGLang PTQ bridge: quantize a diffusion DiT w
 ## Read First
 
 - NVIDIA ModelOpt: `examples/diffusers/README.md`, `examples/diffusers/quantization/quantize.py`, `examples/diffusers/quantization/config.py`.
-- SGLang runtime: `runtime/layers/quantization/modelopt/fp8.py`, `runtime/layers/quantization/modelopt/config.py`, `runtime/loader/quantization.py`, `runtime/loader/transformer_load_utils.py` (under `python/sglang/multimodal_gen/`).
+- SGLang runtime: `runtime/layers/quantization/modelopt/static_fp8.py`, `runtime/layers/quantization/modelopt/config.py`, `runtime/layers/quantization/modelopt/linear.py`, `runtime/loader/quantization.py`, `runtime/loader/transformer_load_utils.py` (under `python/sglang/multimodal_gen/`).
 - Helper tools:
   - [`build_modelopt_fp8_transformer.py`](../../../tools/build_modelopt_fp8_transformer.py)
   - [`build_modelopt_nvfp4_transformer.py`](../../../tools/build_modelopt_nvfp4_transformer.py)

@@ -30,7 +30,7 @@ def _mxfp8_moe_weights(e: int, n: int, k: int):
 
 def _mxfp8_marlin_experts(e: int, k: int, n: int):
     """Gated MXFP8 experts prepared for Marlin, with float32 w13 and w2 references."""
-    from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+    from sglang.srt.layers.quantization.marlin.fp8 import (
         prepare_moe_mxfp8_layer_for_marlin,
     )
 
@@ -151,11 +151,11 @@ def test_moe_wna16_marlin_gemm_mxfp8_scale_dtypes(m, dtype):
     activations only) and activation-dtype scales with the FP8 exponent bias
     folded in (Inkling2's repack) must both match the dequantized reference,
     and each other bitwise."""
-    from sglang.srt.layers.quantization.marlin_utils import marlin_permute_scales
-    from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+    from sglang.srt.layers.quantization.marlin.fp8 import (
         fp8_fused_exponent_bias_into_scales,
         prepare_moe_mxfp8_layer_for_marlin,
     )
+    from sglang.srt.layers.quantization.marlin.utils import marlin_permute_scales
 
     torch.manual_seed(0)
     e, topk, k, n = 8, 2, 256, 128

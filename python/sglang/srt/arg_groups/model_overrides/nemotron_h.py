@@ -36,7 +36,6 @@ def _nemotron_h_overrides(server_args: Any, hf_config: Any) -> dict:
     overrides: Dict[str, Any] = {}
 
     is_modelopt = model_config.quantization in [
-        "modelopt",
         "modelopt_fp8",
         "modelopt_fp4",
         "modelopt_mixed",
@@ -47,16 +46,7 @@ def _nemotron_h_overrides(server_args: Any, hf_config: Any) -> dict:
             model_config.hf_text_config if model_arch in _OMNI_ARCHS else hf_config
         )
         assert language_config.mlp_hidden_act == "relu2"
-        if model_config.quantization == "modelopt":
-            quant_algo = model_config.hf_config.quantization_config["quant_algo"]
-            if quant_algo == "MIXED_PRECISION":
-                quantization = "modelopt_mixed"
-            else:
-                quantization = (
-                    "modelopt_fp4" if quant_algo == "NVFP4" else "modelopt_fp8"
-                )
-        else:
-            quantization = model_config.quantization
+        quantization = model_config.quantization
         overrides["quantization"] = quantization
 
     uses_expert_remap = (

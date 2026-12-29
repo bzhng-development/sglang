@@ -12,9 +12,7 @@ import torch
 
 from sglang.srt.layers.attention.dsv4.hip_attn_block import attn_block_scope
 from sglang.srt.layers.moe import get_moe_a2a_backend
-from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
-    can_fuse_all_reduce,
-)
+from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import can_fuse_all_reduce
 from sglang.srt.models import deepseek_v4_mhc as mhc
 from sglang.srt.models.deepseek_common.amd import deepseek_v2_hip_moe as _hip_moe
 from sglang.srt.models.deepseek_common.amd.deepseek_v4_fused_mhc import (

@@ -215,10 +215,12 @@ def fp8_projection(cuda_device, monkeypatch):
 
     from sglang.kernels.ops.gemm import fused_a_gemm as dispatch
     from sglang.srt import runtime_context
-    from sglang.srt.layers.quantization import fp8, fp8_utils
+    from sglang.srt.layers.quantization.fp8 import config as fp8_config
+    from sglang.srt.layers.quantization.fp8 import linear as fp8_linear
+    from sglang.srt.layers.quantization.ops import fp8_dispatch as fp8_utils
 
     # Backend selection is unrelated to the stored-layout dispatch contract.
-    monkeypatch.setattr(fp8, "dispatch_w8a8_block_fp8_linear", lambda **kw: None)
+    monkeypatch.setattr(fp8_linear, "dispatch_w8a8_block_fp8_linear", lambda **kw: None)
     # Simulate a worker with a published execution config.
     monkeypatch.setattr(
         runtime_context.RuntimeContext,
@@ -241,8 +243,10 @@ def fp8_projection(cuda_device, monkeypatch):
     monkeypatch.setattr(
         dispatch, "_FP8_SMALL_M_SHAPES", dispatch._FP8_SMALL_M_SHAPES | {(144, 640)}
     )
-    method = fp8.Fp8LinearMethod(
-        fp8.Fp8Config(is_checkpoint_fp8_serialized=True, weight_block_size=[128, 128])
+    method = fp8_linear.Fp8LinearMethod(
+        fp8_config.Fp8Config(
+            is_checkpoint_fp8_serialized=True, weight_block_size=[128, 128]
+        )
     )
 
     class Projection(torch.nn.Module):
@@ -289,7 +293,7 @@ def test_fp8_small_m_eligible(fp8_projection, monkeypatch, case):
 
     from sglang.kernels.ops.gemm import fused_a_gemm as dispatch
     from sglang.srt import runtime_context
-    from sglang.srt.layers.quantization import fp8_utils
+    from sglang.srt.layers.quantization.ops import fp8_dispatch as fp8_utils
 
     block_size = [128, 128]
     if case == "non_cuda":

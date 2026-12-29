@@ -90,7 +90,7 @@ def fused_experts_fp8_sgl(
             assert quant_info.weight_block_k == 32
             from flashinfer import mxfp8_quantize
 
-            from sglang.srt.layers.quantization.batch_invariant_quant import (
+            from sglang.srt.layers.quantization.ops.batch_invariant import (
                 use_flashinfer_bi_quantizers,
             )
 

@@ -16,8 +16,8 @@ from sglang.srt.layers.moe.token_dispatcher.standard import (
 )
 from sglang.srt.layers.moe.topk import StandardTopKOutput, TopK
 from sglang.srt.layers.moe.utils import MoeA2ABackend, MoeRunnerBackend
-from sglang.srt.layers.quantization import gguf as gguf_runtime
-from sglang.srt.layers.quantization.gguf import (
+from sglang.srt.layers.quantization.gguf import gguf as gguf_runtime
+from sglang.srt.layers.quantization.gguf.gguf import (
     GGUFConfig,
     GGUFMoEMethod,
     fused_moe_gguf,

@@ -39,16 +39,16 @@ from sglang.srt.layers.linear import (
     ReplicatedLinear,
     RowParallelLinear,
 )
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
     CompressedTensorsLinearMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsW8A8Fp8,
-)
-from sglang.srt.layers.quantization.compressed_tensors.utils import (
+from sglang.srt.layers.quantization.compressed_tensors.matching import (
     check_equal_or_regex_match,
     should_ignore_layer,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8 import (
+    CompressedTensorsW8A8Fp8,
 )
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.layers.vocab_parallel_embedding import (

@@ -11,9 +11,7 @@ register_amd_ci(est_time=5, stage="base-b", runner_config="1-gpu-small-amd")
 import pytest
 import torch
 
-from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
-    _clamped_swiglu_oai,
-)
+from sglang.srt.layers.quantization.quark.w4a4_mxfp4_moe import _clamped_swiglu_oai
 
 
 def _reference(gate_up, inter, alpha, limit):

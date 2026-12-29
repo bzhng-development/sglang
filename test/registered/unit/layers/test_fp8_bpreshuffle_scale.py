@@ -2,7 +2,7 @@ import unittest
 
 import torch
 
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
     materialize_bpreshuffle_fp8_scale,
     view_aiter_fused_rms_transposed_fp8_scale,
 )

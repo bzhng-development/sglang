@@ -16,7 +16,7 @@ from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
 from sglang.srt.hardware_backend.npu.quantization.linear_utils import (
     process_npu_arch35_mxfp8_linear_weights,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
 
 
 class TestNPUW8A8BlockFP8Linear(CustomTestCase):

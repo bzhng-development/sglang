@@ -6,7 +6,7 @@ from torch import nn
 from transformers.models.qwen3_vl.configuration_qwen3_vl import Qwen3VLTextConfig
 
 from sglang.multimodal_gen.configs.models.encoders.qwen3vl import Qwen3VLArchConfig
-from sglang.multimodal_gen.runtime.layers.quantization.configs.quanto_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.quanto.config import (
     QuantoInt8Config,
 )
 from sglang.multimodal_gen.runtime.models.encoders.minimax_h3_qwen3vl import (

@@ -9,7 +9,7 @@ import torch
 
 from sglang.multimodal_gen.configs.models.dits.ltx_2_5 import LTX25Config
 from sglang.multimodal_gen.runtime.layers.linear import LinearBase
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import Fp8Config
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import Fp8Config
 from sglang.multimodal_gen.runtime.models.dits.ltx_2 import (
     LTX2VideoTransformer3DModel,
 )

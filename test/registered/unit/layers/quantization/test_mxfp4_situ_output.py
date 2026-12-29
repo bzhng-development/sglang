@@ -16,10 +16,6 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="requires 
 
 
 def test_situ_routed_moe_returns_published_output_buffer():
-    # Import mxfp4 before flashinfer_trtllm to avoid the pre-existing
-    # compressed_tensors circular import.
-    # isort: off
-    from sglang.srt.layers.quantization import mxfp4 as mxfp4_module
     from sglang.srt.layers.moe.moe_runner import (
         flashinfer_trtllm as flashinfer_trtllm_module,
     )
@@ -28,7 +24,7 @@ def test_situ_routed_moe_returns_published_output_buffer():
         FlashInferTrtllmGenMxfp4MoeQuantInfo,
         _fused_experts_flashinfer_mxfp4_sm100_trtllm_gen,
     )
-    # isort: on
+    from sglang.srt.layers.quantization.mxfp4 import moe as mxfp4_module
 
     tokens, hidden, top_k = 3, 128, 2
     x = torch.randn(tokens, hidden, dtype=torch.bfloat16, device="cuda")

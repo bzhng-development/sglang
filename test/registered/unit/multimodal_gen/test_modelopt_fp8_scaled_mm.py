@@ -7,24 +7,26 @@ import torch
 from sglang.kernels.ops.quantization.fp8_kernel import static_quant_fp8
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
     ModelOptFp8LinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.fp8 import (
-    ModelOptFp8Config as FlatModelOptFp8Config,
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.static_fp8 import (
+    StaticFp8Config as FlatModelOptFp8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.fp8 import (
-    ModelOptFp8LinearMethod as FlatModelOptFp8LinearMethod,
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.static_fp8 import (
+    StaticFp8LinearMethod as FlatModelOptFp8LinearMethod,
 )
 from sglang.multimodal_gen.runtime.managers.forward_context import set_forward_context
 from sglang.multimodal_gen.test.quality_tier_admission import (
     assert_error_no_worse_than_reference,
 )
-from sglang.srt.layers.quantization.fp8_utils import (
-    apply_fp8_linear,
+from sglang.srt.layers.quantization.ops.fp8_cast import input_to_float8
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
     cutlass_fp8_supported,
     flashinfer_per_tensor_fp8_supported,
-    input_to_float8,
 )
+from sglang.srt.layers.quantization.ops.fp8_linear import apply_fp8_linear
 from sglang.srt.runtime_context import get_platform
 from sglang.test.ci.ci_register import register_cuda_ci
 

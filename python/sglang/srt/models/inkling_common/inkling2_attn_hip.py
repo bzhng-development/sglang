@@ -2,7 +2,7 @@
 
 from sglang.kernels.ops.attention.inkling2_attn import gate_sink
 from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
-from sglang.srt.layers.quantization.unquant import _prefer_triton_a16w16
+from sglang.srt.layers.quantization.dense.bf16 import _prefer_triton_a16w16
 from sglang.srt.model_executor.forward_context import get_attn_backend
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import is_gfx95_supported

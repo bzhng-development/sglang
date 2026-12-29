@@ -9,6 +9,8 @@ ModelSlim was developed in the format of compressed_tensors and includes support
 - [x] W4A8 dynamic MOE
 - [x] W8A8 dynamic MOE
 
+Each scheme has its own module in this directory (`<scheme>.py` for linear layers, `<scheme>_moe.py` for MoE), and `config.py` picks the scheme for a layer from the checkpoint's description file.
+
 Also ModelSlim module include:
 - [x] Automated config detection for modelslim format (without the need to specify --quantization modelslim flag)
 - [x] Unit-tests for w4a4 modelslim, w8a8 modelslim

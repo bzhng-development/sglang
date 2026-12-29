@@ -32,7 +32,7 @@ from sglang.srt.layers.attention.vision import (
 from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.layers.linear import ColumnParallelLinear, RowParallelLinear
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.vision import resolve_vision_quant_config
+from sglang.srt.layers.quantization.fp8.vision import resolve_vision_quant_config
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.managers.mm_utils import (

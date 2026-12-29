@@ -70,6 +70,11 @@ from sglang.srt.distributed import divide
 from sglang.srt.environ import envs
 from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
 from sglang.srt.eplb.expert_location import ModelConfigForExpertLocation
+from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
+    emit_transposed_bpreshuffle_scale,
+    materialize_bpreshuffle_fp8_scale,
+    view_aiter_fused_rms_transposed_fp8_scale,
+)
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.activation import SiluAndMul
 from sglang.srt.layers.amx_utils import PackWeightMethod
@@ -149,20 +154,18 @@ from sglang.srt.layers.moe.utils import (
     sum_post_experts_output,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.fp8_utils import (
-    deepgemm_w8a8_block_fp8_linear_with_fallback,
-    emit_transposed_bpreshuffle_scale,
-    materialize_bpreshuffle_fp8_scale,
-    view_aiter_fused_rms_transposed_fp8_scale,
-)
-from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+from sglang.srt.layers.quantization.dense.bf16 import prefer_bf16_splitk_over_fused_a
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
     Mxfp4FlashinferTrtllmMoEMethod,
     Mxfp8RoutedInputPreQuant,
     maybe_fuse_routed_scale_and_shared_add,
     routed_hidden_size,
 )
-from sglang.srt.layers.quantization.unquant import prefer_bf16_splitk_over_fused_a
+from sglang.srt.layers.quantization.ops.fp8_block import (
+    deepgemm_w8a8_block_fp8_linear_with_fallback,
+)
 from sglang.srt.layers.radix_attention import AttentionType, RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope_wrapper
 from sglang.srt.layers.utils import PPMissingLayer
@@ -456,7 +459,7 @@ class DeepseekV2MLP(nn.Module):
             from sglang.kernels.ops.gemm.nvfp4_gemm_swiglu_nvfp4_quant import (
                 nvfp4_gemm_swiglu_nvfp4_quant,
             )
-            from sglang.srt.layers.quantization.fp4_utils import fp4_quantize
+            from sglang.srt.layers.quantization.ops.fp4_dispatch import fp4_quantize
 
             x_fp4, x_scale = fp4_quantize(
                 x, self.gate_up_proj.input_scale_inv, enable_pdl=True
@@ -640,7 +643,7 @@ class MoEGate(nn.Module):
             ):
                 if _use_aiter and quant_config.get_name() in (
                     "fp8",
-                    "compressed_tensors",
+                    "compressed-tensors",
                     "quark",
                 ):
                     correction_bias_dtype = torch.bfloat16
@@ -1044,11 +1047,11 @@ class DeepseekV2MoE(nn.Module):
             # Flags must be set before weight load so
             # process_weights_after_loading sees them and builds the
             # [Up, Gate]-interleaved weight + scale.
-            from sglang.srt.layers.quantization.fp4_utils import (
-                get_fp4_gemm_runner_backend,
-            )
-            from sglang.srt.layers.quantization.modelopt_quant import (
+            from sglang.srt.layers.quantization.modelopt.fp4 import (
                 ModelOptFp4LinearMethod,
+            )
+            from sglang.srt.layers.quantization.ops.fp4_dispatch import (
+                get_fp4_gemm_runner_backend,
             )
 
             fc1_n = self.shared_experts.gate_up_proj.output_size_per_partition
@@ -2150,8 +2153,8 @@ class DeepseekV2MoE(nn.Module):
 
     def compute_shared_moe_prequant_eligible(self) -> Tuple[bool, str]:
         """Whether the separate shared expert can consume group-128 FP8."""
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+        from sglang.srt.layers.quantization.ops.fp8_block import (
             cutlass_w8a8_block_fp8_linear_with_fallback,
             deepgemm_w8a8_block_fp8_linear_with_fallback,
         )
@@ -2187,7 +2190,7 @@ class DeepseekV2MoE(nn.Module):
     def compute_routed_moe_prequant_eligible(self) -> Tuple[bool, str]:
         """Whether the routed experts can consume group-128 FP8."""
         from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatcher
-        from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+        from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
         if not _is_cuda:
             return False, "not CUDA"
@@ -2292,7 +2295,7 @@ class DeepseekV2MoE(nn.Module):
 
     def _compute_routed_nvfp4_prequant_enabled(self) -> Tuple[bool, str]:
         from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatcher
-        from sglang.srt.layers.quantization.modelopt_quant import (
+        from sglang.srt.layers.quantization.modelopt.fp4_moe import (
             ModelOptNvFp4FusedMoEMethod,
         )
 

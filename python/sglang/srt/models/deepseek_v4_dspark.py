@@ -19,6 +19,7 @@ from sglang.kernels.ops.attention.dsv4.wo_a import (
 )
 from sglang.kernels.ops.gemm import low_latency_mxfp8_linear
 from sglang.kernels.ops.layernorm.rmsnorm_mxfp8 import rmsnorm_mxfp8
+from sglang.kernels.ops.quantization.mxfp8_input import Mxfp8SwizzledInput
 from sglang.kernels.ops.speculative.dspark.dspark_draft_model import (
     CommitKvProj,
     can_fuse_commit_kv_norm_mxfp8,
@@ -41,8 +42,7 @@ from sglang.srt.layers.linear import ReplicatedLinear
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
 from sglang.srt.layers.moe.utils import get_num_fused_shared_experts
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.mxfp8_input import (
-    Mxfp8SwizzledInput,
+from sglang.srt.layers.quantization.ops.mx_input import (
     accepts_mxfp8_swizzled_input,
     batch_invariant_or_deterministic,
 )
@@ -888,7 +888,7 @@ class DeepseekV4ForCausalLMDSpark(nn.Module):
     def _project_main_hidden(
         self, main_hidden: torch.Tensor, use_low_latency: bool
     ) -> torch.Tensor:
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
         proj = self.stages[0].main_proj
         method = proj.quant_method

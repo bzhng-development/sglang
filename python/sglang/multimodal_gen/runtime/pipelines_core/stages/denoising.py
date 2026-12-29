@@ -118,7 +118,7 @@ from sglang.multimodal_gen.runtime.layers.attention.STA_configuration import (
     configure_sta,
     save_mask_search_results,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.step_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.precision.steps import (
     install_step_precision_linears,
     set_high_precision_linear,
 )

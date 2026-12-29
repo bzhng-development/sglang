@@ -21,7 +21,7 @@ from unittest.mock import patch
 import torch
 from torch import nn
 
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.ue8m0 import (
     quant_weight_ue8m0,
     transform_scale_ue8m0,
 )
@@ -465,7 +465,7 @@ class TestCheckTensorsAllowQuantError(CustomTestCase):
 
 class TestBuildQuantizedSet(CustomTestCase):
     def test_fp8_block_module_pairs_weight_and_scale(self):
-        from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+        from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
         method = Fp8LinearMethod.__new__(Fp8LinearMethod)
         method.block_quant = True

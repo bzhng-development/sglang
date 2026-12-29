@@ -14,7 +14,7 @@ from sglang.srt.hardware_backend.xpu.quantization.int4pack_utils import (
     unpack_gptq_qzeros,
     xpu_int4pack_mm,
 )
-from sglang.srt.layers.quantization.utils import replace_parameter
+from sglang.srt.layers.quantization.ops.weights import replace_parameter
 
 if TYPE_CHECKING:
     from sglang.srt.layers.quantization.base import QuantizationConfig

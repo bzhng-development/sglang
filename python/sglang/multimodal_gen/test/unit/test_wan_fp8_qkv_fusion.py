@@ -15,20 +15,20 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     LinearBase,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization import fp8 as fp8_mod
-from sglang.multimodal_gen.runtime.layers.quantization import (
-    mxfp8_online as mxfp8_online_mod,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8 import fp8 as fp8_mod
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     Fp8Config,
     Fp8LinearMethod,
     online_fp8_takes_prequant,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.mxfp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.mx import (
+    online as mxfp8_online_mod,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8 import (
     ComfyMXFP8LinearMethod,
     MXFP8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.mxfp8_online import (
+from sglang.multimodal_gen.runtime.layers.quantization.mx.online import (
     MXFP8OnlineLinearMethod,
     mxfp8_scaled_mm,
 )
@@ -174,7 +174,7 @@ def test_wan_fp8_qkv_fusion_packs_dispatches_once_and_invalidates(
         return out.to(pre_quant_output_dtype or input.dtype)
 
     monkeypatch.setattr(
-        "sglang.srt.layers.quantization.fp8_utils.apply_fp8_linear",
+        "sglang.srt.layers.quantization.ops.fp8_linear.apply_fp8_linear",
         fake_apply_fp8_linear,
     )
     monkeypatch.setattr(
@@ -264,7 +264,7 @@ def test_wan_fp8_qkv_large_m_falls_back_to_shared_quant(
     )
     monkeypatch.setattr(fp8_mod, "apply_fp8_linear", fake_apply_fp8_linear)
     monkeypatch.setattr(
-        "sglang.srt.layers.quantization.fp8_utils.apply_fp8_linear",
+        "sglang.srt.layers.quantization.ops.fp8_linear.apply_fp8_linear",
         fake_apply_fp8_linear,
     )
 
@@ -582,11 +582,11 @@ def test_mxfp8_config_ignored_layers_and_online_loader_forwarding(monkeypatch) -
     from sglang.multimodal_gen.runtime.loader import transformer_load_utils as tlu
 
     monkeypatch.setattr(
-        "sglang.multimodal_gen.runtime.layers.quantization.mxfp8.current_platform.is_mps",
+        "sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8.current_platform.is_mps",
         lambda: False,
     )
     monkeypatch.setattr(
-        "sglang.multimodal_gen.runtime.layers.quantization.mxfp8.current_platform.is_npu",
+        "sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8.current_platform.is_npu",
         lambda: False,
     )
 
@@ -750,7 +750,7 @@ def test_mxfp8_scaled_mm_safe_bias_handling(monkeypatch) -> None:
 def test_wan_fp8_qkv_fusion_cuda_parity(
     single_process_model_parallel, monkeypatch
 ) -> None:
-    from sglang.srt.layers.quantization.fp8_utils import cutlass_fp8_supported
+    from sglang.srt.layers.quantization.ops.fp8_dispatch import cutlass_fp8_supported
 
     if not current_platform.is_cuda() or not cutlass_fp8_supported():
         pytest.skip("CUDA CUTLASS FP8 GEMM required for FP8 QKV fusion")

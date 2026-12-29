@@ -8,9 +8,7 @@ from typing import TYPE_CHECKING, ClassVar, List, Optional, Tuple
 import msgspec
 import torch
 
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    UnquantizedKVCacheMethod,
-)
+from sglang.srt.layers.quantization.kv.method import UnquantizedKVCacheMethod
 from sglang.srt.mem_cache.device_pool_info import MHABufferInfo
 from sglang.srt.mem_cache.kv.alloc.id_space import IdSpace, IdSpaceKind
 from sglang.srt.mem_cache.kv.decl import MHAGeometry, MLAGeometry

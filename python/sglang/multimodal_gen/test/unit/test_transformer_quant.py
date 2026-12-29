@@ -52,52 +52,54 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     ReplicatedLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.auto_round import (
-    AutoRoundConfig,
-)
 from sglang.multimodal_gen.runtime.layers.quantization.comfy.fp8 import (
     ComfyFp8Config,
     ComfyFullPrecisionFp8LinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
-    ConvRotInt8Config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a4_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a4_config import (
     KitchenW4A4Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a8_config import (
     KitchenW4A8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.nunchaku_config import (
-    NunchakuConfig,
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
+    ConvRotInt8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen_linear import (
     ConvRotInt8ComfyKitchenLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     Fp8Config,
     Fp8LinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.mixed_precision import (
-    MixedPrecisionConfig,
-    PrecisionRule,
-)
 from sglang.multimodal_gen.runtime.layers.quantization.modelopt.config import (
     ModelOptFp4Config,
-    ModelOptFp4LinearMethod,
     ModelOptFp8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear import (
+    ModelOptFp4LinearMethod,
     ModelOptFp8LinearMethod,
     _prepare_nvfp4_weight_bytes,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.fp8 import (
-    ModelOptFp8Config as FlatModelOptFp8Config,
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.static_fp8 import (
+    StaticFp8Config as FlatModelOptFp8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.fp8 import (
-    ModelOptFp8LinearMethod as FlatModelOptFp8LinearMethod,
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.static_fp8 import (
+    StaticFp8LinearMethod as FlatModelOptFp8LinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.mxfp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8 import (
     ComfyMXFP8LinearMethod,
     MXFP8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.nunchaku.config import (
+    NunchakuConfig,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.precision.mixed import (
+    MixedPrecisionConfig,
+    PrecisionRule,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.auto_round import (
+    AutoRoundConfig,
 )
 from sglang.multimodal_gen.runtime.loader.checkpoints.minimax_h3 import (
     inspect_minimax_h3_safetensors,
@@ -151,18 +153,19 @@ from sglang.multimodal_gen.tools.build_modelopt_nvfp4_transformer import (
 from sglang.srt.hardware_backend.npu.quantization.linear_method_npu import (
     NPUMXFP8LinearMethod,
 )
-from sglang.srt.layers.quantization.bitsandbytes import (
+from sglang.srt.layers.quantization.fp8.config import Fp8Config as SRTFp8Config
+from sglang.srt.layers.quantization.fp8.linear import (
+    Fp8LinearMethod as SRTFp8LinearMethod,
+)
+from sglang.srt.layers.quantization.weight_only.bitsandbytes import (
     BitsAndBytesConfig as SRTBitsAndBytesConfig,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8Config as SRTFp8Config
-from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod as SRTFp8LinearMethod
 from sglang.srt.runtime_context import override_platform
 
 # convrot_int8 picks its kernel backend from the GPU; pin comfy_kitchen so these
 # cases do not depend on the runner.
 _CONVROT_JIT_AVAILABLE = (
-    "sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config."
-    "_jit_available"
+    "sglang.multimodal_gen.runtime.layers.quantization.convrot.config._jit_available"
 )
 
 
@@ -194,8 +197,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
             with (
                 self.subTest(fnuz=fnuz),
                 patch(
-                    "sglang.multimodal_gen.runtime.layers.quantization."
-                    "modelopt.config.is_fp8_fnuz",
+                    "sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear.is_fp8_fnuz",
                     return_value=fnuz,
                 ),
             ):
@@ -267,8 +269,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
         )
 
         with patch(
-            "sglang.multimodal_gen.runtime.layers.quantization.modelopt.config."
-            "requantize_with_max_scale",
+            "sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear.requantize_with_max_scale",
             return_value=(torch.tensor(0.3), weight.clone()),
         ) as requantize:
             method.process_weights_after_loading(layer)
@@ -357,10 +358,10 @@ class TestTransformerQuantHelpers(unittest.TestCase):
         )
         with (
             override_platform(is_sm120=True),
-            patch(f"{quant_pkg}.modelopt.config.is_fp8_fnuz", return_value=False),
-            patch(f"{quant_pkg}.fp8._is_fp8_fnuz", False),
+            patch(f"{quant_pkg}.modelopt.linear.is_fp8_fnuz", return_value=False),
+            patch(f"{quant_pkg}.fp8.fp8._is_fp8_fnuz", False),
             patch(
-                f"{quant_pkg}.modelopt.fp8.flashinfer_per_tensor_fp8_supported",
+                f"{quant_pkg}.modelopt.static_fp8.flashinfer_per_tensor_fp8_supported",
                 return_value=True,
             ),
         ):
@@ -460,14 +461,14 @@ class TestTransformerQuantHelpers(unittest.TestCase):
 
         with (
             override_platform(is_sm120=True),
-            patch(f"{quant_pkg}.modelopt.config.is_fp8_fnuz", return_value=False),
-            patch(f"{quant_pkg}.fp8._is_fp8_fnuz", False),
+            patch(f"{quant_pkg}.modelopt.linear.is_fp8_fnuz", return_value=False),
+            patch(f"{quant_pkg}.fp8.fp8._is_fp8_fnuz", False),
             patch(
-                f"{quant_pkg}.modelopt.fp8.flashinfer_per_tensor_fp8_supported",
+                f"{quant_pkg}.modelopt.static_fp8.flashinfer_per_tensor_fp8_supported",
                 return_value=True,
             ),
             patch(
-                f"{quant_pkg}.modelopt.fp8.apply_fp8_linear_bmm_flashinfer",
+                f"{quant_pkg}.modelopt.static_fp8.apply_fp8_linear_bmm_flashinfer",
                 side_effect=_bmm_stub,
             ),
         ):
@@ -475,14 +476,14 @@ class TestTransformerQuantHelpers(unittest.TestCase):
                 (
                     ModelOptFp8LinearMethod,
                     ModelOptFp8Config(is_checkpoint_fp8_serialized=True),
-                    "modelopt.fp8",
+                    "modelopt.static_fp8",
                 ),
                 (
                     Fp8LinearMethod,
                     Fp8Config(
                         is_checkpoint_fp8_serialized=True, activation_scheme="static"
                     ),
-                    "fp8",
+                    "fp8.fp8",
                 ),
             ):
                 method = cls(cfg)
@@ -1012,13 +1013,11 @@ class TestTransformerQuantHelpers(unittest.TestCase):
             )
 
     @patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config."
-        "_comfy_kitchen_available",
+        "sglang.multimodal_gen.runtime.layers.quantization.convrot.config._comfy_kitchen_available",
         return_value=True,
     )
     @patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen."
-        "_load_comfy_kitchen"
+        "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen_linear._load_comfy_kitchen"
     )
     def test_inspect_minimax_h3_safetensors_detects_curve_and_comfy_format(
         self, _load, _available
@@ -1248,8 +1247,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
         )
 
     @patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.comfy.kitchen_w4a8."
-        "w4a8_int8_linear",
+        "sglang.multimodal_gen.runtime.layers.quantization.comfy.linear_w4a8.w4a8_int8_linear",
         new=object(),
     )
     def test_serialized_w4a8_constructs_packed_weights_and_scales(self):
@@ -1311,8 +1309,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
         self.assertFalse(_needs_device_weight_postprocess(config))
 
     @patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.comfy.kitchen_w4a4."
-        "convrot_w4a4_linear",
+        "sglang.multimodal_gen.runtime.layers.quantization.comfy.linear_w4a4.convrot_w4a4_linear",
         new=object(),
     )
     def test_serialized_w4a4_constructs_packed_weight_and_row_scale(self):
@@ -1353,13 +1350,11 @@ class TestTransformerQuantHelpers(unittest.TestCase):
         }
         with (
             patch(
-                "sglang.multimodal_gen.runtime.layers.quantization.comfy.kitchen_w4a4."
-                "convrot_w4a4_linear",
+                "sglang.multimodal_gen.runtime.layers.quantization.comfy.linear_w4a4.convrot_w4a4_linear",
                 new=object(),
             ),
             patch(
-                "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen."
-                "_load_comfy_kitchen"
+                "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen_linear._load_comfy_kitchen"
             ),
             patch(_CONVROT_JIT_AVAILABLE, return_value=False),
         ):
@@ -1388,8 +1383,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
 
     @patch(_CONVROT_JIT_AVAILABLE, return_value=False)
     @patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen."
-        "_load_comfy_kitchen"
+        "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen_linear._load_comfy_kitchen"
     )
     def test_serialized_kitchen_constructs_int8_weight_and_row_scale(self, _load, _jit):
         config = ConvRotInt8Config(
@@ -1492,11 +1486,11 @@ class TestTransformerQuantHelpers(unittest.TestCase):
     def test_mxfp8_npu_selects_srt_linear_method(self):
         with (
             patch(
-                "sglang.multimodal_gen.runtime.layers.quantization.mxfp8.current_platform.is_mps",
+                "sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8.current_platform.is_mps",
                 return_value=False,
             ),
             patch(
-                "sglang.multimodal_gen.runtime.layers.quantization.mxfp8.current_platform.is_npu",
+                "sglang.multimodal_gen.runtime.layers.quantization.mx.mxfp8.current_platform.is_npu",
                 return_value=True,
             ),
         ):
@@ -1922,17 +1916,22 @@ class TestTransformerQuantHelpers(unittest.TestCase):
         self.assertFalse(config.swap_weight_nibbles)
 
     def test_modelopt_fp4_config_reads_swap_weight_nibbles_from_nested_config(self):
-        config = ModelOptFp4Config.from_config(
+        config = get_quant_config(
             {
-                "quantization": {
-                    "quant_algo": "NVFP4",
-                    "exclude_modules": [],
-                    "swap_weight_nibbles": False,
-                },
-                "config_groups": {"default": {"weights": {"group_size": 16}}},
-            }
+                "quantization_config": {
+                    "quant_method": "modelopt",
+                    "quantization": {
+                        "quant_algo": "NVFP4",
+                        "exclude_modules": [],
+                        "swap_weight_nibbles": False,
+                    },
+                    "config_groups": {"default": {"weights": {"group_size": 16}}},
+                }
+            },
+            "/unused/component/path",
         )
 
+        self.assertIsInstance(config, ModelOptFp4Config)
         self.assertFalse(config.swap_weight_nibbles)
 
     def test_bitsandbytes_quant_config_resolves_from_hf_config(self):
@@ -2176,8 +2175,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
 
         self.assertIsInstance(config, ModelOptFp4Config)
         with patch(
-            "sglang.multimodal_gen.runtime.layers.quantization."
-            "modelopt.config.current_platform.get_device_capability",
+            "sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear.current_platform.get_device_capability",
             return_value=DeviceCapability(10, 0),
         ):
             self.assertIsInstance(
@@ -2189,8 +2187,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
             )
         with (
             patch(
-                "sglang.multimodal_gen.runtime.layers.quantization."
-                "convrot.kitchen._load_comfy_kitchen"
+                "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen_linear._load_comfy_kitchen"
             ),
             patch(_CONVROT_JIT_AVAILABLE, return_value=False),
         ):
@@ -2381,7 +2378,7 @@ class TestTransformerQuantHelpers(unittest.TestCase):
         )
 
         with patch(
-            "sglang.multimodal_gen.runtime.layers.quantization.modelopt.config.current_platform.get_device_capability",
+            "sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear.current_platform.get_device_capability",
             return_value=DeviceCapability(10, 0),
         ):
             block = FluxSingleTransformerBlock(

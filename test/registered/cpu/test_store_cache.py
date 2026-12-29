@@ -5,9 +5,7 @@ import pytest
 import sgl_kernel  # noqa: F401
 import torch
 
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    CPUFP8KVCacheMethod,
-)
+from sglang.srt.layers.quantization.kv.method import CPUFP8KVCacheMethod
 from sglang.srt.mem_cache.memory_pool import MHATokenToKVPool
 from sglang.test.ci.ci_register import register_cpu_ci
 

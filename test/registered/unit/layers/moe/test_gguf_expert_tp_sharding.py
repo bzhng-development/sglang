@@ -8,7 +8,7 @@ import torch
 from gguf import GGMLQuantizationType, dequantize, quantize
 
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.gguf import GGUFUninitializedParameter
+from sglang.srt.layers.quantization.gguf.gguf import GGUFUninitializedParameter
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase

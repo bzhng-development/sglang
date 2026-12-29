@@ -154,7 +154,7 @@ class TestDraftMoeBackends(CustomTestCase):
 class TestLoaderQuantConfig(CustomTestCase):
     def test_expert_pack_builds_with_its_own_quant_config(self):
         from sglang.srt.configs.load_config import LoadConfig
-        from sglang.srt.layers.quantization.expert_pack import ExpertPackConfig
+        from sglang.srt.layers.quantization.gguf.expert_pack import ExpertPackConfig
         from sglang.srt.model_loader.loader import model_build_quant_config
 
         config = model_build_quant_config(

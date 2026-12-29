@@ -8,11 +8,11 @@ import torch
 
 from sglang.srt.hardware_backend.gpu.quantization import awq_kernels
 from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_wNa16_moe import (
+from sglang.srt.layers.quantization.compressed_tensors.wna16_moe import (
     CompressedTensorsWNA16MoE,
 )
-from sglang.srt.layers.quantization.gptq.gptq import GPTQMarlinConfig
-from sglang.srt.layers.quantization.gptq.schemes.gptq_moe import GPTQMarlinMoEScheme
+from sglang.srt.layers.quantization.gptq.config import GPTQMarlinConfig
+from sglang.srt.layers.quantization.gptq.moe import GPTQMarlinMoEScheme
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -190,10 +190,7 @@ class TestMarlinMoEW13ScalesSizeK(CustomTestCase):
         )
         real_permute = awq_kernels.marlin_moe_permute_scales
         seen = []
-        ct_mod = (
-            "sglang.srt.layers.quantization.compressed_tensors.schemes."
-            "compressed_tensors_wNa16_moe"
-        )
+        ct_mod = "sglang.srt.layers.quantization.compressed_tensors.wna16_moe"
         with (
             mock.patch(
                 ct_mod + ".marlin_moe_permute_scales",

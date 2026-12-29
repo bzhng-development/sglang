@@ -45,14 +45,15 @@ def _on_gfx950():
 @pytest.mark.skipif(not _on_gfx950(), reason="needs gfx950")
 @pytest.mark.parametrize("m", ROWS)
 def test_draft_qkv_is_bitwise_stable_eager_and_in_a_graph(m):
-    from sglang.srt.layers.quantization import unquant
+    from sglang.srt.layers.quantization.dense import bf16
+    from sglang.srt.layers.quantization.dense import linear as dense_linear
     from sglang.srt.models import dflash
 
     # The registration the DFlash draft makes before its weights load.
-    unquant.register_gfx950_unquantized_gemm_shapes(
+    bf16.register_gfx950_unquantized_gemm_shapes(
         rowmajor_weights=dflash._GFX950_ROWMAJOR_WEIGHTS
     )
-    method = unquant.UnquantizedLinearMethod()
+    method = dense_linear.UnquantizedLinearMethod()
     layer = torch.nn.Module()
     g = torch.Generator(device="cuda").manual_seed(m)
     layer.weight = torch.nn.Parameter(

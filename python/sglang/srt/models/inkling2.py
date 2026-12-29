@@ -16,7 +16,6 @@ from sglang.srt.distributed.device_communicators.triton_symm_mem_ag import (
 )
 from sglang.srt.layers.aux_hidden_states import AuxHiddenStatePacker
 from sglang.srt.layers.logits_processor import LogitsProcessor
-from sglang.srt.layers.quantization.inkling2 import Inkling2QuantConfig
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.layers.utils.looped_layers import BoundLoop, LoopedLayerList
 from sglang.srt.layers.vocab_parallel_embedding import (
@@ -60,6 +59,7 @@ from sglang.srt.models.inkling_common.inkling2_moe import (
 )
 from sglang.srt.models.inkling_common.inkling2_norm import RMSNorm
 from sglang.srt.models.inkling_common.inkling2_sconv import ShortConvolution
+from sglang.srt.models.inkling_common.quantization.inkling2 import Inkling2QuantConfig
 from sglang.srt.models.inkling_common.sconv import SconvType
 from sglang.srt.multimodal.modality import Modality
 from sglang.srt.runtime_context import (

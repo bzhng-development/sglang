@@ -20,7 +20,7 @@ from sglang.multimodal_gen.runtime.distributed import (
     tensor_model_parallel_all_gather,
     tensor_model_parallel_all_reduce,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
@@ -46,6 +46,7 @@ from sglang.multimodal_gen.runtime.utils.logging_utils import init_logger
 # yapf: enable
 from sglang.multimodal_gen.runtime.utils.weight_attrs import set_weight_attrs
 from sglang.srt.layers.amx_utils import _amx_process_weight_after_loading
+from sglang.srt.layers.quantization.base import uses_weight_loader_v2
 from sglang.srt.utils import cpu_has_amx_support, use_intel_amx_backend
 
 logger = init_logger(__name__)
@@ -230,32 +231,6 @@ def _use_flydsl_linear(
 
 # aiter gemm_a16w16 kernels index operands with int32 offsets and fault beyond this.
 _AITER_TGEMM_MAX_NUMEL = 2**31
-WEIGHT_LOADER_V2_SUPPORTED = [
-    "CompressedTensorsLinearMethod",
-    "AWQMarlinLinearMethod",
-    "AWQLinearMethod",
-    "GPTQMarlinLinearMethod",
-    "Fp8LinearMethod",
-    "MarlinLinearMethod",
-    "QQQLinearMethod",
-    "GPTQMarlin24LinearMethod",
-    "TPUInt8LinearMethod",
-    "GPTQLinearMethod",
-    "ModelOptFp8LinearMethod",
-    "ModelOptFp4LinearMethod",
-    "ComfyUIFp4LinearMethod",
-    "IPEXAWQLinearMethod",
-    "IPEXGPTQLinearMethod",
-    "HQQMarlinMethod",
-    "QuarkLinearMethod",
-]
-
-
-def _uses_weight_loader_v2(quant_method: QuantizeMethodBase) -> bool:
-    # Subclasses inherit their base method's parameter types and loader contract.
-    return any(
-        cls.__name__ in WEIGHT_LOADER_V2_SUPPORTED for cls in type(quant_method).__mro__
-    )
 
 
 def adjust_scalar_to_fused_array(
@@ -787,7 +762,7 @@ class ColumnParallelLinear(ParallelLinear):
             params_dtype=self.params_dtype,
             weight_loader=(
                 self.weight_loader_v2
-                if _uses_weight_loader_v2(self.quant_method)
+                if uses_weight_loader_v2(self.quant_method)
                 else self.weight_loader
             ),
         )
@@ -1447,7 +1422,7 @@ class RowParallelLinear(ParallelLinear):
             params_dtype=self.params_dtype,
             weight_loader=(
                 self.weight_loader_v2
-                if _uses_weight_loader_v2(self.quant_method)
+                if uses_weight_loader_v2(self.quant_method)
                 else self.weight_loader
             ),
         )

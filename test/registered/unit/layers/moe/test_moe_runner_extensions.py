@@ -27,7 +27,7 @@ from sglang.srt.layers.moe.utils import (
     register_moe_runner_backend_name,
     resolve_moe_runner_backend,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 from sglang.srt.lora.layers import FusedMoEWithLoRA
 from sglang.srt.runtime_context import get_context, get_flags, get_parallel
 from sglang.test.ci.ci_register import register_cpu_ci
@@ -321,7 +321,7 @@ def test_non_triton_runner_input_skips_lora_hooks(
 def test_trtllm_quant_method_defines_runner_after_create_moe_runner() -> None:
     """FusedMoE reads `quant_method.runner` right after `create_moe_runner`, so
     a method that never builds a MoeRunner must still define the attribute."""
-    from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+    from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
         Mxfp4FlashinferTrtllmMoEMethod,
     )
 

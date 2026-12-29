@@ -25,9 +25,7 @@ from sglang.srt.layers.layer_boundary import (
 from sglang.srt.layers.layer_boundary.fusions.moe_finalize import MoeDeferredFinalize
 from sglang.srt.layers.layer_boundary.fusions.norm import fused_norm_gamma
 from sglang.srt.layers.layernorm import GemmaRMSNorm
-from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
-    can_fuse_all_reduce,
-)
+from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import can_fuse_all_reduce
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.runner_backend_utils.breakable_cuda_graph import (
     is_in_breakable_cuda_graph,

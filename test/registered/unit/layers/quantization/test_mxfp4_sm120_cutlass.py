@@ -69,7 +69,7 @@ def _random_weights(num_experts: int, hidden: int, intermediate: int):
 
 
 def test_cutlass_adapter_import_does_not_require_flashinfer(monkeypatch):
-    module_name = "sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe"
+    module_name = "sglang.srt.layers.quantization.mxfp4.flashinfer_cutlass"
     # Load the adapter's dependencies before blocking FlashInfer so this test
     # isolates the adapter import exercised by non-CUDA backends.
     importlib.import_module(module_name)
@@ -92,7 +92,7 @@ def test_cutlass_adapter_import_does_not_require_flashinfer(monkeypatch):
 
 
 def test_dsv4_sm120_load_contract(monkeypatch, request):
-    import sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe as adapter_module
+    import sglang.srt.layers.quantization.mxfp4.flashinfer_cutlass as adapter_module
     from sglang.srt.runtime_context import get_context
 
     platform = override_platform(is_sm120=True)
@@ -134,7 +134,7 @@ def test_dsv4_sm120_matches_direct_flashinfer(monkeypatch, stated_tp_group):
     from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
     from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
     from sglang.srt.layers.moe.topk import StandardTopKOutput
-    from sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe import (
+    from sglang.srt.layers.quantization.mxfp4.flashinfer_cutlass import (
         Mxfp4FlashinferCutlassMoEMethod,
     )
     from sglang.srt.runtime_context import get_context
@@ -325,7 +325,7 @@ def test_sm120_padding_layout_and_kernel(
     from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
     from sglang.srt.layers.moe.topk import StandardTopKOutput
     from sglang.srt.layers.moe.utils import MoeRunnerBackend
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
     from sglang.srt.runtime_context import get_context
 
     monkeypatch.setattr(

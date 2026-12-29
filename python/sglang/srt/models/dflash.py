@@ -40,7 +40,13 @@ from sglang.srt.layers.logits_processor import (
     LogitsProcessorOutput,
 )
 from sglang.srt.layers.qk_norm import apply_qk_norm
-from sglang.srt.layers.quantization.row_fp8_weights import (
+from sglang.srt.layers.quantization.dense.bf16 import (
+    bf16_gemm_dispatch,
+    get_bf16_gemm_backend,
+    register_gfx950_unquantized_gemm_shapes,
+)
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.fp8.row import (
     PREPACKED_NVFP4_SUFFIXES,
     PrepackedNvFp4Linear,
     expand_row_scale_weights,
@@ -48,12 +54,6 @@ from sglang.srt.layers.quantization.row_fp8_weights import (
     has_learned_mask_embedding,
     reject_unexpanded_row_fp8_weight,
     should_apply_row_fp8_w8a8_corrections,
-)
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedLinearMethod,
-    bf16_gemm_dispatch,
-    get_bf16_gemm_backend,
-    register_gfx950_unquantized_gemm_shapes,
 )
 from sglang.srt.layers.radix_attention import AttentionType, RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope

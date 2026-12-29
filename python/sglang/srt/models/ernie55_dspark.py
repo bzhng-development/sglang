@@ -454,7 +454,7 @@ class _Ernie5_5DSparkWeightLoader(Ernie5_5WeightLoader):
         if param.dtype != torch.float8_e4m3fn or tensor.dtype == torch.float8_e4m3fn:
             self._load(name, tensor)
             return
-        from sglang.srt.layers.quantization.fp8_utils import per_block_cast_to_fp8
+        from sglang.srt.layers.quantization.ops.ue8m0 import per_block_cast_to_fp8
 
         # A bf16 export meets an fp8 module: quantize it as the fp8 export would.
         quantized, scale = per_block_cast_to_fp8(

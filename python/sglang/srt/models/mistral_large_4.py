@@ -13,8 +13,8 @@ from sglang.srt.layers.layernorm import LayerNorm
 from sglang.srt.layers.linear import ColumnParallelLinear, ReplicatedLinear
 from sglang.srt.layers.moe import get_moe_runner_backend
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8 import Fp8Config
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.modelopt.mixed import (
     _BLOCK_FP8_ALGOS,
     ModelOptMixedPrecisionConfig,
 )
@@ -673,7 +673,7 @@ class MistralLarge4ForCausalLM(DeepseekV3ForCausalLM):
         self, weights: Iterable[tuple[str, torch.Tensor]], loaded_names: set[str]
     ) -> Iterator[tuple[str, torch.Tensor]]:
         kv_sources = kv_source_layer_ids(self.config)
-        # Online requantization configs (e.g. nvfp4_online) still load the dense
+        # Online requantization configs (e.g. nvfp4) still load the dense
         # layers of this block-FP8 checkpoint through the block-FP8 linear method.
         quant_config = self.quant_config
         fp8_checkpoint = isinstance(quant_config, Fp8Config) or getattr(

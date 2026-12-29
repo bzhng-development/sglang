@@ -19,7 +19,7 @@ from sglang.srt.layers.moe.token_dispatcher.standard import (
     StandardDispatchOutput,
 )
 from sglang.srt.layers.moe.topk import TopKOutputChecker
-from sglang.srt.layers.quantization.fp4_utils import fp4_quantize
+from sglang.srt.layers.quantization.ops.fp4_dispatch import fp4_quantize
 from sglang.srt.model_executor.cuda_graph_config import cuda_graph_fully_disabled
 from sglang.srt.runtime_context import (
     cutedsl_moe_max_num_tokens,
@@ -51,7 +51,7 @@ _cutedsl_logged_scalarize: set = set()
 
 
 # ---------------------------------------------------------------------------
-# Weight / scale preparation utilities (called from modelopt_quant.py during
+# Weight / scale preparation utilities (called from quantization/modelopt/fp4_moe.py during
 # process_weights_after_loading and lazy wrapper init)
 # ---------------------------------------------------------------------------
 

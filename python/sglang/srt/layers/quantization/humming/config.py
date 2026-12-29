@@ -362,14 +362,6 @@ class HummingConfig(QuantizationConfig):
     def from_config(cls, config: dict[str, Any]) -> HummingConfig:
         return cls(full_config=config)
 
-    @classmethod
-    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> str | None:
-        if hf_quant_cfg.get("quant_method") == "mxfp4":
-            # NOTE: gpt-oss has a special weight loading logic, so we don't support it now.
-            # TODO: integrate humming kernels to mxfp4.py
-            return None
-        return "humming" if user_quant == "humming" else None
-
     def apply_weight_name_mapper(self, hf_to_sglang_mapper: WeightsMapper):
         self.hf_to_sglang_mapper = hf_to_sglang_mapper
 

@@ -678,7 +678,7 @@ for _op, _target in (
     )
 del _op, _target
 # gfx942: the small-M FP8 block-scale linear with fused activation quant
-# that fp8_utils tries before the aiter quant + CK GEMM pair; registered for inventory.
+# that fp8_dispatch tries before the aiter quant + CK GEMM pair; registered for inventory.
 register_op(
     "gemm.smallm_fp8_bs_linear_gfx942",
     KernelBackend.JIT,

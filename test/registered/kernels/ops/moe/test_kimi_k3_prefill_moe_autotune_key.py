@@ -4,14 +4,10 @@ from unittest.mock import patch
 
 import torch
 
-# isort: off
-# Model first: importing flashinfer_trtllm first hits a circular import.
-from sglang.srt.models.kimi_k3 import KimiK3ForConditionalGeneration
 from sglang.srt.layers.moe.moe_runner import flashinfer_trtllm
-
-# isort: on
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+from sglang.srt.models.kimi_k3 import KimiK3ForConditionalGeneration
 from sglang.srt.runtime_context import get_context
 from sglang.srt.utils.triton_utils import next_power_of_2
 from sglang.test.ci.ci_register import register_cuda_ci

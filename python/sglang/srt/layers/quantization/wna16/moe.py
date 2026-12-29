@@ -145,12 +145,6 @@ class MoeWNA16Config(QuantizationConfig):
         )
 
     @classmethod
-    def override_quantization_method(cls, hf_quant_cfg, user_quant) -> str | None:
-        if user_quant == "moe_wna16" and cls.is_moe_wna16_compatible(hf_quant_cfg):
-            return cls.get_name()
-        return None
-
-    @classmethod
     def is_moe_wna16_compatible(cls, quant_config: dict[str, Any]):
         # Extract data from quant config.
         quant_method = quant_config.get("quant_method", "").lower()

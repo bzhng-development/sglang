@@ -104,8 +104,7 @@ class TestModelOptFp8LayerwiseOffloadLoad(unittest.TestCase):
                 expected_dtype = torch.float8_e4m3fnuz if fnuz else torch.float8_e4m3fn
 
                 with patch(
-                    "sglang.multimodal_gen.runtime.layers.quantization."
-                    "modelopt.config.cutlass_fp8_supported",
+                    "sglang.multimodal_gen.runtime.layers.quantization.modelopt.linear.cutlass_fp8_supported",
                     return_value=cutlass_supported,
                 ):
                     model = fsdp_load.maybe_load_fsdp_model(

@@ -21,7 +21,7 @@ from sglang.srt.layers.communication.dense_dwdp.layout import (
 from sglang.srt.layers.communication.dense_dwdp.prefetch import SlotPrefetcher
 from sglang.srt.layers.communication.dense_dwdp.store import ShardStore
 from sglang.srt.layers.linear import LinearBase, MergedColumnParallelLinear
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.model_executor.runner_backend_utils.breakable_cuda_graph.breakable_cuda_graph import (
     eager_on_graph,
 )

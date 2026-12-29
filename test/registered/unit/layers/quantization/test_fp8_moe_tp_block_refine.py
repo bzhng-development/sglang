@@ -13,7 +13,7 @@ from unittest.mock import patch
 import torch
 
 import sglang.srt.layers.moe.moe_runner.triton_utils.fused_moe as fused_moe_module
-import sglang.srt.layers.quantization.fp8 as fp8_module
+import sglang.srt.layers.quantization.fp8.moe as fp8_module
 from sglang.srt import runtime_context
 from sglang.srt.batch_invariant_ops import set_batch_invariant_mode
 from sglang.srt.layers import deep_gemm_wrapper
@@ -21,10 +21,8 @@ from sglang.srt.layers.moe.moe_runner.triton_utils.fused_moe_triton_config impor
     try_get_optimal_moe_config,
 )
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.fp8 import (
-    Fp8Config,
-    _tp_refined_moe_block_sizes,
-)
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.moe import _tp_refined_moe_block_sizes
 from sglang.srt.model_executor.model_runner_components.moe_ep_setup import (
     check_quantized_moe_compatibility,
 )

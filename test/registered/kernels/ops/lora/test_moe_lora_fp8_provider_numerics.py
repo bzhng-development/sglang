@@ -53,7 +53,7 @@ def _case(device, hidden_size=_H, num_tokens=_T):
 
 
 def _quant_info(w13, w2, hidden_size=_H):
-    from sglang.srt.layers.quantization.fp8_utils import block_quant_dequant
+    from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
     from sglang.srt.lora.moe.quant_info import MoeLoraFp8QuantInfo
 
     w13_q, w13_s = _block_quant(w13)

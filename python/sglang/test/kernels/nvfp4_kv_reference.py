@@ -15,7 +15,7 @@ def nvfp4_v_scale_swizzle_indices(
     GEMM/MoE and is not this KV-cache layout. Its slot-mapping paged-KV append
     writes linear V scales; its complete-cache conversion helper applies this
     four-token permutation, but only while rewriting the whole cache. The store
-    kernel in ``sglang.srt.layers.quantization.nvfp4_kv_cache`` instead fuses the
+    kernel in ``sglang.srt.layers.quantization.kv.store`` instead fuses the
     permutation with SGLang's incremental slot scatter so it does not materialize
     another cache-sized scale tensor.
     """

@@ -79,16 +79,14 @@ from sglang.srt.layers.moe.utils import (
 )
 from sglang.srt.layers.n_gram_embedding import NgramEmbedding
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_cast import (
     block_quant_dequant,
     block_quant_to_tensor_quant,
     channel_quant_to_tensor_quant,
     normalize_e4m3fn_to_e4m3fnuz,
-    requant_weight_ue8m0_inplace,
 )
-from sglang.srt.layers.quantization.int8_utils import (
-    block_dequant as int8_block_dequant,
-)
+from sglang.srt.layers.quantization.ops.int8 import block_dequant as int8_block_dequant
+from sglang.srt.layers.quantization.ops.ue8m0 import requant_weight_ue8m0_inplace
 from sglang.srt.layers.utils.common import add_prefix, bind_or_assign
 from sglang.srt.layers.vocab_parallel_embedding import (
     ParallelLMHead,

@@ -55,12 +55,12 @@ from sglang.srt.layers.logits_processor import LogitsProcessor
 from sglang.srt.layers.parameter import BasevLLMParameter
 from sglang.srt.layers.pooler import Pooler, PoolingType
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedEmbeddingMethod
-from sglang.srt.layers.quantization.vision import (
+from sglang.srt.layers.quantization.dense.linear import UnquantizedEmbeddingMethod
+from sglang.srt.layers.quantization.fp8.vision import (
     VISION_ATTN_QKV_MAPPER,
     resolve_vision_quant_config,
 )
+from sglang.srt.layers.quantization.modelslim.config import ModelSlimConfig
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.layers.utils import PPMissingLayer, get_layer_id
 from sglang.srt.layers.utils.common import add_prefix

@@ -29,7 +29,7 @@ from unittest.mock import MagicMock, patch
 
 import torch
 
-import sglang.srt.layers.quantization.fp8_utils as fp8_utils
+import sglang.srt.layers.quantization.ops.fp8_block as fp8_utils
 from sglang.test.test_utils import CustomTestCase
 
 BLOCK_SIZE = [128, 128]

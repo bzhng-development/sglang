@@ -19,7 +19,7 @@ register_amd_ci(est_time=5, stage="base-b", runner_config="1-gpu-small-amd")
 def test_aiter_situ_weight_layout_matches_activation_mode_precedence(
     monkeypatch, a8w4, a4w4, expected
 ):
-    from sglang.srt.layers.quantization.mxfp4 import (
+    from sglang.srt.layers.quantization.mxfp4.weights import (
         _aiter_situ_uses_gu_interleaved_weights,
     )
 
@@ -46,7 +46,7 @@ def test_aiter_situ_weight_layout_matches_activation_mode_precedence(
 def test_aiter_situ_a8w4_route_matches_activation_mode_precedence(
     monkeypatch, gfx95, a8w4, a4w4, expected
 ):
-    from sglang.srt.layers.quantization import mxfp4
+    from sglang.srt.layers.quantization.mxfp4 import weights as mxfp4
 
     monkeypatch.setattr(mxfp4, "is_gfx95_supported", lambda: gfx95)
     monkeypatch.delenv("AITER_SITUV2_A8W4", raising=False)

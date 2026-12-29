@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.multimodal_gen.runtime.layers.quantization import (
-    weight_only_fp8 as weight_only_fp8_mod,
+from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+    weight_only as weight_only_fp8_mod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only import (
     FP8_WEIGHT_DTYPE,
     WeightOnlyFP8Linear,
     dequantize_rowwise_fp8_weight,

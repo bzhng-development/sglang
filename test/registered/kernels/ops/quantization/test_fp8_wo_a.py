@@ -19,8 +19,8 @@ from sglang.kernels.ops.quantization.fp8_kernel import (
     fp8_dtype,
     sglang_per_token_group_quant_fp8,
 )
-from sglang.srt.layers.quantization.fp8_utils import (
-    block_quant_dequant,
+from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
+from sglang.srt.layers.quantization.ops.ue8m0 import (
     quant_weight_ue8m0,
     transform_scale_ue8m0,
 )

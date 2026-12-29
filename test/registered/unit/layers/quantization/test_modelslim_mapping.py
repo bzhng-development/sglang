@@ -16,7 +16,7 @@ from sglang.test.test_utils import CustomTestCase, maybe_stub_sgl_kernel
 maybe_stub_sgl_kernel()
 
 from sglang.srt.layers.linear import ReplicatedLinear
-from sglang.srt.layers.quantization.modelslim.modelslim import (
+from sglang.srt.layers.quantization.modelslim.config import (
     ModelSlimConfig,
     ModelSlimLinearMethod,
 )
@@ -40,7 +40,7 @@ class TestModelSlimMapping(CustomTestCase):
 
     def test_sidecar_maps_v4_target_and_draft_only_for_v4(self):
         from sglang.srt.configs.load_config import LoadConfig
-        from sglang.srt.model_loader.weight_utils import get_quant_config
+        from sglang.srt.model_loader.quantization import quant_config_from_checkpoint
 
         raw = "layers.0.ffn.experts.0.w1.weight"
         target = "model.layers.0.mlp.experts.0.gate_proj.weight"
@@ -49,7 +49,7 @@ class TestModelSlimMapping(CustomTestCase):
         with (
             TemporaryDirectory() as path,
             patch(
-                "sglang.srt.model_loader.weight_utils.config_type",
+                "sglang.srt.model_loader.quantization.config_type",
                 return_value=ModelSlimConfig,
             ),
         ):
@@ -59,11 +59,15 @@ class TestModelSlimMapping(CustomTestCase):
             )
             for arch in ("DeepseekV4ForCausalLM", "DeepseekV4ForCausalLMDSpark"):
                 model.hf_config = {"architectures": [arch]}
-                mapped = get_quant_config(model, LoadConfig(), {}).quant_description
+                mapped = quant_config_from_checkpoint(
+                    model, LoadConfig(), {}
+                ).quant_description
                 self.assertEqual(mapped[target], "W4A8_DYNAMIC")
                 self.assertEqual(mapped[draft], "W8A8_DYNAMIC")
             model.hf_config = {"architectures": ["OtherModel"]}
-            other = get_quant_config(model, LoadConfig(), {}).quant_description
+            other = quant_config_from_checkpoint(
+                model, LoadConfig(), {}
+            ).quant_description
             self.assertIn(raw, other)
             self.assertNotIn(target, other)
 
@@ -131,7 +135,7 @@ class TestModelSlimMapping(CustomTestCase):
     def test_engram_gate_basis_comes_from_weight_snapshot(self):
         from safetensors.torch import save_file
 
-        from sglang.srt.layers.quantization.modelslim import engram
+        from sglang.srt.layers.quantization.modelslim import engram_weights as engram
         from sglang.srt.runtime_context import get_context
 
         net = torch.nn.Module()

@@ -66,7 +66,7 @@ def init_experimental_sgl_trtllm_lora(layer, base_layer) -> None:
     # ---- NVFP4 (modelopt) path ----
     # The fp4 weight loader sets ``g1_scale_c`` on the FusedMoE layer (see
     # ModelOptNvFp4FusedMoEMethod.apply). Mirror the non-LoRA construction in
-    # modelopt_quant.py (~L2099) so the fp4 LoRA dispatch gets the same payload.
+    # quantization/modelopt/fp4_moe.py so the fp4 LoRA dispatch gets the same payload.
     # NOTE(w13 layout): the decomposed op runs the gate_up projection as a *non-gated*
     # Gemm2-style GEMM and lets the activation kernel do the SwiGLU split (silu(first)*second),
     # so w13 must be [Gate, Up] with shuffle_matrix_a but WITHOUT reorder_rows_for_gated_act_gemm.

@@ -13,7 +13,7 @@ from sglang.srt.layers.moe.topk import (
     StandardTopKOutputPacked,
     TopKConfig,
 )
-from sglang.srt.layers.quantization.modelopt_ggml import (
+from sglang.srt.layers.quantization.modelopt.ggml import (
     ModelOptGGMLLinearMethod,
     ModelOptGGMLMoEMethod,
 )

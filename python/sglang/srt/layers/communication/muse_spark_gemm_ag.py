@@ -95,7 +95,7 @@ def gemm_local(
     comm: WorkspaceLease, x: torch.Tensor, weight: torch.Tensor
 ) -> torch.Tensor:
     """This rank's ``[M, N / world]`` column slice of ``x @ weight.T``."""
-    from sglang.srt.layers.quantization.unquant import bf16_gemm_dispatch
+    from sglang.srt.layers.quantization.dense.bf16 import bf16_gemm_dispatch
 
     n_local = weight.shape[0] // comm.world_size
     w_slice = weight[comm.rank * n_local : (comm.rank + 1) * n_local]

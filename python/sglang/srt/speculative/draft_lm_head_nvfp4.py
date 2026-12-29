@@ -17,7 +17,7 @@ from torch import nn
 from sglang.srt.constants import GPU_MEMORY_TYPE_WEIGHTS
 from sglang.srt.environ import envs
 from sglang.srt.layers.quantization.base import QuantizeMethodBase
-from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+from sglang.srt.layers.quantization.marlin.fp4 import (
     apply_fp4_marlin_linear,
     prepare_nvfp4_layer_for_marlin,
 )
@@ -56,7 +56,7 @@ def derived_weights_region(
 
 def nvfp4_draft_lm_head_applies(head: nn.Module) -> bool:
     """A BF16 ParallelLMHead of a Qwen draft on SM 12.0 (not 12.1), unless disabled."""
-    from sglang.srt.layers.quantization.unquant import sm120_qwen_request_rows
+    from sglang.srt.layers.quantization.dense.bf16 import sm120_qwen_request_rows
     from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
 
     return (

@@ -332,8 +332,6 @@ def test_mxfp4_prefill_moe_deterministic(num_tokens: int) -> None:
 def test_run_cuda_mxfp4_moe_dispatch(num_tokens: int) -> None:
     """Unified dispatcher covers T=0, <= 256 (mxfp4_decode_moe), and > 256
     (mxfp4_prefill_moe) in both finalized and deferred modes."""
-    # Load quantization before flashinfer_trtllm (pre-existing circular import).
-    import sglang.srt.layers.quantization.mxfp4  # noqa: F401
     from sglang.kernels.ops.moe.moe_finalize_fuse_shared import (
         moe_finalize_fuse_shared,
     )

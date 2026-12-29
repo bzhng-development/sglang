@@ -16,9 +16,7 @@ register_amd_ci(est_time=90, suite="base-b-test-1-gpu-small-amd-mi35x")
 class _FP8Linear(torch.nn.Module):
     def __init__(self, rows, processed=True):
         super().__init__()
-        from sglang.srt.layers.quantization.quark.schemes.quark_w8a8_fp8 import (
-            QuarkW8A8Fp8,
-        )
+        from sglang.srt.layers.quantization.quark.w8a8_fp8 import QuarkW8A8Fp8
 
         self.weight = torch.nn.Parameter(
             torch.randn(rows, 4096, device="cuda").to(torch.float8_e4m3fn),

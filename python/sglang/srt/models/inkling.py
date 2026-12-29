@@ -977,7 +977,7 @@ class InklingForConditionalGeneration(nn.Module):
 
         from types import SimpleNamespace
 
-        from sglang.srt.models.inkling_common.quantization import (
+        from sglang.srt.models.inkling_common.quantization.config import (
             get_quantization_config,
         )
 
@@ -1294,9 +1294,7 @@ class InklingForConditionalGeneration(nn.Module):
             and not self.text_config.inference_moe_w13_interleaved
             and weight_loader is not default_weight_loader
         ):
-            from sglang.srt.layers.quantization.modelopt_quant import (
-                deinterleave_w13,
-            )
+            from sglang.srt.layers.quantization.modelopt.fp4_moe import deinterleave_w13
 
             loaded_weight = deinterleave_w13(loaded_weight)
         if (

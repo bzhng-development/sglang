@@ -119,9 +119,7 @@ def test_qsa_pool_routes_to_fused_prepare(monkeypatch, width):
     from types import SimpleNamespace
 
     from sglang.srt.layers.attention import qwen_sparse_attn_backend as backend_module
-    from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-        UnquantizedKVCacheMethod,
-    )
+    from sglang.srt.layers.quantization.kv.method import UnquantizedKVCacheMethod
     from sglang.srt.mem_cache.memory_pool import MHATokenToKVPool
     from sglang.srt.mem_cache.qsa_kv_pool import QSATokenToKVPool
     from sglang.srt.model_executor.forward_mode import ForwardMode
@@ -417,9 +415,7 @@ def test_fused_pool_eligibility(dtype, quantized, wrapped):
     from sglang.srt.layers.attention.qwen_sparse_attn_backend import (
         QwenSparseAttnBackend,
     )
-    from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-        UnquantizedKVCacheMethod,
-    )
+    from sglang.srt.layers.quantization.kv.method import UnquantizedKVCacheMethod
     from sglang.srt.mem_cache.memory_pool import MHATokenToKVPool
     from sglang.srt.mem_cache.qsa_kv_pool import QSATokenToKVPool
 
@@ -448,9 +444,7 @@ def test_defer_expansion_metadata(mode_name, ratio, budget, monkeypatch):
     from sglang.srt.layers.attention.qwen_sparse_attn_backend import (
         QwenSparseAttnBackend,
     )
-    from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-        UnquantizedKVCacheMethod,
-    )
+    from sglang.srt.layers.quantization.kv.method import UnquantizedKVCacheMethod
     from sglang.srt.mem_cache.memory_pool import MHATokenToKVPool
     from sglang.srt.mem_cache.qsa_kv_pool import (
         QSATokenToKVPool,

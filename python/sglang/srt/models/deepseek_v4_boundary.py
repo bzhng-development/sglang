@@ -28,9 +28,7 @@ from sglang.srt.layers.moe import (
     get_moe_a2a_backend,
     post_experts_output_is_complete,
 )
-from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
-    can_fuse_all_reduce,
-)
+from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import can_fuse_all_reduce
 from sglang.srt.model_executor.runner_utils.capture_mode import get_is_capture_mode
 from sglang.srt.models import deepseek_v4_mhc as mhc
 from sglang.srt.models.deepseek_common.moe_transport import (

@@ -16,7 +16,7 @@ from sglang.srt.layers.moe.utils import (
     MoeRunnerBackend,
     RoutingMethodType,
 )
-from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 from sglang.srt.runtime_context import get_context, get_flags, get_model, get_parallel
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -169,13 +169,13 @@ class TestLayerRunnerDispatch(CustomTestCase):
 
     def test_compressed_routes_apply_scale_once_for_the_effective_runner(self):
         """Wrapped FP8/NVFP4 experts consume final materialized route weights."""
-        from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+        from sglang.srt.layers.quantization.compressed_tensors.config import (
             CompressedTensorsFusedMoEMethod,
         )
-        from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w4a4_nvfp4_moe import (
+        from sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4_moe import (
             CompressedTensorsW4A4Nvfp4MoE,
         )
-        from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8_moe import (
+        from sglang.srt.layers.quantization.compressed_tensors.w8a8_fp8_moe import (
             CompressedTensorsW8A8Fp8MoE,
         )
 
@@ -196,8 +196,7 @@ class TestLayerRunnerDispatch(CustomTestCase):
                 topk_module.grouped_topk_gpu.__wrapped__,
             ),
             patch(
-                "sglang.srt.layers.quantization.compressed_tensors.schemes."
-                "compressed_tensors_w4a4_nvfp4_moe.get_platform",
+                "sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4_moe.get_platform",
                 return_value=SimpleNamespace(is_blackwell=True),
             ),
         ):

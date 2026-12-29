@@ -275,7 +275,7 @@ class TestHostKVCache(CustomTestCase):
 
     def test_reject_packed_scaled_kv_before_host_allocation(self):
         """Packed target or draft KV previously lost scales and used wrong row bytes."""
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
+        from sglang.srt.layers.quantization.kv.fp4 import (
             FP4MXBlock16KVCacheMethod,
             NVFP4KVCacheMethod,
         )
@@ -339,9 +339,7 @@ class TestHostKVCache(CustomTestCase):
 
     def test_unscaled_fp8_and_asymmetric_host_capacity(self):
         """The FP4 guard must not reject byte-backed FP8 or asymmetric rows."""
-        from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-            CPUFP8KVCacheMethod,
-        )
+        from sglang.srt.layers.quantization.kv.method import CPUFP8KVCacheMethod
 
         for dtype, method, v_head_dim in (
             (torch.float8_e4m3fn, None, 64),

@@ -40,12 +40,12 @@ from sglang.kernels.ops.layernorm.mhc_post_split_h import mhc_post_split_h
 from sglang.kernels.ops.quantization.fp8_kernel import (
     create_per_token_group_quant_fp8_output_scale,
 )
+from sglang.kernels.ops.quantization.mxfp8_input import Mxfp8SwizzledInput
 from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
 from sglang.srt.environ import envs
 from sglang.srt.layers.communication import ar_fusion
 from sglang.srt.layers.layernorm import RMSNorm
-from sglang.srt.layers.quantization.mxfp8_input import (
-    Mxfp8SwizzledInput,
+from sglang.srt.layers.quantization.ops.mx_input import (
     deepgemm_mxfp8_linear_input,
     deepgemm_pair_takes_flashinfer,
 )
@@ -1016,7 +1016,7 @@ def run_moe_post(
     collective kernel (finalize + shared add + all-reduce, quantizing ``next``'s
     input when a boundary is given); anything else is finalized here and takes
     the plain post."""
-    from sglang.srt.layers.quantization.mxfp4_flashinfer_trtllm_moe import (
+    from sglang.srt.layers.quantization.mxfp4.flashinfer_trtllm import (
         can_fuse_all_reduce,
     )
 

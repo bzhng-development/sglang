@@ -71,10 +71,10 @@ from sglang.kernels.ops.quantization.inkling2_mxfp8_scales_sm120 import (
 from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
 from sglang.srt.environ import envs
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend
-from sglang.srt.layers.quantization.inkling2 import Inkling2QuantConfig
-from sglang.srt.layers.quantization.utils import swizzle_blockscale
+from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.models.inkling_common.moe import renorm_topk_logits_scaled
+from sglang.srt.models.inkling_common.quantization.inkling2 import Inkling2QuantConfig
 from sglang.srt.runtime_context import (
     cutedsl_moe_max_num_tokens,
     get_parallel,

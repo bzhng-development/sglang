@@ -48,7 +48,7 @@ from sglang.srt.kernel_plugins.nvidia.binding import megakernel_state
 from sglang.srt.layers.attention.linear.utils import (
     pp_spec_stable_rows_enabled,
 )
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
+from sglang.srt.layers.quantization.kv.method import (
     get_kv_cache_quant_method,
     resolve_kv_cache_quant,
 )

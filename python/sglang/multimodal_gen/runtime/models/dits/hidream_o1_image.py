@@ -34,7 +34,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     QKVParallelLinear,
     RowParallelLinear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import (
     qwen3_apply_rotary_pos_emb,
 )

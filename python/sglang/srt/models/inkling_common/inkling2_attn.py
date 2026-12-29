@@ -26,10 +26,8 @@ from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
 from sglang.srt.environ import envs
 from sglang.srt.layers.linear import MergedColumnParallelLinear, RowParallelLinear
 from sglang.srt.layers.moe.utils import is_draft_moe_model
-from sglang.srt.layers.quantization.unquant import (
-    UnquantizedLinearMethod,
-    get_bf16_gemm_backend,
-)
+from sglang.srt.layers.quantization.dense.bf16 import get_bf16_gemm_backend
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.utils.common import add_prefix, set_weight_attrs
 from sglang.srt.mem_cache.kv_cache_dtype import mxfp8_kv_via_bf16

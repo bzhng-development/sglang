@@ -36,9 +36,8 @@ from sglang.srt.layers.parameter import (
 from sglang.srt.layers.quantization.base import (
     QuantizationConfig,
     QuantizeMethodBase,
-    method_has_implemented_embedding,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedEmbeddingMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedEmbeddingMethod
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.runtime_context import get_parallel
 from sglang.srt.utils import cpu_has_amx_support, get_compiler_backend, is_cpu, is_npu
@@ -328,10 +327,7 @@ class VocabParallelEmbedding(torch.nn.Module):
         # method must implement the embedding operation. If we are another
         # layer type like ParallelLMHead, this is not important.
         is_embedding_layer = type(self) is VocabParallelEmbedding
-        quant_method_implements_embedding = method_has_implemented_embedding(
-            type(quant_method)
-        )
-        if is_embedding_layer and not quant_method_implements_embedding:
+        if is_embedding_layer and not quant_method.supports_embedding:
             raise NotImplementedError(
                 f"The class {type(quant_method).__name__} must implement "
                 "the 'embedding' method, see UnquantizedEmbeddingMethod."

@@ -29,21 +29,21 @@ from sglang.kernels.ops.moe.inkling2_moe import (
 )
 from sglang.kernels.ops.moe.moe_wna16_marlin import moe_wna16_marlin_gemm
 from sglang.kernels.ops.quantization.gptq_marlin_repack import gptq_marlin_repack
-from sglang.srt.layers.quantization.marlin_utils import (
-    marlin_make_workspace,
-    marlin_permute_scales,
-)
-from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+from sglang.srt.layers.quantization.marlin.fp4 import (
     _permute_moe_fp4_scales_for_marlin,
     _repack_moe_fp4_weight_for_marlin,
     nvfp4_marlin_process_global_scale,
     nvfp4_marlin_process_scales,
 )
-from sglang.srt.layers.quantization.marlin_utils_fp8 import (
+from sglang.srt.layers.quantization.marlin.fp8 import (
     fp8_fused_exponent_bias_into_scales,
     pack_fp8_to_int32,
 )
-from sglang.srt.layers.quantization.utils import get_scalar_types
+from sglang.srt.layers.quantization.marlin.utils import (
+    marlin_make_workspace,
+    marlin_permute_scales,
+)
+from sglang.srt.layers.quantization.ops.packing import get_scalar_types
 
 _, _scalar_types = get_scalar_types()
 ROUTE_BLOCKS = 256

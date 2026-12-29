@@ -15,7 +15,7 @@ from sglang.multimodal_gen.configs.models.fsdp import (
     is_blocks_or_transformer_blocks,
 )
 from sglang.multimodal_gen.runtime.layers.linear import ColumnParallelLinear
-from sglang.multimodal_gen.runtime.layers.quantization import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.managers.memory_managers.layerwise.mixin import (
     LayerwiseOffloadableModuleMixin,
 )

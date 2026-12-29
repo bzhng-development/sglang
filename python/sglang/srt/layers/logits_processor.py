@@ -73,7 +73,7 @@ from sglang.srt.layers.logprob_processor import (
     get_token_ids_logprobs_raw,
     get_top_logprobs_raw,
 )
-from sglang.srt.layers.quantization.unquant import UnquantizedEmbeddingMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedEmbeddingMethod
 from sglang.srt.layers.vocab_parallel_embedding import (
     ParallelLMHead,
     VocabParallelEmbedding,
@@ -2100,7 +2100,7 @@ class LogitsProcessor(nn.Module):
             if use_mm_out_dtype and (
                 self.use_fp32_lm_head or self.use_fp32_lm_head_output
             ):
-                from sglang.srt.layers.quantization.unquant import (
+                from sglang.srt.layers.quantization.dense.bf16 import (
                     sm12x_fp32_lm_head,
                     sm12x_fp32_lm_head_applies,
                 )

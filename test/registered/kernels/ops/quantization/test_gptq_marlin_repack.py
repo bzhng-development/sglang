@@ -5,7 +5,7 @@ import torch
 from sgl_kernel.scalar_type import scalar_types
 
 from sglang.kernels.ops.quantization.gptq_marlin_repack import gptq_marlin_repack
-from sglang.srt.layers.quantization.utils import (
+from sglang.srt.layers.quantization.ops.packing import (
     gptq_quantize_weights,
     pack_rows,
     sort_weights,

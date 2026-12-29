@@ -409,11 +409,11 @@ def _qwen3_handlers():
     from sglang.srt.layers.layer_boundary.residual.add_norm import PlainAdd
     from sglang.srt.layers.layer_boundary.stage import StageBoundary
     from sglang.srt.layers.logprob_processor import InputLogprobProcessor
-    from sglang.srt.layers.quantization.fp8_activation import DenseSiluAndMulQuant
-    from sglang.srt.layers.quantization.unquant import (
+    from sglang.srt.layers.quantization.dense.linear import (
         UnquantizedEmbeddingMethod,
         UnquantizedLinearMethod,
     )
+    from sglang.srt.layers.quantization.fp8.activation import DenseSiluAndMulQuant
 
     return {
         GroupCoordinator: _Walk._group,

@@ -371,7 +371,7 @@ FUSION_PATTERN_REGISTRY: Tuple[FusionPatternSpec, ...] = (
         pattern="Fused residual add + RMSNorm",
         candidate_path=(
             "python/sglang/srt/layers/layernorm.py"
-            "<br>python/sglang/srt/layers/quantization/modelslim/modelslim.py"
+            "<br>python/sglang/srt/layers/quantization/modelslim/config.py"
         ),
         active_keywords=(
             "fused_add_rmsnorm",
@@ -843,7 +843,7 @@ FUSION_PATTERN_REGISTRY: Tuple[FusionPatternSpec, ...] = (
         candidate_path=(
             "PR #22392"
             "<br>python/sglang/kernels/aot/python/sgl_kernel/gemm.py"
-            "<br>python/sglang/srt/layers/quantization/fp8_utils.py"
+            "<br>python/sglang/srt/layers/quantization/ops/fp8_dispatch.py"
         ),
         active_keywords=("cutlass_scaled_mm", "fp8_scaled_mm"),
         split_groups=(

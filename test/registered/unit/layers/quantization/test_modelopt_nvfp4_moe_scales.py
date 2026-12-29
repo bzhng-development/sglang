@@ -29,30 +29,25 @@ from unittest import mock
 
 import torch
 
-# Import modelopt_quant before flashinfer_trtllm. Importing flashinfer_trtllm
-# first hits a pre-existing circular import through the compressed_tensors
-# schemes package; the quantization-package-first order masks it. The isort
-# guards keep that order.
-# isort: off
-from sglang.srt.layers.quantization import modelopt_quant
-from sglang.srt.layers.quantization.modelopt_quant import (
-    ModelOptNvFp4FusedMoEMethod,
-    _compute_gemm1_alphas,
-)
-from sglang.srt.layers.moe.moe_runner.flashinfer_trtllm import (
-    _align_fp4_moe_weights,
-    _compute_g1_scale_c,
-)
-
-# isort: on
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.moe_runner.flashinfer_cutedsl import (
     resolve_cutedsl_standard_scales,
 )
+from sglang.srt.layers.moe.moe_runner.flashinfer_trtllm import (
+    _align_fp4_moe_weights,
+    _compute_g1_scale_c,
+)
 from sglang.srt.layers.moe.utils import MoeA2ABackend, MoeRunnerBackend
 from sglang.srt.layers.muse_spark.muse_spark_nvfp4_moe import (
     MuseSparkNvFp4FusedMoEMethod,
+)
+from sglang.srt.layers.quantization.modelopt import fp4 as modelopt_fp4
+from sglang.srt.layers.quantization.modelopt import fp4_moe
+from sglang.srt.layers.quantization.modelopt import mixed as modelopt_mixed
+from sglang.srt.layers.quantization.modelopt.fp4_moe import (
+    ModelOptNvFp4FusedMoEMethod,
+    _compute_gemm1_alphas,
 )
 from sglang.srt.runtime_context import get_flags
 from sglang.test.test_utils import CustomTestCase
@@ -87,16 +82,14 @@ def _nvfp4_method(cls=ModelOptNvFp4FusedMoEMethod, **config):
     """The quant method built through its constructor with a stub quant config."""
     with (
         # A Blackwell platform on any host, as the CPU CI sees it.
-        mock.patch.object(modelopt_quant, "is_cuda", return_value=False),
+        mock.patch.object(fp4_moe, "is_cuda", return_value=False),
         mock.patch.object(
-            modelopt_quant,
+            fp4_moe,
             "get_platform",
             return_value=SimpleNamespace(is_blackwell=True),
         ),
         # The backends here are passed explicitly.
-        mock.patch.object(
-            modelopt_quant, "is_moe_runner_backend_explicit", return_value=True
-        ),
+        mock.patch.object(fp4_moe, "is_moe_runner_backend_explicit", return_value=True),
     ):
         return cls(
             SimpleNamespace(use_per_token_activation=False, is_w4a16=False, **config)
@@ -223,21 +216,19 @@ class TestNvfp4MoeScaleLoading(CustomTestCase):
                     runner_backend=backend, a2a_backend=MoeA2ABackend.NONE
                 ),
                 mock.patch.object(
-                    modelopt_quant,
+                    fp4_moe,
                     "get_platform",
                     return_value=SimpleNamespace(is_blackwell=True),
                 ),
-                mock.patch.object(modelopt_quant, "is_cuda", return_value=False),
+                mock.patch.object(fp4_moe, "is_cuda", return_value=False),
                 # Weight creation makes swizzled copies only for an offloader.
-                mock.patch.object(
-                    modelopt_quant, "get_offloader", return_value=object()
-                ),
+                mock.patch.object(fp4_moe, "get_offloader", return_value=object()),
             ):
                 layer = torch.nn.Module()
                 layer.moe_runner_config = MoeRunnerConfig(is_gated=True)
                 layer.num_experts = layer.num_local_experts = 2
                 method = ModelOptNvFp4FusedMoEMethod(
-                    modelopt_quant.ModelOptFp4Config(
+                    modelopt_fp4.ModelOptFp4Config(
                         is_checkpoint_nvfp4_serialized=True,
                         group_size=16,
                         use_per_token_activation=False,
@@ -302,7 +293,9 @@ class TestNvfp4MoeScaleLoading(CustomTestCase):
                         scale.copy_(saved)
 
                     # Load-time NVFP4 (no checkpoint metadata) has no is_w4a16.
-                    method.quant_config = modelopt_quant.ModelOptFp4Config.for_online_weight_quantization()
+                    method.quant_config = (
+                        modelopt_fp4.ModelOptFp4Config.for_online_weight_quantization()
+                    )
                     torch.testing.assert_close(
                         MoeLoraNvFp4QuantInfo.from_layer(layer).alpha, static.alpha
                     )
@@ -310,8 +303,8 @@ class TestNvfp4MoeScaleLoading(CustomTestCase):
                     prefix = "model.layers.0.mlp.experts"
                     w4a16 = {"quant_algo": "W4A16_NVFP4"}
                     for config in (
-                        modelopt_quant.ModelOptFp4Config.from_config(w4a16),
-                        modelopt_quant.ModelOptMixedPrecisionConfig.from_config(
+                        modelopt_fp4.ModelOptFp4Config.from_config(w4a16),
+                        modelopt_mixed.ModelOptMixedPrecisionConfig.from_config(
                             {
                                 "quant_algo": "MIXED_PRECISION",
                                 "quantized_layers": {prefix: w4a16},
@@ -357,8 +350,8 @@ class TestNvfp4MoeScaleLoading(CustomTestCase):
                     runner_backend=MoeRunnerBackend.FLASHINFER_TRTLLM,
                     a2a_backend=MoeA2ABackend.NONE,
                 ),
-                mock.patch.object(modelopt_quant, "reorder_rows_for_gated_act_gemm"),
-                mock.patch.object(modelopt_quant, "shuffle_matrix_sf_a"),
+                mock.patch.object(fp4_moe, "reorder_rows_for_gated_act_gemm"),
+                mock.patch.object(fp4_moe, "shuffle_matrix_sf_a"),
             ):
                 layer = _nvfp4_loader_layer()
                 layer.w13_weight_scale_2.data.copy_(torch.tensor([[0.25, 1.0]]))
@@ -732,7 +725,7 @@ class TestShareW13Scale(CustomTestCase):
                     a2a_backend=MoeA2ABackend.NONE,
                 ),
                 mock.patch.object(self, "W3_SCALE", w3_scales),
-                mock.patch.object(modelopt_quant.logger, "warning_once") as warn,
+                mock.patch.object(fp4_moe.logger, "warning_once") as warn,
             ):
                 self._load(layer, interleaved=False)
                 with self.assertRaises(_Stop):
@@ -748,7 +741,7 @@ class TestShareW13Scale(CustomTestCase):
         method = _nvfp4_method(MuseSparkNvFp4FusedMoEMethod, group_size=16)
         layer = torch.nn.Module()
         method.create_weights(layer, 2, 128, 64, torch.bfloat16)
-        with mock.patch.object(modelopt_quant.logger, "warning_once") as warn:
+        with mock.patch.object(fp4_moe.logger, "warning_once") as warn:
             method.restore_weights_before_loading(layer)
         warn.assert_not_called()
 
@@ -777,9 +770,7 @@ class TestShareW13Scale(CustomTestCase):
         create_moe_runner, so the method has no runner config of its own."""
         with (
             get_flags().moe.override(runner_backend=MoeRunnerBackend.MARLIN),
-            mock.patch.object(
-                modelopt_quant, "prepare_moe_nvfp4_layer_for_marlin"
-            ) as prepare,
+            mock.patch.object(fp4_moe, "prepare_moe_nvfp4_layer_for_marlin") as prepare,
         ):
             layer = _nvfp4_loader_layer()
             del layer.quant_method.moe_runner_config

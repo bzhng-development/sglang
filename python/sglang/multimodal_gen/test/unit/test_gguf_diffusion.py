@@ -28,7 +28,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.gguf import (
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf import (
     GGUFConfig,
     GGUFLinearMethod,
 )
@@ -50,7 +50,7 @@ from sglang.multimodal_gen.runtime.models.encoders.minimax_h3_qwen3vl import (
     MiniMaxH3Qwen3VLEncoder,
 )
 from sglang.srt.hf_transformers import check_gguf_file
-from sglang.srt.layers.quantization.gguf import UNQUANTIZED_TYPES
+from sglang.srt.layers.quantization.gguf.gguf import UNQUANTIZED_TYPES
 
 _F32 = WeightType.F32
 _BF16 = WeightType.BF16
@@ -484,7 +484,7 @@ class TestGGUFQuantMethodSelection(unittest.TestCase):
             ReplicatedLinear(512, 4, bias=False, quant_config=config, prefix="w")
 
     @patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.gguf.dequantize_gguf_weight"
+        "sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf.dequantize_gguf_weight"
     )
     def test_apply_reuses_srt_dequantization(self, dequantize):
         config = self._config(**{"w.weight": self._meta(_Q4_K, 4, 512, (4, 288))})
@@ -1256,12 +1256,12 @@ class TestGGUFCommunityLayouts(unittest.TestCase):
         return w1, w3, build_gguf_runtime_layout(path, mapping)
 
     @patch(
-        "sglang.multimodal_gen.runtime.layers.quantization.gguf.dequantize_gguf_weight",
+        "sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf.dequantize_gguf_weight",
         side_effect=_cpu_dequantize,
     )
     def test_fused_shards_of_different_types_stay_packed(self, _):
         """Per-tensor quant mixes (e.g. Q5_K w1 with Q4_K w3) still fuse."""
-        from sglang.multimodal_gen.runtime.layers.quantization.gguf import (
+        from sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf import (
             GGUFMixedLinearMethod,
         )
         from sglang.multimodal_gen.runtime.loader.gguf_weights import (

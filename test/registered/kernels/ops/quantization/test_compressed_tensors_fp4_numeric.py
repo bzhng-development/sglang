@@ -19,13 +19,19 @@ import torch.nn.functional as F
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
-from sglang.srt.layers.quantization import fp4_utils
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    CompressedTensorsW4A16Fp4,
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_mxfp4 import (
     CompressedTensorsW4A16Mxfp4,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_mxfp4_moe import (
     CompressedTensorsW4A16Mxfp4MoE,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_nvfp4 import (
+    CompressedTensorsW4A16Fp4,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_nvfp4_moe import (
     CompressedTensorsW4A16Nvfp4MoE,
 )
+from sglang.srt.layers.quantization.ops import fp4_dispatch as fp4_utils
 from sglang.srt.utils.device import (
     is_sm80_supported,
     is_sm90_supported,

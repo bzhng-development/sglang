@@ -25,7 +25,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.dequantization import dequantize_nvfp4
+from sglang.srt.layers.quantization.ops.dequantize import dequantize_nvfp4
 from sglang.srt.models.inkling_common.inkling2_moe import (
     BF16_COMBINE_MIN_TOKENS,
     RoutedOutput,

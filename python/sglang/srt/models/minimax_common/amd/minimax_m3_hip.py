@@ -19,7 +19,7 @@ from sglang.srt.layers.layer_boundary.residual.add_norm import (
 from sglang.srt.layers.layer_boundary.residual.add_norm_hip import gemma_norm_fp8
 from sglang.srt.layers.layernorm import GemmaRMSNorm
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend
-from sglang.srt.layers.quantization.fp8_utils import fp8_input_quant_format
+from sglang.srt.layers.quantization.ops.fp8_dispatch import fp8_input_quant_format
 from sglang.srt.mem_cache.minimax_m3_nvfp4_pool import MiniMaxM3Nvfp4KVPool
 from sglang.srt.model_executor.runner_utils.prefill_graph import (
     is_in_prefill_graph_scope,

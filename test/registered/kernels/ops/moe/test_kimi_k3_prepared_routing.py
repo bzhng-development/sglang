@@ -4,19 +4,15 @@ from unittest.mock import patch
 
 import torch
 
-# isort: off
-# mxfp4 first: importing flashinfer_trtllm first hits a circular import.
-from sglang.srt.layers.quantization import mxfp4
-from sglang.srt.layers.moe.moe_runner import flashinfer_trtllm
-
-# isort: on
 from sglang.kernels.ops.moe import kimi_k3_fused_routing
 from sglang.kernels.ops.moe.moe_route_radix import route_radix
 from sglang.srt.layers import zero_copy_context
 from sglang.srt.layers.moe import route_quant_handoff
+from sglang.srt.layers.moe.moe_runner import flashinfer_trtllm
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
+from sglang.srt.layers.quantization.mxfp4 import moe as mxfp4
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.test_utils import CustomTestCase
 

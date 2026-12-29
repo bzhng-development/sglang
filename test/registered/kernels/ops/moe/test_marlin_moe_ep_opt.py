@@ -29,7 +29,7 @@ def _dequant_mxfp4_reference(
 
 
 def _make_mxfp4_marlin_weights(local_e: int, k: int, n: int, device: torch.device):
-    from sglang.srt.layers.quantization.marlin_utils_fp4 import (
+    from sglang.srt.layers.quantization.marlin.fp4 import (
         _permute_moe_fp4_scales_for_marlin,
         _repack_moe_fp4_weight_for_marlin,
         mxfp4_marlin_process_scales,

@@ -68,7 +68,7 @@ def get_flashinfer_autotune_skip_ops() -> set[str]:
 
 
 def _serves_block_fp8_as_mxfp8_on_flashinfer(model_runner: ModelRunner) -> bool:
-    from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+    from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 
     for module in model_runner.model.modules():
         method = getattr(module, "quant_method", None)
@@ -148,7 +148,7 @@ def _kernels_take_flashinfer_tactics(
         "flashinfer_prims_ts",
     ]
 
-    from sglang.srt.layers.quantization.fp4_utils import (
+    from sglang.srt.layers.quantization.ops.fp4_dispatch import (
         get_fp4_gemm_runner_backend,
     )
 
@@ -162,19 +162,19 @@ def _kernels_take_flashinfer_tactics(
         or get_fp4_gemm_runner_backend().is_flashinfer_cutedsl()
     )
 
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.layers.quantization.ops.fp8_dispatch import (
         flashinfer_per_tensor_fp8_supported,
         resolve_mxfp8_dense_gemm_backend,
     )
 
     if model_quantization in ("mxfp8", "minimax_m3_nvfp4", "mistral5_mx"):
         fp8_gemm_needs_autotune = resolve_mxfp8_dense_gemm_backend().is_flashinfer()
-    elif model_quantization in ("modelopt", "modelopt_fp8", "modelopt_mixed"):
+    elif model_quantization in ("modelopt_fp8", "modelopt_mixed"):
         fp8_gemm_needs_autotune = flashinfer_per_tensor_fp8_supported()
     else:
         fp8_gemm_needs_autotune = _serves_block_fp8_as_mxfp8_on_flashinfer(mr)
 
-    from sglang.srt.layers.quantization.unquant import bf16_gemm_needs_autotune
+    from sglang.srt.layers.quantization.dense.bf16 import bf16_gemm_needs_autotune
 
     if not (
         moe_needs_autotune

@@ -20,7 +20,7 @@ from sglang.kernels.ops.gemm.fp8_gfx1250 import (
 from sglang.kernels.ops.quantization.per_token_quant_fp8_gfx1250 import (
     per_token_quant_fp8_gfx1250,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.fp8 import (
     Fp8Config,
     Fp8LinearMethod,
 )

@@ -7,8 +7,8 @@ from unittest import mock
 import torch
 
 from sglang.srt.batch_invariant_ops import set_batch_invariant_mode
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.fp8 import Fp8Config
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.ops import fp8_block, fp8_dispatch
 from sglang.srt.model_executor.model_runner_components.weight_updater import (
     WeightUpdater,
 )
@@ -78,7 +78,7 @@ class TestGfx942Block32Bf16Linear(CustomTestCase):
             )
             bias = torch.randn(n, device="cuda", dtype=torch.bfloat16)
             with mock.patch.object(
-                fp8_utils,
+                fp8_block,
                 "w8a8_block_fp8_matmul_triton",
                 side_effect=AssertionError("gfx942 BF16 cache fell back to Triton"),
             ):
@@ -135,9 +135,9 @@ class TestGfx942Block32Bf16Linear(CustomTestCase):
     def test_explicit_triton_backend_keeps_fp8_path(self):
         with (
             mock.patch.object(
-                fp8_utils,
+                fp8_dispatch,
                 "FP8_GEMM_RUNNER_BACKEND",
-                fp8_utils.Fp8GemmRunnerBackend.TRITON,
+                fp8_dispatch.Fp8GemmRunnerBackend.TRITON,
             ),
             _fake_fp8_kernels(64) as fake_matmul,
         ):
@@ -178,10 +178,10 @@ def _fake_fp8_kernels(n: int):
     matmul = mock.Mock(side_effect=fake_matmul)
     with (
         mock.patch.object(
-            fp8_utils, "sglang_per_token_group_quant_fp8", fake_group_quant
+            fp8_block, "sglang_per_token_group_quant_fp8", fake_group_quant
         ),
-        mock.patch.object(fp8_utils, "per_token_group_quant_fp8", fake_group_quant),
-        mock.patch.object(fp8_utils, "w8a8_block_fp8_matmul_triton", matmul),
+        mock.patch.object(fp8_block, "per_token_group_quant_fp8", fake_group_quant),
+        mock.patch.object(fp8_block, "w8a8_block_fp8_matmul_triton", matmul),
     ):
         yield matmul
 

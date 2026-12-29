@@ -15,7 +15,7 @@ from sglang.kernels.ops.speculative.lilicorr import lilicorr_topk_lse
 from sglang.srt.environ import envs
 from sglang.srt.layers.communication import k3_ar_fusion
 from sglang.srt.layers.logits_processor import should_apply_lm_head_quant_method
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.bf16 import (
     bf16_gemm_dispatch,
     get_bf16_gemm_backend,
 )

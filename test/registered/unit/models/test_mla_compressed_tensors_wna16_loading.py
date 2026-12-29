@@ -21,18 +21,18 @@ from compressed_tensors.compressors.pack_quantized.helpers import pack_to_int32
 from sglang.kernels.ops.gemm.fused_a_gemm import fused_a_gemm_weight_eligible
 from sglang.kernels.ops.quantization import awq_dequantize as awq_dequantize_jit
 from sglang.kernels.ops.quantization.awq_triton import awq_dequantize_decomposition
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors import (
+    wna16 as compressed_tensors_wNa16,
+)
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
     CompressedTensorsLinearMethod,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-    compressed_tensors_wNa16,
-)
-from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_wNa16 import (
-    CompressedTensorsWNA16,
-)
-from sglang.srt.layers.quantization.compressed_tensors.utils import (
+from sglang.srt.layers.quantization.compressed_tensors.matching import (
     should_ignore_layer,
+)
+from sglang.srt.layers.quantization.compressed_tensors.wna16 import (
+    CompressedTensorsWNA16,
 )
 from sglang.srt.model_executor.model_runner_components.weight_updater import (
     _unsupported_derived_weight_cache_error,
@@ -171,7 +171,7 @@ class _FakeDeepseekLoader(DeepseekV2WeightLoaderMixin):
             num_nextn_predict_layers=0,
         )
         self.model = SimpleNamespace()
-        self.quant_config = SimpleNamespace(get_name=lambda: "compressed_tensors")
+        self.quant_config = SimpleNamespace(get_name=lambda: "compressed-tensors")
         self.num_fused_shared_experts = 0
         self.pp_group = SimpleNamespace(is_first_rank=True, is_last_rank=True)
         self._params = params

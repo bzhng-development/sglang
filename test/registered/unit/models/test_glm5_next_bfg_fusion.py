@@ -7,8 +7,8 @@ import torch.nn.functional as F
 
 from sglang.kernels.ops.gemm import _prefer_torch_rowwise_fp8
 from sglang.srt.environ import envs
-from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+from sglang.srt.layers.quantization.base import LinearMethodBase
+from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 from sglang.srt.models import glm5_next
 from sglang.srt.runtime_context import get_context, get_parallel
 from sglang.srt.weight_cache.protocol import (
@@ -27,7 +27,7 @@ KDA_FP8_INPUT_MODULES = ("qkv_proj", "f_a_proj", "g_a_proj")
 KDA_FP8_ALL_MODULES = ",".join(KDA_FP8_INPUT_MODULES + ("o_proj",))
 
 
-class MockQuantizedLinearMethod:
+class MockQuantizedLinearMethod(LinearMethodBase):
     """Keep dense storage so the test isolates routing and checkpoint loading."""
 
     create_weights = UnquantizedLinearMethod.create_weights
@@ -40,18 +40,19 @@ class MockFp8Config:
     def __init__(self, ignored):
         self.ignored_layers = {f"{PREFIX}.{name}" for name in ignored}
 
-    is_linear_unquantized = QuantizationConfig.is_linear_unquantized
-
     def get_name(self):
         return "fp8"
 
-    def get_quant_method(self, layer, prefix):
+    def is_linear_unquantized(self, prefix):
         names = (
             [prefix.replace("qkv_proj", name) for name in QKV]
             if prefix.endswith(".qkv_proj")
             else [prefix]
         )
-        if all(name in self.ignored_layers for name in names):
+        return all(name in self.ignored_layers for name in names)
+
+    def get_quant_method(self, layer, prefix):
+        if self.is_linear_unquantized(prefix):
             return UnquantizedLinearMethod()
         return MockQuantizedLinearMethod()
 
@@ -59,7 +60,7 @@ class MockFp8Config:
 def quark_mxfp4_config(excluded):
     """A Quark MXFP4 export that keeps `excluded` in BF16, named as the HF
     checkpoint names them and mapped the way the loader maps them."""
-    from sglang.srt.layers.quantization.quark.quark import QuarkConfig
+    from sglang.srt.layers.quantization.quark.config import QuarkConfig
 
     mxfp4 = {"dtype": "fp4", "qscheme": "per_group", "group_size": 32}
     model = glm5_next.Glm5NextForConditionalGeneration

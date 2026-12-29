@@ -18,21 +18,21 @@ def get_mla_dcp_backend(backend):
 
 
 def is_modelslim_dynamic_int8(proj) -> bool:
-    from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimW8A8Int8
+    from sglang.srt.layers.quantization.modelslim.w8a8_int8 import ModelSlimW8A8Int8
 
     scheme = getattr(proj, "scheme", None)
     return isinstance(scheme, ModelSlimW8A8Int8) and scheme.is_dynamic
 
 
 def is_modelslim_mxfp8(proj) -> bool:
-    from sglang.srt.layers.quantization.modelslim.schemes import ModelSlimMXFP8Scheme
+    from sglang.srt.layers.quantization.modelslim.mxfp8 import ModelSlimMXFP8Scheme
 
     return isinstance(getattr(proj, "scheme", None), ModelSlimMXFP8Scheme)
 
 
 def can_replicate_q_with_mla_preprocess(m) -> bool:
     """Check whether MLA preprocessing can use replicated Q for this layer."""
-    from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+    from sglang.srt.layers.quantization.dense.linear import UnquantizedLinearMethod
 
     if not m.has_q_b_proj:
         return False

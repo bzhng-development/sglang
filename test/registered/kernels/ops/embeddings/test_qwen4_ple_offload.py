@@ -7,7 +7,7 @@ import torch
 from torch import nn
 
 from sglang.srt.configs.qwen4_exp import Qwen4ExpTextConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedEmbeddingMethod
+from sglang.srt.layers.quantization.dense.linear import UnquantizedEmbeddingMethod
 from sglang.srt.layers.utils.common import set_weight_attrs
 from sglang.srt.layers.vocab_parallel_embedding import (
     VocabParallelEmbeddingShardIndices,

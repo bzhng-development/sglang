@@ -11,9 +11,9 @@ from unittest import mock
 import torch
 from flashinfer import fp4_quantize
 
-from sglang.srt.layers.quantization import fp4_utils
-from sglang.srt.layers.quantization.fp4_utils import Fp4GemmRunnerBackend
-from sglang.srt.layers.quantization.modelopt_quant import ModelOptFp4Config
+from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4Config
+from sglang.srt.layers.quantization.ops import fp4_dispatch as fp4_utils
+from sglang.srt.layers.quantization.ops.fp4_dispatch import Fp4GemmRunnerBackend
 from sglang.srt.utils import get_device_sm
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.layer_ut_utils import (

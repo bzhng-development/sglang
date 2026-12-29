@@ -829,7 +829,9 @@ class DeepSeekV4IndexerPool(KVCache):
         self, layer_id: int, slots: Optional[torch.Tensor] = None
     ) -> torch.Tensor:
         """Dequantized bf16 [n, index_head_dim] index K; `slots` None reads the pool."""
-        from sglang.srt.layers.quantization.fp8 import DSV4_DEQUANT_FP4_TABLE
+        from sglang.srt.layers.quantization.fp8.moe_weights import (
+            DSV4_DEQUANT_FP4_TABLE,
+        )
 
         assert self.use_fp4_indexer, "dequant readback only applies to the fp4 layout"
         buf = self.index_k_with_scale_buffer[layer_id - self.start_layer]

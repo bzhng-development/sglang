@@ -32,29 +32,29 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     LinearBase,
     UnquantizedLinearMethod,
 )
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.layers.quantization.comfy.fp8 import ComfyFp8Config
 from sglang.multimodal_gen.runtime.layers.quantization.comfy.nvfp4 import (
     ComfyNvfp4Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
-    ConvRotInt8Config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a4_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a4_config import (
     KitchenW4A4Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.kitchen_w4a8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.comfy.w4a8_config import (
     KitchenW4A8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.quanto_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
+    ConvRotInt8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.quanto.config import (
     QuantoInt8Config,
     inspect_quanto_int8_checkpoint,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.gguf import GGUFConfig
-from sglang.multimodal_gen.runtime.layers.quantization.quanto_int8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.quanto.linear import (
     normalize_quanto_int8_weights,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.weight_only.gguf import (
+    GGUFConfig,
 )
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import RotaryEmbedding
 from sglang.multimodal_gen.runtime.loader.component_loaders.component_loader import (
@@ -107,14 +107,12 @@ from sglang.multimodal_gen.runtime.platforms import current_platform
 from sglang.multimodal_gen.runtime.server_args import ServerArgs
 from sglang.multimodal_gen.runtime.utils.logging_utils import init_logger
 from sglang.multimodal_gen.runtime.utils.precision_types import PRECISION_TO_TYPE
+from sglang.srt.configs.checkpoint_quantization import resolve_checkpoint_quant_spec
 from sglang.srt.layers.linear import LinearBase as SrtLinearBase
-from sglang.srt.layers.quantization.fp8 import Fp8Config as SrtFp8Config
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.linear import (
     UnquantizedLinearMethod as SrtUnquantizedLinearMethod,
 )
-from sglang.srt.model_loader.checkpoint_quantization import (
-    resolve_checkpoint_quant_spec,
-)
+from sglang.srt.layers.quantization.fp8.config import Fp8Config as SrtFp8Config
 
 logger = init_logger(__name__)
 
@@ -363,11 +361,11 @@ def _configure_encoder_quantization(
                 f"for native encoders; choose one of "
                 f"{sorted(_ONLINE_ENCODER_QUANTIZATIONS)}"
             )
-        from sglang.multimodal_gen.runtime.layers.quantization import (
-            get_quantization_config,
+        from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+            config_type,
         )
 
-        model_config.quant_config = get_quantization_config(explicit_quantization)(
+        model_config.quant_config = config_type(explicit_quantization)(
             ignored_layers=ignored_layers
         )
         quant_config = model_config.quant_config

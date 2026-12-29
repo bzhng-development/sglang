@@ -9,13 +9,8 @@ from unittest import mock
 import pytest
 import torch
 
-# Import quantization before the MoE runners; the reverse is a circular import.
-# isort: off
-from sglang.srt.layers.quantization import minimax_m3_nvfp4
 from sglang.srt.layers.moe import flashinfer_cutedsl_moe
 from sglang.srt.layers.moe.moe_runner import flashinfer_cutedsl, flashinfer_trtllm
-
-# isort: on
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.token_dispatcher.deepep import (
     DeepEPLLDispatchOutput,
@@ -24,7 +19,8 @@ from sglang.srt.layers.moe.token_dispatcher.deepep import (
 from sglang.srt.layers.moe.token_dispatcher.standard import StandardDispatchOutput
 from sglang.srt.layers.moe.topk import StandardTopKOutput
 from sglang.srt.layers.moe.utils import MoeA2ABackend, MoeRunnerBackend
-from sglang.srt.layers.quantization.utils import swizzle_blockscale
+from sglang.srt.layers.quantization.modelopt import minimax as minimax_m3_nvfp4
+from sglang.srt.layers.quantization.ops.packing import swizzle_blockscale
 from sglang.srt.runtime_context import get_parallel
 from sglang.test.ci.ci_register import register_cuda_ci
 
@@ -424,7 +420,7 @@ def test_deepep_ll_pre_permute_accepts_default_per_token_scale():
     from sglang.srt.layers.moe.moe_runner.deep_gemm import (
         pre_permute_deepep_ll_to_deep_gemm,
     )
-    from sglang.srt.layers.quantization.w4afp8 import W4AFp8Config, W4AFp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.w4afp8 import W4AFp8Config, W4AFp8MoEMethod
 
     dispatch = DeepEPLLDispatchOutput(
         hidden_states=torch.zeros((2, 4, 8), dtype=torch.float8_e4m3fn),

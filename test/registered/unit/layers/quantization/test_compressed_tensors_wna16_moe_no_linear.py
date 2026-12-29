@@ -4,12 +4,16 @@ from unittest import mock
 import torch
 
 from sglang.srt.layers.moe import MoeRunnerBackend
-from sglang.srt.layers.quantization.compressed_tensors import compressed_tensors
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors import (
+    select as compressed_tensors,
+)
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w4a8_fp8_moe import (
     CompressedTensorsW4AFP8MoE,
+)
+from sglang.srt.layers.quantization.compressed_tensors.wna16_moe import (
     CompressedTensorsWNA16MoE,
     CompressedTensorsWNA16TritonMoE,
 )

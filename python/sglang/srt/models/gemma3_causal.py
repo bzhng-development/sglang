@@ -41,7 +41,7 @@ from sglang.srt.layers.linear import (
 from sglang.srt.layers.logits_processor import LogitsProcessor
 from sglang.srt.layers.pooler import EmbeddingPoolerOutput, Pooler, PoolingType
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.silu_fp4_quant_fusion import (
+from sglang.srt.layers.quantization.ops.silu_fp4 import (
     can_run_geglu_fp4_quant_fusion,
     gelu_tanh_and_mul_fp4_quant,
     maybe_enable_geglu_fp4_quant_fusion,

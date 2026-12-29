@@ -42,7 +42,7 @@ def _quantize_linears_to_weight_only_fp8(module: nn.Module) -> None:
 
     The weights stay FP8-resident: the point is the smaller footprint.
     """
-    from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
+    from sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only import (
         FP8_WEIGHT_DTYPE,
         WeightOnlyFP8Linear,
     )

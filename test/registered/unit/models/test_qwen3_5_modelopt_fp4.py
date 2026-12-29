@@ -8,16 +8,16 @@ from unittest.mock import MagicMock, patch
 
 import torch
 
-from sglang.srt.layers.quantization import fp4_utils
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4 import (
     CompressedTensorsW4A4Fp4,
 )
-from sglang.srt.layers.quantization.fp4_utils import Fp4GemmRunnerBackend
-from sglang.srt.layers.quantization.modelopt_quant import (
+from sglang.srt.layers.quantization.modelopt.fp4 import (
     ModelOptFp4Config,
     ModelOptFp4LinearMethod,
 )
-from sglang.srt.layers.quantization.silu_fp4_quant_fusion import (
+from sglang.srt.layers.quantization.ops import fp4_dispatch as fp4_utils
+from sglang.srt.layers.quantization.ops.fp4_dispatch import Fp4GemmRunnerBackend
+from sglang.srt.layers.quantization.ops.silu_fp4 import (
     can_run_silu_fp4_quant_fusion,
     maybe_enable_silu_fp4_quant_fusion,
     silu_and_mul_fp4_quant,

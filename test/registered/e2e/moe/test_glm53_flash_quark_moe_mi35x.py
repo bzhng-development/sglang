@@ -16,7 +16,7 @@ from sglang.srt.layers.moe.moe_runner.aiter import (
     AiterRunnerCore,
     AiterRunnerInput,
 )
-from sglang.srt.layers.quantization.fp8_utils import dequant_mxfp4
+from sglang.srt.layers.quantization.ops.fp8_cast import dequant_mxfp4
 from sglang.srt.utils import is_gfx95_supported, is_hip
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase

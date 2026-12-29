@@ -1279,7 +1279,9 @@ class TestDaemonServesOnlyCheckpointLoads(CustomTestCase):
         from sglang.srt.configs.model_config import ModelConfig
         from sglang.srt.configs.shared_experts import SharedExpertsConfig
         from sglang.srt.layers import moe
-        from sglang.srt.layers.quantization import fp4_utils, fp8_utils, unquant
+        from sglang.srt.layers.quantization.dense import bf16 as unquant
+        from sglang.srt.layers.quantization.ops import fp4_dispatch as fp4_utils
+        from sglang.srt.layers.quantization.ops import fp8_dispatch as fp8_utils
         from sglang.srt.model_loader.loader import RunaiModelStreamerLoader
         from sglang.srt.runtime_context import (
             ParallelContext,
@@ -1598,7 +1600,9 @@ class TestTheEngineAndTheDaemonComputeOneSpec(CustomTestCase):
         from sglang.srt.configs.model_config import ModelConfig
         from sglang.srt.configs.shared_experts import SharedExpertsConfig
         from sglang.srt.layers import moe
-        from sglang.srt.layers.quantization import fp4_utils, fp8_utils, unquant
+        from sglang.srt.layers.quantization.dense import bf16 as unquant
+        from sglang.srt.layers.quantization.ops import fp4_dispatch as fp4_utils
+        from sglang.srt.layers.quantization.ops import fp8_dispatch as fp8_utils
         from sglang.srt.model_executor.model_runner_components import load_model_utils
         from sglang.srt.runtime_context import (
             ParallelContext,

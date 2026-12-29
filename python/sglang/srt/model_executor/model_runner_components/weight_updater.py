@@ -611,10 +611,12 @@ class WeightUpdater:
         staged, loaded, post_ran, post_err = [], False, False, None
 
         def _fail(exc):
-            from sglang.srt.layers.quantization import fp8_utils
+            from sglang.srt.layers.quantization.ops.ue8m0 import (
+                revert_deepgemm_ue8m0_scales,
+            )
 
             for m, _ in reversed(staged):
-                fp8_utils.revert_deepgemm_ue8m0_scales(m)
+                revert_deepgemm_ue8m0_scales(m)
             staged.clear()
             if loaded:
                 # Live weight bytes may already be overwritten; fail closed until reload.

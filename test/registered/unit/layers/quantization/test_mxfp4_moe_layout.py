@@ -10,8 +10,9 @@ os.environ.setdefault("SGLANG_USE_AITER", "1")
 import torch
 
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization import mxfp4 as mxfp4_module
-from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config, Mxfp4MoEMethod
+from sglang.srt.layers.quantization.mxfp4 import moe as mxfp4_module
+from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 from sglang.srt.model_loader.loader import DefaultModelLoader
 from sglang.srt.runtime_context import get_context, get_flags, get_parallel
 from sglang.srt.utils import is_hip

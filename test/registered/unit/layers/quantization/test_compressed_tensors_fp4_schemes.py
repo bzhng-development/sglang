@@ -16,19 +16,29 @@ from unittest import mock
 import torch
 
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
-from sglang.srt.layers.quantization.compressed_tensors import compressed_tensors
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors import (
+    config as compressed_tensors,
+)
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w4a4_nvfp4 import (
     CompressedTensorsW4A4Fp4,
-    CompressedTensorsW4A16Fp4,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_mxfp4 import (
     CompressedTensorsW4A16Mxfp4,
-    CompressedTensorsW4A16Mxfp4MoE,
-    CompressedTensorsW4A16Nvfp4MoE,
     XPUCompressedTensorsW4A4Mxfp4,
 )
-from sglang.srt.layers.quantization.fp4_utils import Fp4GemmRunnerBackend
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_mxfp4_moe import (
+    CompressedTensorsW4A16Mxfp4MoE,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_nvfp4 import (
+    CompressedTensorsW4A16Fp4,
+)
+from sglang.srt.layers.quantization.compressed_tensors.w4a16_nvfp4_moe import (
+    CompressedTensorsW4A16Nvfp4MoE,
+)
+from sglang.srt.layers.quantization.ops.fp4_dispatch import Fp4GemmRunnerBackend
 from sglang.srt.runtime_context import override_platform
 from sglang.test.test_utils import CustomTestCase
 
@@ -197,7 +207,7 @@ class TestWeightOnlyFp4BackendSelection(CustomTestCase):
         )
         from sglang.srt.layers.moe.topk import TopK
         from sglang.srt.layers.moe.utils import MoeRunnerBackend
-        from sglang.srt.layers.quantization import mxfp4
+        from sglang.srt.layers.quantization.mxfp4 import moe as mxfp4
         from sglang.srt.runtime_context import get_context
 
         hidden = torch.zeros(2, 4)
@@ -244,10 +254,10 @@ class TestWeightOnlyFp4BackendSelection(CustomTestCase):
         self, backend, is_blackwell=True, dtype=torch.bfloat16, cudnn_version=92301
     ):
         """cudnn_version=None simulates cuDNN not being installed."""
-        from sglang.srt.layers.quantization import fp4_utils
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-            compressed_tensors_w4a16_nvfp4 as scheme_module,
+        from sglang.srt.layers.quantization.compressed_tensors import (
+            w4a16_nvfp4 as scheme_module,
         )
+        from sglang.srt.layers.quantization.ops import fp4_dispatch as fp4_utils
 
         cudnn = (
             None
@@ -310,8 +320,8 @@ class TestW4A4Fp4ApplyWeights(CustomTestCase):
         )
 
     def _apply(self, layer, x):
-        from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-            compressed_tensors_w4a4_nvfp4 as scheme_module,
+        from sglang.srt.layers.quantization.compressed_tensors import (
+            w4a4_nvfp4 as scheme_module,
         )
 
         self.quantized, self.gemm_inputs = [], []

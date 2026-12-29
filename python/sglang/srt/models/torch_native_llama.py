@@ -73,8 +73,14 @@ def gate_up_proj_weight_loader(
     self,
     param: Parameter,
     loaded_weight: torch.Tensor,
-    loaded_shard_id: int,
+    loaded_shard_id: int | None = None,
 ):
+    if loaded_shard_id is None:
+        # Phi3 checkpoints store gate and up already fused.
+        for shard_id, shard in enumerate(loaded_weight.split(self.output_sizes)):
+            gate_up_proj_weight_loader(self, param, shard, shard_id)
+        return
+
     # shard_id: (shard_offset, shard_size)
     gate_up_offsets = {}
     current_shard_offset = 0
@@ -141,8 +147,18 @@ def qkv_proj_weight_loader(
     self,
     param: Parameter,
     loaded_weight: torch.Tensor,
-    loaded_shard_id: str,
+    loaded_shard_id: str | None = None,
 ):
+    if loaded_shard_id is None:
+        # Phi3 checkpoints store q, k and v already fused.
+        sizes = [
+            heads * self.head_size
+            for heads in (self.num_heads, self.num_kv_heads, self.num_kv_heads)
+        ]
+        for shard_id, shard in zip("qkv", loaded_weight.split(sizes)):
+            qkv_proj_weight_loader(self, param, shard, shard_id)
+        return
+
     num_heads = self.num_heads // tp_size
     num_kv_heads = self.num_kv_heads // tp_size
     # shard_id: (shard_offset, shard_size)
@@ -421,12 +437,7 @@ class TorchNativeLlamaForCausalLM(nn.Module):
             input_ids, hidden_states, self.lm_head, forward_batch
         )
 
-    def load_weights_to_module(
-        self,
-        fqn: str,
-        weights: Iterable[Tuple[str, torch.Tensor]],
-    ):
-        """Load weights onto submodule pointed by path `fqn`."""
+    def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]) -> None:
         stacked_params_mapping = [
             # (param_name, shard_name, shard_id)
             (".qkv_proj", ".q_proj", "q"),
@@ -435,46 +446,28 @@ class TorchNativeLlamaForCausalLM(nn.Module):
             (".gate_up_proj", ".gate_proj", 0),
             (".gate_up_proj", ".up_proj", 1),
         ]
-        module = self.get_submodule(fqn)
-        params_dict = dict(module.named_parameters(prefix=fqn, recurse=False))
+        params_dict = dict(self.named_parameters())
 
         for name, loaded_weight in weights:
-            if "rotary_emb.inv_freq" in name or "projector" in name:
-                continue
-            if "rotary_emb.cos_cached" in name or "rotary_emb.sin_cached" in name:
-                # Models trained using ColossalAI may include these tensors in
-                # the checkpoint. Skip them.
-                continue
-            if name.startswith("model.vision_tower") and name not in params_dict:
+            if "rotary_emb." in name or "projector" in name:
                 continue
             if self.config.tie_word_embeddings and "lm_head.weight" in name:
                 continue
 
             for param_name, weight_name, shard_id in stacked_params_mapping:
-                if weight_name not in name:
-                    continue
-                name = name.replace(weight_name, param_name)
-                # Skip loading extra bias for GPTQ models.
-                if name.endswith(".bias") or name not in params_dict:
-                    continue
-                param = params_dict[name]
-                weight_loader = param.weight_loader
-                weight_loader(param, loaded_weight, shard_id)
-                break
+                if weight_name in name:
+                    name = name.replace(weight_name, param_name)
+                    if name in params_dict:
+                        param = params_dict[name]
+                        param.weight_loader(param, loaded_weight, shard_id)
+                    break
             else:
-                # Skip loading extra bias for GPTQ models.
-                if name.endswith(".bias") or name not in params_dict:
-                    continue
-                param = params_dict[name]
-                weight_loader = getattr(param, "weight_loader", default_weight_loader)
-                weight_loader(param, loaded_weight)
-
-    def load_weights(
-        self,
-        weights: Iterable[Tuple[str, torch.Tensor]],
-    ):
-        """Load weights onto the full model."""
-        self.load_weights_to_module("", weights)
+                if name in params_dict:
+                    param = params_dict[name]
+                    weight_loader = getattr(
+                        param, "weight_loader", default_weight_loader
+                    )
+                    weight_loader(param, loaded_weight)
 
 
 class TorchNativePhi3ForCausalLM(TorchNativeLlamaForCausalLM):

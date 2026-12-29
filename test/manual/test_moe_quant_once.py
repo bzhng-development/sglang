@@ -37,7 +37,7 @@ from sglang.kernels.ops.quantization.fp8_kernel import (
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.moe_runner.triton_utils.fused_moe import fused_experts
 from sglang.srt.layers.moe.topk import StandardTopKOutput
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_block import (
     cutlass_w8a8_block_fp8_linear_with_fallback,
 )
 from sglang.srt.server_args import ServerArgs, set_global_server_args_for_scheduler
@@ -109,7 +109,7 @@ def _check_shared_consumer_deepgemm(T, K, N, device):
     linear resolves to deepgemm_w8a8_block_fp8_linear_with_fallback. Its own
     quant (column-major + TMA-aligned fp32 scales) has the same buffer layout
     as the row-padded quantize-once kernel, so this is expected BITWISE."""
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.layers.quantization.ops.fp8_block import (
         deepgemm_w8a8_block_fp8_linear_with_fallback,
     )
 

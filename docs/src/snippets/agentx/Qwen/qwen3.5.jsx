@@ -4521,7 +4521,7 @@ export const agentx = {
          "--moe-dense-tp-size": ["1"],
          "--moe-runner-backend": ["flashinfer_cutedsl"],
          "--pipeline-parallel-size": ["1"],
-         "--speculative-draft-model-quantization": ["nvfp4_online"],
+         "--speculative-draft-model-quantization": ["nvfp4"],
          "--speculative-moe-a2a-backend": ["flashinfer"],
          "--speculative-moe-runner-backend": ["flashinfer_trtllm_routed"],
          "--speculative-num-draft-tokens": ["5"],

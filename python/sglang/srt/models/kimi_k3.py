@@ -106,11 +106,11 @@ from sglang.srt.layers.moe.utils import (
     get_moe_runner_backend,
 )
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.batch_invariant_quant import (
+from sglang.srt.layers.quantization.modelslim.config import ModelSlimConfig
+from sglang.srt.layers.quantization.ops.batch_invariant import (
     use_flashinfer_bi_quantizers,
 )
-from sglang.srt.layers.quantization.fp8_utils import block_quant_dequant
-from sglang.srt.layers.quantization.modelslim.modelslim import ModelSlimConfig
+from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
 from sglang.srt.layers.radix_linear_attention import RadixLinearAttention
 from sglang.srt.layers.utils import PPMissingLayer, get_layer_id
 from sglang.srt.layers.utils.common import add_prefix, bind_or_assign, set_weight_attrs
@@ -360,7 +360,7 @@ def _k3_bf16_gemm(
             (x.shape[0], weight.shape[0]), dtype=out_dtype, device=x.device
         )
     if x.dtype == torch.bfloat16 and weight.dtype == torch.bfloat16:
-        from sglang.srt.layers.quantization.unquant import get_bf16_gemm_backend
+        from sglang.srt.layers.quantization.dense.bf16 import get_bf16_gemm_backend
 
         if get_bf16_gemm_backend().is_cutedsl():
             from sglang.kernels.ops.gemm.cutedsl_bf16_gemm import (
@@ -707,7 +707,7 @@ class KimiK3MoE(nn.Module):
             and "mxfp4" in quant_config.quant_format
             and not _is_npu
         ):
-            from sglang.srt.layers.quantization.mxfp4 import Mxfp4Config
+            from sglang.srt.layers.quantization.mxfp4.config import Mxfp4Config
 
             moe_quant_config = Mxfp4Config(is_checkpoint_mxfp4_serialized=True)
 
@@ -1787,10 +1787,8 @@ class KimiK3MoE(nn.Module):
 
         On aiter, the SiTUv2 A8W4 mxfp8 quant indexes rows by input.stride(-2);
         every other aiter route still gets the dense bf16 buffer."""
-        from sglang.srt.layers.quantization.mxfp4 import (
-            Mxfp4MoEMethod,
-            _aiter_situ_uses_a8w4,
-        )
+        from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
+        from sglang.srt.layers.quantization.mxfp4.weights import _aiter_situ_uses_a8w4
 
         method = self.experts.quant_method
         runner = self.experts.runner
@@ -1819,7 +1817,7 @@ class KimiK3MoE(nn.Module):
         """Whether to stage routed_input for the fused route+pack+quant launch
         (route_quant_handoff). Only the trtllm-gen SiTU runner with mxfp8
         activations consumes the staged quant, so only that runner stages."""
-        from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+        from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
         method = self.experts.quant_method
         return (
@@ -2611,7 +2609,7 @@ class KimiK3DeltaAttention(nn.Module):
             )
             self._bfa_f_b_w = self.f_b_proj.weight
         self._bfa_fa_size, self._bfa_b_size = sizes
-        from sglang.srt.layers.quantization.unquant import get_bf16_gemm_backend
+        from sglang.srt.layers.quantization.dense.bf16 import get_bf16_gemm_backend
 
         if get_platform().device_sm == 103 and get_bf16_gemm_backend().is_cutedsl():
             from sglang.kernels.ops.gemm.cutedsl_bf16_gemm import TGVMRanges
@@ -3099,7 +3097,9 @@ class KimiK3MLAAttention(DeepseekV2AttentionMLA):
             )
             self.has_fused_proj = False
 
-            from sglang.srt.layers.quantization.gguf import GGUFUninitializedParameter
+            from sglang.srt.layers.quantization.gguf.gguf import (
+                GGUFUninitializedParameter,
+            )
 
             for role in ("k", "v"):
                 qweight = GGUFUninitializedParameter(requires_grad=False)
@@ -4838,7 +4838,7 @@ class KimiK3ForConditionalGeneration(nn.Module):
             logger.info("Precompiled Kimi-K3 vision FA4 kernel")
 
     def _find_situ_routed_moe_layers(self) -> list[FusedMoE]:
-        from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+        from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
         return [
             module

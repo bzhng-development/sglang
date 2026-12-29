@@ -99,7 +99,9 @@ def fp8_small_m_eligible(layer: torch.nn.Module, weight_block_size: list[int]) -
     if not _IS_CUDA or _DEVICE_SM // 10 != 10 or weight_block_size != [128, 128]:
         return False
     from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
-    from sglang.srt.layers.quantization.fp8_utils import get_fp8_gemm_runner_backend
+    from sglang.srt.layers.quantization.ops.fp8_dispatch import (
+        get_fp8_gemm_runner_backend,
+    )
     from sglang.srt.runtime_context import get_context, get_exec
 
     # An explicit --fp8-gemm-backend keeps the selected W8A8 backend for every M.

@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 
 def init_experimental_sgl_marlin_lora(layer, base_layer) -> None:
     """Store Marlin quantization metadata on the wrapped layer."""
-    from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+    from sglang.srt.layers.quantization.compressed_tensors.config import (
         CompressedTensorsFusedMoEMethod,
     )
-    from sglang.srt.layers.quantization.modelopt_quant import (
+    from sglang.srt.layers.quantization.modelopt.fp4_moe import (
         ModelOptNvFp4FusedMoEMethod,
     )
     from sglang.srt.lora.lora_moe_runner_marlin import check_lora_fits_marlin_width

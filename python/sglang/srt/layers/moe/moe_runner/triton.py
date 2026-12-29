@@ -195,7 +195,7 @@ def _try_routed_bf16_sm120(
     quant_info: TritonMoeQuantInfo,
     runner_config: MoeRunnerConfig,
 ) -> Optional[torch.Tensor]:
-    from sglang.srt.layers.quantization.unquant import sm120_qwen_request_rows
+    from sglang.srt.layers.quantization.dense.bf16 import sm120_qwen_request_rows
 
     hidden_states = dispatch_output.hidden_states
     # One request's rows on SM120 Qwen (0 otherwise), at most the kernel's 16.

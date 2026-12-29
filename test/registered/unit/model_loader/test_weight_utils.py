@@ -342,7 +342,7 @@ class TestGGUFTensors(CustomTestCase):
                 )
                 torch.testing.assert_close(weights[name], expected, rtol=0, atol=0)
 
-                from sglang.srt.layers.quantization.gguf import (
+                from sglang.srt.layers.quantization.gguf.gguf import (
                     apply_gguf_embedding,
                     fused_mul_mat_gguf,
                 )

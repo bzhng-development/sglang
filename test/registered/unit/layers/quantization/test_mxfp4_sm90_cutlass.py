@@ -168,7 +168,7 @@ def _round_up(x, base):
 
 
 def _build_method(num_experts, hidden, inter, *, layer=None, use_humming=False):
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
     method = Mxfp4MoEMethod.__new__(Mxfp4MoEMethod)
     method._fi_kernel = "cutlass_sm90"
@@ -558,7 +558,7 @@ def test_humming_range_ignores_prerounded_hidden_tail():
 
     Invariant: the residual must not depend on what the never-written tail holds.
     """
-    from sglang.srt.layers.quantization.mxfp4 import _UE8M0_ONE
+    from sglang.srt.layers.quantization.mxfp4.weights import _UE8M0_ONE
 
     E, hidden_real, hidden_rounded, inter = 4, 2880, 3072, 256
 
@@ -740,7 +740,7 @@ def test_dsv4_apply_matches_flashinfer_direct(
     from types import SimpleNamespace
 
     import sglang.srt.layers.moe.moe_runner.flashinfer_cutlass as fi_cutlass_mod
-    import sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe as ds_mod
+    import sglang.srt.layers.quantization.mxfp4.flashinfer_cutlass as ds_mod
 
     # Bypass symmetric-memory / TP-group stack in the new fused-func module
     # (where DSv4 ``apply`` now dispatches the kernel call through).
@@ -842,7 +842,7 @@ def test_dsv4_process_weights_humming_matches_flashinfer_direct(num_experts):
     """DSv4's native [up; gate] layout must use the same #3738 transform."""
     from types import SimpleNamespace
 
-    import sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe as ds_mod
+    import sglang.srt.layers.quantization.mxfp4.flashinfer_cutlass as ds_mod
     from sglang.srt.runtime_context import get_context
 
     hidden, inter = 256, 256
@@ -885,7 +885,7 @@ def test_dsv4_process_weights_humming_matches_flashinfer_direct(num_experts):
 @pytest.mark.skipif(not HAS_CORRECTED_HUMMING_API, reason="Humming API required")
 @pytest.mark.parametrize("chunk_size", [None, 1, 4, 16])
 def test_humming_expert_chunks_reduce_peak_memory(chunk_size):
-    from sglang.srt.layers.quantization.mxfp4_flashinfer_cutlass_moe import (
+    from sglang.srt.layers.quantization.mxfp4.flashinfer_cutlass import (
         _preprocess_humming_in_expert_chunks,
     )
 

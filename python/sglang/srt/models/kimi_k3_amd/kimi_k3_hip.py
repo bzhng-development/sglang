@@ -7,16 +7,16 @@ from typing import Optional
 
 import torch
 
+from sglang.srt.hardware_backend.gpu.quantization.bf16_hip import (
+    a16w16_into,
+    a16w16_tgemm,
+    a16w16_tuned,
+)
 from sglang.srt.layers.attn_residual import AttnResidual, aggregate_stream
 from sglang.srt.layers.layer_boundary.residual.attn_bank import _bank_rows
 from sglang.srt.layers.layer_boundary.residual.attn_bank_hip import gather_row_shards
 from sglang.srt.layers.layernorm import RMSNorm
 from sglang.srt.layers.linear import ReplicatedLinear
-from sglang.srt.layers.quantization.unquant_hip import (
-    a16w16_into,
-    a16w16_tgemm,
-    a16w16_tuned,
-)
 
 
 def k3_bf16_gemm_hip(

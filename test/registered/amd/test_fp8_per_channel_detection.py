@@ -103,7 +103,7 @@ class TestIsBlockScaleFp8(unittest.TestCase):
 def _process_with_fnuz_aiter_per_token(activation_scheme, input_scale_value):
     """Drive the fnuz + aiter-per-token weight-processing path and return the
     resulting ``layer.input_scale`` (the value apply_fp8_linear would consume)."""
-    from sglang.srt.layers.quantization import fp8
+    from sglang.srt.layers.quantization.fp8 import linear as fp8
 
     method = fp8.Fp8LinearMethod.__new__(fp8.Fp8LinearMethod)
     method.block_quant = False

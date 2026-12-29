@@ -14,7 +14,8 @@ from sglang.srt.layers.moe.utils import MoeRunnerBackend
 from sglang.srt.layers.muse_spark.muse_spark_nvfp4_moe import (
     MuseSparkNvFp4FusedMoEMethod,
 )
-from sglang.srt.layers.quantization import modelopt_quant
+from sglang.srt.layers.quantization.modelopt import fp4 as modelopt_fp4
+from sglang.srt.layers.quantization.modelopt import fp4_moe
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -30,30 +31,26 @@ class TestMuseNvFp4MarlinScales(CustomTestCase):
             is_flashinfer=lambda: False,
         )
         with (
-            mock.patch.object(modelopt_quant, "is_cuda", return_value=False),
+            mock.patch.object(fp4_moe, "is_cuda", return_value=False),
             mock.patch.object(
-                modelopt_quant,
+                fp4_moe,
                 "get_platform",
                 return_value=SimpleNamespace(is_blackwell=False),
             ),
             mock.patch.object(
-                modelopt_quant,
+                fp4_moe,
                 "get_moe_runner_backend",
                 return_value=MoeRunnerBackend.MARLIN,
             ),
             mock.patch.object(
-                modelopt_quant, "is_moe_runner_backend_explicit", return_value=True
+                fp4_moe, "is_moe_runner_backend_explicit", return_value=True
             ),
-            mock.patch.object(modelopt_quant, "get_moe_a2a_backend", return_value=a2a),
-            mock.patch.object(
-                modelopt_quant, "_use_nvfp4_dispatch", return_value=False
-            ),
-            mock.patch.object(
-                modelopt_quant, "prepare_moe_nvfp4_layer_for_marlin"
-            ) as prep,
+            mock.patch.object(fp4_moe, "get_moe_a2a_backend", return_value=a2a),
+            mock.patch.object(fp4_moe, "_use_nvfp4_dispatch", return_value=False),
+            mock.patch.object(fp4_moe, "prepare_moe_nvfp4_layer_for_marlin") as prep,
         ):
             method = MuseSparkNvFp4FusedMoEMethod(
-                modelopt_quant.ModelOptFp4Config(
+                modelopt_fp4.ModelOptFp4Config(
                     is_checkpoint_nvfp4_serialized=True, group_size=16
                 )
             )

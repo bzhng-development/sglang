@@ -14,7 +14,7 @@ from sglang.srt.layers.attention.minimax_sparse_ops.msa_plan import (
     MSAV1PrefillPlan,
     build_msa_v1_page_table,
 )
-from sglang.srt.layers.quantization.kvfp4_tensor import NVFP4KVQuantizeUtil
+from sglang.srt.layers.quantization.kv.packing import NVFP4KVQuantizeUtil
 from sglang.srt.mem_cache.minimax_m3_nvfp4_pool import (
     MiniMaxM3Nvfp4IndexKPool,
     MiniMaxM3Nvfp4MainKVPool,

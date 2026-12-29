@@ -81,9 +81,7 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
 )
 from sglang.multimodal_gen.runtime.layers.lora.linear import BaseLayerWithLoRA
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 from sglang.multimodal_gen.runtime.managers.memory_managers.layerwise.mixin import (
     LayerwiseOffloadableModuleMixin,
 )
@@ -290,7 +288,7 @@ class Flux3Fp8RowwiseLinear(nn.Module):
                 "expected an E4M3 weight with one fp32 scale per output row"
             )
         if is_fp8_fnuz():
-            from sglang.srt.layers.quantization.fp8_utils import (
+            from sglang.srt.layers.quantization.ops.fp8_cast import (
                 normalize_e4m3fn_to_e4m3fnuz,
             )
 
@@ -321,7 +319,7 @@ class Flux3Fp8RowwiseLinear(nn.Module):
             # ROCm-only: can_use_fp8_rowwise() requires torch.version.hip is None,
             # so the fnuz weights only ever reach this branch.
             if self.weight.dtype == torch.float8_e4m3fnuz:
-                from sglang.srt.layers.quantization.fp8_utils import (
+                from sglang.srt.layers.quantization.ops.fp8_cast import (
                     normalize_e4m3fn_to_e4m3fnuz,
                 )
 

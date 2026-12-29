@@ -17,7 +17,7 @@ from sglang.test.test_utils import CustomTestCase
 
 register_amd_ci(est_time=60, suite="base-b-test-1-gpu-small-amd")
 
-MODULE = "sglang.srt.layers.quantization.fp8"
+MODULE = "sglang.srt.layers.quantization.fp8.moe_weights"
 BLOCK = 128
 EXPERTS, HIDDEN, INTERMEDIATE, TOKENS, TOP_K = 4, 256, 256, 64, 2
 
@@ -40,7 +40,8 @@ def _aiter_shuffle():
 
 def _finalized(runner_backend, *, use_aiter):
     """A block-FP8 MoE layer after the finalization the given runner would see."""
-    from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     method = Fp8MoEMethod(
         Fp8Config(is_checkpoint_fp8_serialized=True, weight_block_size=[BLOCK, BLOCK])

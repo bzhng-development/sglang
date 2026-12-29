@@ -17,7 +17,7 @@ from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.activation import SiluAndMul
 from sglang.srt.layers.moe.moe_runner.triton_utils.fused_moe import fused_moe
 from sglang.srt.layers.moe.topk import TopKConfig, select_experts
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_cast import (
     input_to_float8,
     mxfp8_group_quantize,
 )
@@ -461,7 +461,7 @@ class TestMXFP8DenseLinear(CustomTestCase):
     def _mxfp8_dense_linear(self, M, NK, dtype, seed):
         from flashinfer import block_scale_interleave
 
-        from sglang.srt.layers.quantization.fp8_utils import (
+        from sglang.srt.layers.quantization.ops.fp8_block import (
             flashinfer_mxfp8_blockscaled_linear,
             flashinfer_mxfp8_quantize,
         )

@@ -5,7 +5,7 @@ BF16/FP16 expert weights and the per-gmm kernels quantize them at load time.
 Offline (msmodelslim) checkpoints go through the ModelSlim schemes instead and
 reuse the same kernels.
 
-Kept out of ``moe_methods.py`` because ``unquant.py`` imports that module at
+Kept out of ``moe_methods.py`` because ``dense/moe.py`` imports that module at
 module scope, so subclassing ``UnquantizedFusedMoEMethod`` there would be a
 circular import.
 """
@@ -26,7 +26,7 @@ from sglang.srt.hardware_backend.npu.quantization.online_weight_loader import (
     NPUOnlineMoEWeightLoader,
 )
 from sglang.srt.layers.moe.utils import get_moe_runner_backend
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig

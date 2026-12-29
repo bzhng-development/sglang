@@ -6,7 +6,8 @@ import sys
 
 import pytest
 
-from sglang.multimodal_gen.runtime.layers import quantization
+from sglang.multimodal_gen.runtime.layers.quantization import registry
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
 
 
 @pytest.mark.parametrize(
@@ -15,7 +16,7 @@ from sglang.multimodal_gen.runtime.layers import quantization
         "runtime.layers.linear",
         "runtime.loader.weights.hub",
         "test.single_test_file.test_ar_models",
-        "runtime.layers.quantization.configs.convrot_int8_config",
+        "runtime.layers.quantization.convrot.config",
     ],
 )
 def test_cold_import(module):
@@ -35,36 +36,17 @@ def test_cold_import(module):
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
-@pytest.mark.parametrize(
-    "method,name",
-    [
-        ("auto-round", "AutoRoundConfig"),
-        ("bitsandbytes", "BitsAndBytesConfig"),
-        ("modelopt", "ModelOptFp8DiffusionConfig"),
-        ("modelopt_fp8", "ModelOptFp8Config"),
-        ("modelopt_fp4", "ModelOptFp4Config"),
-        ("modelslim", "ModelSlimConfig"),
-        ("fp8", "Fp8Config"),
-        ("mxfp4", "Mxfp4Config"),
-        ("mxfp8", "MXFP8Config"),
-        ("mxfp4_npu", "NPUMXFP4Config"),
-        ("convrot_int8", "ConvRotInt8Config"),
-        ("nvfp4", "NVFP4OnlineConfig"),
-    ],
-)
-def test_builtin_config_and_package_export(method, name):
-    config = quantization.get_quantization_config(method)
-    assert issubclass(config, quantization.QuantizationConfig)
-    assert config is getattr(quantization, name)
-    assert quantization.get_quantization_config(method) is config
+@pytest.mark.parametrize("method", registry.cli_choices())
+def test_builtin_config(method):
+    config = registry.config_type(method)
+    assert issubclass(config, QuantizationConfig)
+    assert registry.config_type(method) is config
 
 
-def test_invalid_method_and_package_attribute():
-    for name in ("unknown", "kitchen_int8"):
+def test_invalid_method():
+    for name in ("unknown", "kitchen_int8", "modelopt"):
         with pytest.raises(ValueError, match="Invalid quantization method"):
-            quantization.get_quantization_config(name)
-    with pytest.raises(AttributeError, match="no attribute"):
-        _ = quantization.UnknownConfig
+            registry.config_type(name)
 
 
 def test_lookup_loads_only_requested_backend():
@@ -73,12 +55,15 @@ def test_lookup_loads_only_requested_backend():
             sys.executable,
             "-c",
             (
-                "from sglang.multimodal_gen.runtime.layers import quantization as q; "
-                "seen = []; sentinel = type('Module', (), {'Fp8Config': object()})(); "
-                "q.import_module = lambda name: (seen.append(name) or sentinel); "
-                "assert q.get_quantization_config('fp8') is sentinel.Fp8Config; "
-                "assert q.Fp8Config is sentinel.Fp8Config; "
-                "assert seen == [q.__name__ + '.fp8']"
+                "import sys; "
+                "from sglang.multimodal_gen.runtime.layers.quantization import registry; "
+                "prefix = registry.__package__ + '.'; "
+                "loaded = lambda: {n.removeprefix(prefix).split('.')[0] "
+                "for n in sys.modules if n.startswith(prefix)}; "
+                "registry.cli_choices(); "
+                "assert loaded() == {'registry'}, loaded(); "
+                "registry.config_type('convrot_int8'); "
+                "assert not loaded() & {'modelopt', 'mx', 'npu', 'weight_only'}, loaded()"
             ),
         ],
         check=False,

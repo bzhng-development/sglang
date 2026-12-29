@@ -225,7 +225,7 @@ class TestDraftHeadPlacement(CustomTestCase):
                 "sglang.srt.layers.vocab_parallel_embedding.ParallelLMHead", nn.Module
             ),
             mock.patch(
-                "sglang.srt.layers.quantization.unquant.sm120_qwen_request_rows",
+                "sglang.srt.layers.quantization.dense.bf16.sm120_qwen_request_rows",
                 return_value=4,
             ),
         ):

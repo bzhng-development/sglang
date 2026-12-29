@@ -6,15 +6,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from torch import nn
-
-from sglang.srt.model_loader.loader import BaseModelLoader, get_model_loader
-from sglang.srt.model_loader.utils import (
-    get_architecture_class_name,
-    get_model_architecture,
-)
-
 if TYPE_CHECKING:
+    from torch import nn
+
     from sglang.srt.configs.device_config import DeviceConfig
     from sglang.srt.configs.load_config import LoadConfig
     from sglang.srt.configs.model_config import ModelConfig
@@ -26,7 +20,12 @@ def get_model(
     load_config: LoadConfig,
     device_config: DeviceConfig,
 ) -> nn.Module:
-    from sglang.srt.model_loader.loader import resolve_model_shared_experts
+    # Deferred: the loader imports the quantization configs, whose modules import
+    # ``model_loader`` submodules.
+    from sglang.srt.model_loader.loader import (
+        get_model_loader,
+        resolve_model_shared_experts,
+    )
     from sglang.srt.runtime_context import get_model as get_model_config
 
     # No runner selects this model's values: bind its layout for the build.
@@ -37,12 +36,3 @@ def get_model(
             model_config=model_config,
             device_config=device_config,
         )
-
-
-__all__ = [
-    "get_model",
-    "get_model_loader",
-    "BaseModelLoader",
-    "get_architecture_class_name",
-    "get_model_architecture",
-]

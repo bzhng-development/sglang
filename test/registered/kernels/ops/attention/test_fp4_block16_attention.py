@@ -27,7 +27,7 @@ from sglang.kernels.ops.attention.fp4_block16_attention import (
     decode_attention_fp4_block16_fwd,
     gather_dequant_fp4_block16_kv,
 )
-from sglang.srt.layers.quantization.kvfp4_tensor import FP4MXBlock16KVQuantizeUtil
+from sglang.srt.layers.quantization.kv.packing import FP4MXBlock16KVQuantizeUtil
 from sglang.test.ci.ci_register import register_cuda_ci
 
 register_cuda_ci(est_time=60, stage="base-b-kernel-unit", runner_config="1-gpu-small")

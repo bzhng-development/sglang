@@ -647,7 +647,7 @@ def _fused_experts_flashinfer_mxfp4_cutlass(
     if weight_global_scale is not None:
         from flashinfer import mxfp8_quantize
 
-        from sglang.srt.layers.quantization.batch_invariant_quant import (
+        from sglang.srt.layers.quantization.ops.batch_invariant import (
             use_flashinfer_bi_quantizers,
         )
 

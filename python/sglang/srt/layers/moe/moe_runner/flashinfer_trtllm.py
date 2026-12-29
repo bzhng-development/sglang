@@ -178,7 +178,7 @@ if TYPE_CHECKING:
     )
 
 if is_flashinfer_available():
-    from sglang.srt.layers.quantization.fp4_utils import fp4_quantize
+    from sglang.srt.layers.quantization.ops.fp4_dispatch import fp4_quantize
 else:
     fp4_quantize = None
 
@@ -345,7 +345,7 @@ def _trtllm_mxfp4_moe_runner(
 def select_trtllm_routed_body(
     layer: Module, x: torch.Tensor, top_k: int, expert_weights_dtype: torch.dtype
 ):
-    from sglang.srt.layers.quantization.mxfp4 import Mxfp4MoEMethod
+    from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 
     method = layer.quant_method
     if not (
@@ -916,7 +916,7 @@ def align_fp4_moe_weights_for_flashinfer_trtllm(
     - Shuffles weights and scales for transposed MMA output
     - Computes the output scale factors
     """
-    from sglang.srt.layers.quantization.utils import (
+    from sglang.srt.layers.quantization.ops.packing import (
         prepare_static_weights_for_trtllm_fp4_moe,
     )
 
@@ -1213,10 +1213,10 @@ def fused_experts_none_to_flashinfer_trtllm_fp8(
                 a_sf_t = dispatch_output.hidden_states_scale
                 a_sf_t = a_sf_t.reshape(hidden_states.shape[0], -1).contiguous()
             else:
-                from sglang.srt.layers.quantization.batch_invariant_quant import (
+                from sglang.srt.layers.quantization.ops.batch_invariant import (
                     use_flashinfer_bi_quantizers,
                 )
-                from sglang.srt.layers.quantization.fp8_utils import (
+                from sglang.srt.layers.quantization.ops.fp8_block import (
                     flashinfer_mxfp8_quantize,
                 )
 
@@ -1733,7 +1733,7 @@ def _fused_experts_flashinfer_mxfp4_sm100_trtllm_gen(
     elif quant_info.flashinfer_mxfp4_moe_precision == "default":
         # Deferred import: mxfp4 dispatches into this module, and the helper
         # stays there so its registered unit test keeps its import path.
-        from sglang.srt.layers.quantization.mxfp4 import (
+        from sglang.srt.layers.quantization.mxfp4.moe import (
             _prepare_flashinfer_mxfp8_activations,
         )
 

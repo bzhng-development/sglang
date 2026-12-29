@@ -12,6 +12,7 @@ from sglang.kernels.ops.quantization.fp8_kernel import (
     per_token_group_quant_mla_deep_gemm_masked_fp8,
 )
 from sglang.srt.environ import envs
+from sglang.srt.hardware_backend.gpu.quantization.bf16_hip import a16w16_bmm
 from sglang.srt.layers import deep_gemm_wrapper
 from sglang.srt.layers.attention.dsa.utils import is_graph_dsa_split_op_surface
 from sglang.srt.layers.attention.dsa_backend import (
@@ -38,7 +39,6 @@ from sglang.srt.layers.dcp.layout import (
 )
 from sglang.srt.layers.layer_boundary import get_attn_tp_context
 from sglang.srt.layers.logits_processor import get_in_autotune_dummy_run
-from sglang.srt.layers.quantization.unquant_hip import a16w16_bmm
 from sglang.srt.lora.utils import kv_b_lora_correction
 from sglang.srt.mem_cache.memory_pool import KVWriteLoc
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
@@ -870,7 +870,7 @@ class DeepseekMLAForwardMixin:
                 0, 1
             )
         elif getattr(self, "_kimi_split_gguf_kv_b", False):
-            from sglang.srt.layers.quantization.gguf import fused_mul_mat_gguf
+            from sglang.srt.layers.quantization.gguf.gguf import fused_mul_mat_gguf
 
             k_type = int(self.k_b_qweight_type.weight_type)
             q_nope_out = torch.stack(
@@ -1344,7 +1344,7 @@ class DeepseekMLAForwardMixin:
         MLA_ROCM uses its own projection and bypasses this hook.
         """
         if getattr(self, "_kimi_split_gguf_kv_b", False):
-            from sglang.srt.layers.quantization.gguf import fused_mul_mat_gguf
+            from sglang.srt.layers.quantization.gguf.gguf import fused_mul_mat_gguf
 
             v_type = int(self.v_b_qweight_type.weight_type)
             attn_bmm_output = torch.stack(

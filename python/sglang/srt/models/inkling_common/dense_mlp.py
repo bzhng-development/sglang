@@ -8,7 +8,7 @@ from torch.nn import functional as F
 from sglang.srt.layers.linear import LinearParallelGroup, resolve_linear_parallel_group
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.quantization.base import QuantizationConfig
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.models.inkling_common.kernels.comm import (
     reduce_scatter_hidden,
@@ -476,9 +476,7 @@ class InklingBatchDenseMLP(nn.Module, FusedMoELoadingMixin):
         in_features: int,
         out_features: int,
     ) -> nn.Module:
-        from sglang.srt.layers.quantization.modelopt_quant import (
-            ModelOptFp4LinearMethod,
-        )
+        from sglang.srt.layers.quantization.modelopt.fp4 import ModelOptFp4LinearMethod
 
         method = ModelOptFp4LinearMethod(self.quant_config)
         layer = nn.Module()

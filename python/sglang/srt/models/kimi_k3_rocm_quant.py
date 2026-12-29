@@ -52,8 +52,8 @@ def _k3_channel_fp8_to_bf16(module: nn.Module, weight: torch.Tensor) -> torch.Te
 def k3_fused_decode_f_b_weight(f_b_proj: nn.Module) -> Optional[torch.Tensor]:
     """Dense f_b for the fused KDA decode, which takes no weight scale;
     a Quark FP8 f_b becomes a BF16 copy, or None once it is post-processed."""
-    from sglang.srt.layers.quantization.quark.quark import QuarkLinearMethod
-    from sglang.srt.layers.quantization.quark.schemes import QuarkW8A8Fp8
+    from sglang.srt.layers.quantization.quark.config import QuarkLinearMethod
+    from sglang.srt.layers.quantization.quark.w8a8_fp8 import QuarkW8A8Fp8
 
     weight = f_b_proj.weight.data
     if not (

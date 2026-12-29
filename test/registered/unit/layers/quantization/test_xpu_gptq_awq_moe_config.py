@@ -2,11 +2,11 @@ import unittest
 from unittest import mock
 
 from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
-from sglang.srt.layers.quantization import moe_wna16
-from sglang.srt.layers.quantization.awq import AWQXPUConfig
-from sglang.srt.layers.quantization.gptq import GPTQXPUConfig
-from sglang.srt.layers.quantization.moe_wna16 import MoeWNA16Method
-from sglang.srt.layers.quantization.unquant import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.awq.config import AWQXPUConfig
+from sglang.srt.layers.quantization.dense.moe import UnquantizedFusedMoEMethod
+from sglang.srt.layers.quantization.gptq.config import GPTQXPUConfig
+from sglang.srt.layers.quantization.wna16 import moe as moe_wna16
+from sglang.srt.layers.quantization.wna16.moe import MoeWNA16Method
 from sglang.test.ci.ci_register import register_xpu_ci
 from sglang.test.test_utils import CustomTestCase
 

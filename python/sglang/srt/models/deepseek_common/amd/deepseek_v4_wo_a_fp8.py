@@ -366,10 +366,8 @@ def wo_a_weight_scale_to_e8m0(
                 "aiter mxscale GEMM needs ue8m0 scales for this block. Rerun with "
                 "SGLANG_OPT_FP8_WO_A_GEMM=0."
             )
-        from sglang.srt.layers.quantization.fp8_utils import (
-            block_quant_dequant,
-            quant_weight_ue8m0,
-        )
+        from sglang.srt.layers.quantization.ops.fp8_cast import block_quant_dequant
+        from sglang.srt.layers.quantization.ops.ue8m0 import quant_weight_ue8m0
 
         logger.info_once(
             "DSV4 wo_a block scales are not power-of-two; requantizing the "

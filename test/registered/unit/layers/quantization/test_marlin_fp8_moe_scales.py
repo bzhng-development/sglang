@@ -7,9 +7,7 @@ from unittest import mock
 
 import torch
 
-from sglang.srt.layers.quantization.marlin_utils_fp8 import (
-    prepare_moe_fp8_layer_for_marlin,
-)
+from sglang.srt.layers.quantization.marlin.fp8 import prepare_moe_fp8_layer_for_marlin
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -23,9 +21,7 @@ def _zero_tiles(weight: torch.Tensor) -> torch.Tensor:
     )
 
 
-_REPACK = (
-    "sglang.srt.layers.quantization.marlin_utils_fp8._repack_moe_fp8_weight_for_marlin"
-)
+_REPACK = "sglang.srt.layers.quantization.marlin.fp8._repack_moe_fp8_weight_for_marlin"
 
 
 class TestMarlinFp8MoeBlockScales(CustomTestCase):
@@ -47,7 +43,7 @@ class TestMarlinFp8MoeBlockScales(CustomTestCase):
     @staticmethod
     def _logical(marlin_scales, size_n):
         """Undo Marlin's column permutation and the folded 2 ** 120."""
-        from sglang.srt.layers.quantization.marlin_utils import get_scale_perms
+        from sglang.srt.layers.quantization.marlin.utils import get_scale_perms
 
         perm = torch.tensor(get_scale_perms()[0])
         inverse = torch.empty_like(perm)
@@ -83,7 +79,7 @@ class TestMarlinFp8MoeBlockScales(CustomTestCase):
 
 class TestLoraMarlinMxfp8Scales(CustomTestCase):
     def test_e8m0_bytes_become_bf16_scales_of_32_column_groups(self):
-        from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+        from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
         experts, hidden, inter = 2, 256, 128
         # Every exponent byte BF16 holds with the bias folded in: 2 ** -127 to 2 ** 7.

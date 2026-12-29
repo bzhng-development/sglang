@@ -38,7 +38,7 @@ def test_bitwise_identical_to_norm_then_quantize(m: int, scale: float, backend: 
         hc_combine_norm,
         hc_combine_norm_mxfp8,
     )
-    from sglang.srt.layers.quantization.fp8_utils import flashinfer_mxfp8_quantize
+    from sglang.srt.layers.quantization.ops.fp8_block import flashinfer_mxfp8_quantize
 
     g = torch.Generator(device="cuda").manual_seed(m * 31 + int(scale * 1000))
     x = (

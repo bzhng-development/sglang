@@ -13,8 +13,9 @@ from unittest import mock
 
 import torch
 
-from sglang.srt.layers.quantization import marlin_utils_fp4, minimax_m3_nvfp4
-from sglang.srt.layers.quantization.minimax_m3_nvfp4 import MiniMaxM3Nvfp4MoE
+from sglang.srt.layers.quantization.marlin import fp4 as marlin_utils_fp4
+from sglang.srt.layers.quantization.modelopt import minimax as minimax_m3_nvfp4
+from sglang.srt.layers.quantization.modelopt.minimax import MiniMaxM3Nvfp4MoE
 from sglang.srt.model_loader.weight_utils import initialize_dummy_weights
 from sglang.test.test_utils import CustomTestCase
 

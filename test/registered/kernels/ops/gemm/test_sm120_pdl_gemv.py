@@ -65,7 +65,7 @@ def test_pdl_gemv_cuda_graph(rows: int):
 
 @torch.inference_mode()
 def test_dispatch_is_qwen_one_request_and_not_router(monkeypatch):
-    from sglang.srt.layers.quantization import unquant
+    from sglang.srt.layers.quantization.dense import bf16 as unquant
 
     w = torch.randn((2048, 2048), dtype=torch.bfloat16, device="cuda")
     router = torch.nn.Module()

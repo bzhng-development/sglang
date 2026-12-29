@@ -4,8 +4,9 @@ To support compressed_tensors format quantization models, we adapted https://git
 
 Several formats are supported today, for both linear and MoE layers -- fp8 and
 int8 w8a8, w8a16 fp8, int4 `pack-quantized`, and `nvfp4-pack-quantized` (native
-W4A4 on Blackwell, weight-only FP4 Marlin below it). See `schemes/` for the full
-set. On Intel XPU, for RTN or other compressed-tensors exports with per-expert
+W4A4 on Blackwell, weight-only FP4 Marlin below it). Each scheme has its own module
+in this directory (`<scheme>.py` for linear layers, `<scheme>_moe.py` for MoE), and
+`select.py` picks the scheme for a layer. On Intel XPU, for RTN or other compressed-tensors exports with per-expert
 `weight_packed` tensors, set `expert_layout: split` at the top level of `quantization_config`.
 It is not necessary to set an AutoRound provider for this layout. Split-expert
 `mxfp4-pack-quantized` MoE uses the following backends:

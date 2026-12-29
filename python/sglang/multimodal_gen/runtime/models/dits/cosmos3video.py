@@ -51,10 +51,8 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.step_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.schedule import (
     MODELOPT_FP8_QUANT_CONFIGS,
     StepMixedPrecisionController,
     install_step_mixed_precision,

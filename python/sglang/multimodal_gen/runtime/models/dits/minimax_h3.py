@@ -130,10 +130,8 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     RowParallelLinear,
     UnquantizedLinearMethod,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.mixed_precision import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.precision.mixed import (
     quant_sub_configs,
 )
 from sglang.multimodal_gen.runtime.layers.rotary_embedding import (
@@ -529,7 +527,7 @@ def _accepts_nvfp4_swiglu(linear: nn.Module) -> bool:
         linear.quant_method, UnquantizedLinearMethod
     ):
         return False
-    from sglang.multimodal_gen.runtime.layers.quantization.nvfp4_online import (
+    from sglang.multimodal_gen.runtime.layers.quantization.modelopt.online import (
         NVFP4PerTokenLinearMethod,
     )
 

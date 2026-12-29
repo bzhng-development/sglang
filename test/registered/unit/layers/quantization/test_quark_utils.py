@@ -1,4 +1,4 @@
-"""Unit tests for sglang.srt.layers.quantization.quark.utils — CPU-only, no model loading."""
+"""Unit tests for sglang.srt.layers.quantization.quark.conversion — CPU-only, no model loading."""
 
 from sglang.test.ci.ci_register import register_cpu_ci
 
@@ -8,7 +8,7 @@ import unittest
 
 import torch
 
-from sglang.srt.layers.quantization.quark.utils import (
+from sglang.srt.layers.quantization.quark.conversion import (
     e8m0_to_f32,
     should_ignore_layer,
 )

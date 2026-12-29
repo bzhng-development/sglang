@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import torch
 
-from sglang.srt.layers.quantization.quark.quark import (
-    QuarkConfig,
+from sglang.srt.layers.quantization.quark.config import QuarkConfig
+from sglang.srt.layers.quantization.quark.source import (
     _build_mixed_precision_layer_quant_config,
     _mixed_precision_layer_map,
 )
@@ -222,7 +222,7 @@ class TestQuarkMxfp4MoEPaddedTpLoading(CustomTestCase):
         return w13[0], w2[0]
 
     def test_each_rank_holds_its_own_channels_then_zero_padding(self):
-        from sglang.srt.layers.quantization.quark.schemes.quark_w4a4_mxfp4_moe import (
+        from sglang.srt.layers.quantization.quark.moe_load import (
             _rank_chunk_padding_loader,
         )
 

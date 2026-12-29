@@ -26,8 +26,8 @@ import torch
 from sglang.kernels.ops.quantization.fp8_kernel import fp8_dtype, scaled_fp8_quant
 from sglang.srt.configs.load_config import LoadFormat
 from sglang.srt.layers.quantization.base import CopyNumelCounter
-from sglang.srt.layers.quantization.dequantization import copy_missing_attrs
-from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
+from sglang.srt.layers.quantization.ops.dequantize import copy_missing_attrs
 from sglang.srt.runtime_context import get_model
 
 _NAMES = ("w13", "w2")
@@ -39,7 +39,6 @@ _WEIGHT_LOADER_FORMATS = tuple(
         LoadFormat.AUTO,
         LoadFormat.SAFETENSORS,
         LoadFormat.PT,
-        LoadFormat.NPCACHE,
         LoadFormat.MISTRAL,
         LoadFormat.FASTSAFETENSORS,
         LoadFormat.INSTANTTENSOR,

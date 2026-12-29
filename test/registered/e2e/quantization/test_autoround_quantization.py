@@ -1,13 +1,10 @@
-import os
-import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
-from sglang.srt.configs.device_config import DeviceConfig
-from sglang.srt.configs.load_config import LoadConfig
-from sglang.srt.configs.model_config import ModelConfig
-from sglang.srt.model_loader.loader import get_model_loader
 from sglang.srt.utils import kill_process_tree
 from sglang.test.ci.ci_register import register_cuda_ci
 from sglang.test.sgl_eval_utils import run_sgl_eval
@@ -21,6 +18,10 @@ from sglang.test.test_utils import (
 
 register_cuda_ci(est_time=194, stage="nightly", runner_config="1-gpu-large")
 
+EXPORT_SCRIPT = (
+    Path(__file__).resolve().parents[4]
+    / "examples/usage/autoround_quantize_and_export.py"
+)
 MMLU_NUM_EXAMPLES = 256
 MMLU_NUM_THREADS = 32
 # The unquantized model scores 0.68-0.70 over 256 questions; int8 gives up a
@@ -29,64 +30,46 @@ MMLU_SCORE_THRESHOLD = 0.63
 
 
 class TestAutoRoundQuantization(CustomTestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.base_url = DEFAULT_URL_FOR_TEST
-        cls.model = DEFAULT_MODEL_NAME_FOR_TEST
-        cls.output_dir = tempfile.mkdtemp()
-
-    @classmethod
-    def tearDownClass(cls):
-        if os.path.isdir(cls.output_dir):
-            shutil.rmtree(cls.output_dir)
-
-    def test_online_quant(self):
-        process = popen_launch_server(
-            self.model,
-            self.base_url,
-            timeout=DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH,
-            other_args=["--trust-remote-code", "--quantization", "auto-round-int8"],
-        )
-
-        try:
-            args = SimpleNamespace(
-                base_url=self.base_url,
-                model=self.model,
-                eval_name="mmlu",
-                num_examples=MMLU_NUM_EXAMPLES,
-                num_threads=MMLU_NUM_THREADS,
-                device="auto",
+    def test_serve_int8_export(self):
+        """An AutoRound INT8 export serves without a --quantization flag."""
+        model = DEFAULT_MODEL_NAME_FOR_TEST
+        with tempfile.TemporaryDirectory() as export_dir:
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(EXPORT_SCRIPT),
+                    "--model-path",
+                    model,
+                    "--export-dir",
+                    export_dir,
+                ],
+                check=True,
             )
-            metrics = run_sgl_eval(args)
-            self.assertGreaterEqual(metrics["score"], MMLU_SCORE_THRESHOLD)
-        finally:
-            kill_process_tree(process.pid)
-            print(f"[INFO] Server for {self.model} stopped.")
+            # AutoRound names the checkpoint folder after the model and scheme.
+            configs = list(Path(export_dir).rglob("config.json"))
+            self.assertEqual(len(configs), 1, f"found {configs} in {export_dir}")
+            checkpoint = str(configs[0].parent)
 
-    def test_offline_quant(self):
-        model_config = ModelConfig(
-            model_path=self.model,
-            quantization="auto-round-int8",
-            trust_remote_code=True,
-        )
-        load_config = LoadConfig(
-            inc_save_path=self.output_dir,
-        )
-        device_config = DeviceConfig(device="cuda")
-        model_loader = get_model_loader(load_config, model_config)
-        quantized_model = model_loader.load_model(
-            model_config=model_config,
-            device_config=device_config,
-        )
-        # AutoRound saves the quantized checkpoint into a scheme-derived
-        # subfolder (e.g. "<model>-w8a8/") under the output dir
-        config_found = any(
-            "config.json" in files for _, _, files in os.walk(self.output_dir)
-        )
-        self.assertTrue(
-            config_found,
-            f"No config.json written under {self.output_dir}",
-        )
+            process = popen_launch_server(
+                checkpoint,
+                DEFAULT_URL_FOR_TEST,
+                timeout=DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH,
+                other_args=["--trust-remote-code"],
+            )
+            try:
+                metrics = run_sgl_eval(
+                    SimpleNamespace(
+                        base_url=DEFAULT_URL_FOR_TEST,
+                        model=checkpoint,
+                        eval_name="mmlu",
+                        num_examples=MMLU_NUM_EXAMPLES,
+                        num_threads=MMLU_NUM_THREADS,
+                        device="auto",
+                    )
+                )
+                self.assertGreaterEqual(metrics["score"], MMLU_SCORE_THRESHOLD)
+            finally:
+                kill_process_tree(process.pid)
 
 
 if __name__ == "__main__":

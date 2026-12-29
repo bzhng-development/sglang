@@ -137,7 +137,7 @@ def test_lora_with_ep_is_rejected_on_a_remapped_layer(cutlass_pin, monkeypatch):
 
 def test_fp8_triton_fallback_reaches_the_dispatcher(cutlass_pin):
     from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-    from sglang.srt.layers.quantization.fp8 import Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     method = object.__new__(Fp8MoEMethod)
     method.is_fp4_expert = False
@@ -175,7 +175,8 @@ def test_fp8_publishes_only_the_selected_runners_policy(
 ):
     """The layer, router binding and consumer must share the actual FP8 policy."""
     from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-    from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     ep2_rank0.runner_backend = backend
     method = Fp8MoEMethod(
@@ -203,12 +204,12 @@ def test_fp8_publishes_only_the_selected_runners_policy(
 def test_modelopt_undeclared_policy_keeps_triton_layout_and_local_ids(ep2_rank0):
     """Publishing another method's default must not enable ModelOpt native repacking."""
     from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-    from sglang.srt.layers.quantization import modelopt_quant
+    from sglang.srt.layers.quantization.modelopt import fp8 as modelopt_fp8
 
     ep2_rank0.runner_backend = MoeRunnerBackend.FLASHINFER_TRTLLM
-    with patch.object(modelopt_quant, "cutlass_fp8_supported", return_value=False):
-        method = modelopt_quant.ModelOptFp8MoEMethod(
-            modelopt_quant.ModelOptFp8Config(is_checkpoint_fp8_serialized=True)
+    with patch.object(modelopt_fp8, "cutlass_fp8_supported", return_value=False):
+        method = modelopt_fp8.ModelOptFp8MoEMethod(
+            modelopt_fp8.ModelOptFp8Config(is_checkpoint_fp8_serialized=True)
         )
     with patch.object(method, "create_weights"):
         layer = FusedMoE(
@@ -245,7 +246,8 @@ def test_hybrid_method_preserves_its_gpu_policy(
     """The base query must not shadow the wrapped GPU method's routing contract."""
     from sglang.srt.layers.moe import kt_ep_wrapper
     from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-    from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8MoEMethod
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
+    from sglang.srt.layers.quantization.fp8.moe import Fp8MoEMethod
 
     ep2_rank0.runner_backend = backend
     gpu = Fp8MoEMethod(

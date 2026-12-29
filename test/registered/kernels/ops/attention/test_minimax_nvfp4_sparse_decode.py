@@ -102,7 +102,7 @@ def test_gluon_decode_hands_o_proj_the_separate_quant_bytes(bs, out_quant):
     from sglang.kernels.ops.attention.minimax_sparse.decode.nvfp4_decode_gfx950 import (
         flash_decode_nvfp4_gfx950,
     )
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
         view_aiter_fused_rms_transposed_fp8_scale,
     )
 

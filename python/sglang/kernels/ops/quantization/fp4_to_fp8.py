@@ -17,7 +17,7 @@ _FP4_TO_FP8_SHIFTS = 20
 def _fp4_byte_to_fp8_pair(device: torch.device) -> torch.Tensor:
     """[shift * 256 + byte] int16: the two e4m3 codes of a packed fp4 byte, low
     nibble first, scaled by 2**(6 - shift)."""
-    from sglang.srt.layers.quantization.fp8 import DSV4_DEQUANT_FP4_TABLE
+    from sglang.srt.layers.quantization.fp8.moe_weights import DSV4_DEQUANT_FP4_TABLE
 
     byte = torch.arange(256)
     pair = DSV4_DEQUANT_FP4_TABLE[torch.stack([byte & 15, byte >> 4], dim=-1)]

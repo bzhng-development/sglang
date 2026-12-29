@@ -28,7 +28,7 @@ class TestCpDecodeAttnTpScales(CustomTestCase):
         )
 
         from sglang.srt.layers.cp.cp_decode_attn_tp import CpDecodeAttnTpContext
-        from sglang.srt.layers.quantization.fp8_utils import transform_scale_ue8m0
+        from sglang.srt.layers.quantization.ops.ue8m0 import transform_scale_ue8m0
 
         torch.manual_seed(42)
         # GLM-5.3 q_b_proj and o_proj shapes. The latter also exercises K slicing.

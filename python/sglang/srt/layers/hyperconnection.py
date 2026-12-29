@@ -190,7 +190,7 @@ class GroupedGemmaRMSNorm(nn.Module):
 
 
 def _sm120_qwen_request_rows() -> int:
-    from sglang.srt.layers.quantization.unquant import sm120_qwen_request_rows
+    from sglang.srt.layers.quantization.dense.bf16 import sm120_qwen_request_rows
 
     return sm120_qwen_request_rows()
 

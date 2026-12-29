@@ -36,9 +36,7 @@ from sglang.srt.layers.dcp import (
     create_triton_kv_indices_for_dcp_triton,
     get_dcp_lens,
 )
-from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
-    FP4MXBlock16KVCacheMethod,
-)
+from sglang.srt.layers.quantization.kv.fp4 import FP4MXBlock16KVCacheMethod
 from sglang.srt.layers.radix_attention import AttentionType
 from sglang.srt.mem_cache.base_swa_memory_pool import BaseSWAKVPool
 from sglang.srt.mem_cache.kv.alloc.id_space import IdSpaceKind

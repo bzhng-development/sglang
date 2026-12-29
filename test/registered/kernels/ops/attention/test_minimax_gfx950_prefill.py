@@ -466,7 +466,7 @@ def test_pair_prefill_fp8_out_equals_o_proj_quant(monkeypatch, kv_scale):
     import aiter
     from aiter import dtypes
 
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
         view_aiter_fused_rms_transposed_fp8_scale,
     )
 

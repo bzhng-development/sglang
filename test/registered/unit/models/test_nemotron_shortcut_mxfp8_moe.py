@@ -45,9 +45,7 @@ class TestMxfp8CuteDslExperts(CustomTestCase):
     def test_matches_dequantized_reference(self):
         from flashinfer import ActivationType, CuteDslMoEWrapper, mxfp8_quantize
 
-        from sglang.srt.layers.quantization.mxfp8_cutedsl_moe import (
-            Mxfp8CuteDslMoEMethod,
-        )
+        from sglang.srt.layers.quantization.fp8.cutedsl_moe import Mxfp8CuteDslMoEMethod
 
         torch.manual_seed(0)
         w1, s1, w1_ref = _mxfp8_weight(E, INTER, HIDDEN)

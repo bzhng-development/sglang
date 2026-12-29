@@ -35,10 +35,8 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     ReplicatedLinear,
     RowParallelLinear,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.configs.base_config import (
-    QuantizationConfig,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.weight_only_fp8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.base import QuantizationConfig
+from sglang.multimodal_gen.runtime.layers.quantization.fp8.weight_only import (
     WeightOnlyFP8ColumnParallelLinear,
     WeightOnlyFP8Linear,
     WeightOnlyFP8MergedColumnParallelLinear,
@@ -792,7 +790,7 @@ class Ideogram46Transformer2DModel(Ideogram4Transformer2DModel):
     def resolve_checkpoint_quantization(weight_files):
         from safetensors import safe_open
 
-        from sglang.multimodal_gen.runtime.layers.quantization.bitsandbytes import (
+        from sglang.multimodal_gen.runtime.layers.quantization.weight_only.bitsandbytes import (
             BitsAndBytesConfig,
         )
 

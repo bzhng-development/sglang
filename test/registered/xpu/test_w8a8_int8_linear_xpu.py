@@ -10,10 +10,10 @@ import unittest
 import torch
 
 from sglang.srt.layers.linear import ColumnParallelLinear
-from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+from sglang.srt.layers.quantization.compressed_tensors.config import (
     CompressedTensorsConfig,
 )
-from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+from sglang.srt.layers.quantization.compressed_tensors.w8a8_int8 import (
     XPUCompressedTensorsW8A8Int8,
 )
 from sglang.test.ci.ci_register import register_xpu_ci

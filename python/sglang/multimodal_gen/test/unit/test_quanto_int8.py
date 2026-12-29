@@ -7,11 +7,11 @@ import torch.nn.functional as F
 from safetensors.torch import load_file, save_file
 
 from sglang.multimodal_gen.runtime.layers.linear import ReplicatedLinear
-from sglang.multimodal_gen.runtime.layers.quantization.configs.quanto_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.quanto.config import (
     QuantoInt8Config,
     inspect_quanto_int8_checkpoint,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.quanto_int8 import (
+from sglang.multimodal_gen.runtime.layers.quantization.quanto.linear import (
     QuantoInt8LinearMethod,
     normalize_quanto_int8_weights,
 )

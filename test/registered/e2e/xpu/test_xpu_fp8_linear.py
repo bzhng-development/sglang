@@ -17,14 +17,15 @@ from sglang.kernels.ops.quantization.fp8_kernel import (
     per_token_group_quant_fp8,
     scaled_fp8_quant,
 )
-from sglang.srt.layers.quantization import fp8_utils
-from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
-from sglang.srt.layers.quantization.fp8_utils import (
-    apply_fp8_linear,
+from sglang.srt.layers.quantization.fp8.config import Fp8Config
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+from sglang.srt.layers.quantization.ops import fp8_dispatch as fp8_utils
+from sglang.srt.layers.quantization.ops.fp8_block import torch_w8a8_block_fp8_linear
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
     dispatch_w8a8_block_fp8_linear,
     get_fp8_gemm_runner_backend,
-    torch_w8a8_block_fp8_linear,
 )
+from sglang.srt.layers.quantization.ops.fp8_linear import apply_fp8_linear
 from sglang.srt.runtime_context import SpawnRanks, publish, reset_context
 from sglang.srt.server_args import prepare_server_args
 from sglang.test.ci.ci_register import register_xpu_ci

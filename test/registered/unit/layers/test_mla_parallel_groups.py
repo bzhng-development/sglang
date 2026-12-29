@@ -228,7 +228,7 @@ class TestMLAParallelGroups(CustomTestCase):
         `weight`, so the property answers False without reading it, mode off
         or on."""
         from sglang.srt.batch_invariant_ops import set_batch_invariant_mode
-        from sglang.srt.layers.quantization.gguf import GGUFConfig
+        from sglang.srt.layers.quantization.gguf.gguf import GGUFConfig
 
         for variant in (False, True):
             with self.subTest(fuse_wqa_wkv=variant):

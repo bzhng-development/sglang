@@ -41,13 +41,15 @@ from sglang.srt.hardware_backend.xpu.quantization.fp8_w8a16 import (
 )
 from sglang.srt.layers.parameter import ModelWeightParameter
 from sglang.srt.layers.quantization.base import CopyNumelCounter
-from sglang.srt.layers.quantization.fp8 import Fp8LinearMethod
+from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
 from sglang.srt.runtime_context import get_exec
 
 
 class XPUOnlineFp8LinearMethod(Fp8LinearMethod):
     """``Fp8LinearMethod`` for an unquantized checkpoint on XPU: each weight is
     quantized while it loads instead of after loading."""
+
+    requires_weight_loader_v2 = True
 
     def create_weights(self, layer: torch.nn.Module, *args, **kwargs):
         super().create_weights(layer, *args, **kwargs)

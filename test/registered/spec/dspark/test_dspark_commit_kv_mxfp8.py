@@ -9,7 +9,7 @@ from sglang.kernels.ops.layernorm.norm import rmsnorm
 from sglang.kernels.ops.layernorm.rmsnorm_mxfp8 import rmsnorm_mxfp8
 from sglang.kernels.ops.quantization.mxfp8_input import Mxfp8SwizzledInput
 from sglang.kernels.ops.speculative.dspark import dspark_draft_model
-from sglang.srt.layers.quantization.fp8_utils import (
+from sglang.srt.layers.quantization.ops.fp8_dispatch import (
     Mxfp8DenseGemmBackend,
     dispatch_block_fp8_mxfp8_linear,
 )

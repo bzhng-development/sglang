@@ -543,7 +543,7 @@ def fused_tp_ar_add_gemma_rmsnorm_group_fp8_quant(
             eps=EPS,
         )
     )
-    from sglang.srt.layers.quantization.fp8_utils import (
+    from sglang.srt.hardware_backend.gpu.quantization.fp8_aiter import (
         _use_aiter_bpreshuffle_gfx95,
         materialize_bpreshuffle_fp8_scale,
     )

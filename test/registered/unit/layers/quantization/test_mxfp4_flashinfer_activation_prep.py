@@ -6,9 +6,7 @@ from unittest.mock import patch
 
 from sglang.srt.layers.moe.moe_runner.base import MoeRunnerConfig
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.mxfp4 import (
-    Mxfp4MoEMethod,
-)
+from sglang.srt.layers.quantization.mxfp4.moe import Mxfp4MoEMethod
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -34,11 +32,11 @@ class TestMxfp4FlashinferSituGuard(CustomTestCase):
         method.use_mega_moe = False
         with (
             patch(
-                "sglang.srt.layers.quantization.mxfp4.get_moe_runner_backend",
+                "sglang.srt.layers.quantization.mxfp4.moe.get_moe_runner_backend",
                 return_value=backend,
             ),
             patch(
-                "sglang.srt.layers.quantization.mxfp4.MoeRunner",
+                "sglang.srt.layers.quantization.mxfp4.moe.MoeRunner",
                 return_value=runner,
             ),
         ):

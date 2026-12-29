@@ -13,9 +13,11 @@ from sglang.multimodal_gen.configs.sample.sampling_params import (
     resolve_step_precision,
 )
 from sglang.multimodal_gen.runtime.layers.linear import ReplicatedLinear
-from sglang.multimodal_gen.runtime.layers.quantization import step_precision
-from sglang.multimodal_gen.runtime.layers.quantization.modelopt.fp8 import (
-    ModelOptFp8Config,
+from sglang.multimodal_gen.runtime.layers.quantization.modelopt.static_fp8 import (
+    StaticFp8Config,
+)
+from sglang.multimodal_gen.runtime.layers.quantization.precision import (
+    steps as step_precision,
 )
 from sglang.multimodal_gen.runtime.pipelines_core.stages.denoising import (
     DenoisingStage,
@@ -83,7 +85,7 @@ def _fp8_linear(in_features=32, out_features=16):
         out_features,
         bias=True,
         params_dtype=torch.bfloat16,
-        quant_config=ModelOptFp8Config(),
+        quant_config=StaticFp8Config(),
         prefix="blocks.0.attn.to_q",
     )
     weight = torch.randn(out_features, in_features) / 8

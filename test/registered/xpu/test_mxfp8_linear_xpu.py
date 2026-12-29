@@ -22,11 +22,12 @@ register_xpu_ci(est_time=20, suite="extra-test-1-gpu-xpu")
 if is_xpu():
     from compressed_tensors.quantization import QuantizationArgs
 
-    from sglang.srt.layers.quantization import fp8_utils
-    from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+    from sglang.srt.layers.quantization.compressed_tensors.w8a8_mxfp8 import (
         CompressedTensorsW8A8MXFp8,
     )
-    from sglang.srt.layers.quantization.fp8 import Fp8Config, Fp8LinearMethod
+    from sglang.srt.layers.quantization.fp8.config import Fp8Config
+    from sglang.srt.layers.quantization.fp8.linear import Fp8LinearMethod
+    from sglang.srt.layers.quantization.ops import fp8_dispatch as fp8_utils
     from sglang.srt.runtime_context import SpawnRanks, publish, reset_context
     from sglang.srt.server_args import prepare_server_args
 

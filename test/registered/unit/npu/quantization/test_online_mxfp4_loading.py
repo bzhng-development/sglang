@@ -20,8 +20,8 @@ from sglang.srt.hardware_backend.npu.quantization.online_moe_methods import (
 from sglang.srt.layers import linear
 from sglang.srt.layers.moe.fused_moe_triton import layer as moe_layer
 from sglang.srt.layers.moe.utils import MoeRunnerBackend
-from sglang.srt.layers.quantization.npu_mxfp4 import Mxfp4W4A8Config
-from sglang.srt.layers.quantization.npu_mxfp4_w4a4 import Mxfp4W4A4Config
+from sglang.srt.layers.quantization.modelslim.online_w4a4 import Mxfp4W4A4Config
+from sglang.srt.layers.quantization.modelslim.online_w4a8 import Mxfp4W4A8Config
 from sglang.srt.model_loader.post_load import stage_module_for_post_load
 from sglang.test.ci.ci_register import register_npu_ci
 from sglang.test.test_utils import CustomTestCase
@@ -35,7 +35,7 @@ class TestOnlineMXFP4Loading(CustomTestCase):
         self.source_handles = []
         for target, kwargs in (
             (
-                "sglang.srt.layers.quantization.unquant.get_moe_runner_backend",
+                "sglang.srt.layers.quantization.dense.moe.get_moe_runner_backend",
                 {"return_value": MoeRunnerBackend.AUTO},
             ),
             ("sglang.srt.layers.linear._is_cpu", {"new": False}),

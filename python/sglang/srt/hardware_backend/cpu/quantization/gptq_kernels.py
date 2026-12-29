@@ -14,7 +14,7 @@ from sglang.srt.layers.moe import MoeRunnerConfig
 
 if TYPE_CHECKING:
     from sglang.srt.layers.moe.token_dispatcher import StandardDispatchOutput
-    from sglang.srt.layers.quantization.gptq.gptq import GPTQConfig
+    from sglang.srt.layers.quantization.gptq.config import GPTQConfig
 
 __all__ = ["GPTQIntelAMXLinearKernel", "GPTQIntelAMXMoEKernel"]
 

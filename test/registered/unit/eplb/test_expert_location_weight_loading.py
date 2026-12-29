@@ -18,7 +18,7 @@ from sglang.srt.eplb.expert_location import (
     set_global_expert_location_metadata,
 )
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization import moe_wna16
+from sglang.srt.layers.quantization.wna16 import moe as moe_wna16
 from sglang.srt.runtime_context import get_context
 from sglang.test.test_utils import CustomTestCase
 

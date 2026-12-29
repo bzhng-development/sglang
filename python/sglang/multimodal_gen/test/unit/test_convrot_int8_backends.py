@@ -14,14 +14,10 @@ from sglang.multimodal_gen.runtime.layers.linear import (
     UnquantizedLinearMethod,
 )
 from sglang.multimodal_gen.runtime.layers.lora.linear import wrap_with_lora_layer
-from sglang.multimodal_gen.runtime.layers.quantization import (
-    QUANTIZATION_METHODS,
-    get_quantization_config,
-)
-from sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.config import (
     ConvRotInt8Config,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.convrot.jit import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.kernels import (
     ConvRotInt8JitLinearMethod,
     apply_convrot_int8_gelu_input,
     apply_convrot_int8_shared_input,
@@ -29,18 +25,20 @@ from sglang.multimodal_gen.runtime.layers.quantization.convrot.jit import (
     convrot_int8_fuses_gelu_input,
     convrot_int8_shares_input,
 )
-from sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen import (
+from sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen_linear import (
     ConvRotInt8ComfyKitchenLinearMethod,
     comfy_kitchen_available,
 )
+from sglang.multimodal_gen.runtime.layers.quantization.registry import (
+    cli_choices,
+    config_type,
+)
 
-_CONFIG_MODULE = (
-    "sglang.multimodal_gen.runtime.layers.quantization.configs.convrot_int8_config"
-)
+_CONFIG_MODULE = "sglang.multimodal_gen.runtime.layers.quantization.convrot.config"
 _LOAD_JIT_KERNEL = (
-    "sglang.multimodal_gen.runtime.layers.quantization.convrot.jit._load_jit_kernel"
+    "sglang.multimodal_gen.runtime.layers.quantization.convrot.kernels._load_jit_kernel"
 )
-_LOAD_COMFY_KITCHEN = "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen._load_comfy_kitchen"
+_LOAD_COMFY_KITCHEN = "sglang.multimodal_gen.runtime.layers.quantization.convrot.kitchen_linear._load_comfy_kitchen"
 
 QWEN_IMAGE_IGNORED_LAYERS = ["img_mod", "txt_mod", "txt_mlp.net.2"]
 
@@ -592,8 +590,8 @@ def test_auto_logs_why_the_jit_backend_is_unavailable(caplog):
     with auto backend, not only when jit is requested explicitly."""
     import logging
 
-    from sglang.multimodal_gen.runtime.layers.quantization.configs import (
-        convrot_int8_config,
+    from sglang.multimodal_gen.runtime.layers.quantization.convrot import (
+        config as convrot_int8_config,
     )
 
     convrot_int8_config._log_jit_fallback.cache_clear()
@@ -602,8 +600,7 @@ def test_auto_logs_why_the_jit_backend_is_unavailable(caplog):
     )
     with (
         patch(
-            "sglang.multimodal_gen.runtime.layers.quantization.convrot.jit."
-            "jit_convrot_unavailable_reason",
+            "sglang.multimodal_gen.runtime.layers.quantization.convrot.kernels.jit_convrot_unavailable_reason",
             return_value=reason,
         ),
         patch(_COMFY_AVAILABLE, return_value=True),
@@ -666,9 +663,9 @@ def test_every_no_kernel_branch_raises_instead_of_falling_back():
 
 
 def test_convrot_int8_name_and_removed_alias():
-    assert "convrot_int8" in QUANTIZATION_METHODS
-    assert "kitchen_int8" not in QUANTIZATION_METHODS
+    assert "convrot_int8" in cli_choices()
+    assert "kitchen_int8" not in cli_choices()
     with pytest.raises(ValueError, match="Invalid quantization method: kitchen_int8"):
-        get_quantization_config("kitchen_int8")
-    assert get_quantization_config("convrot_int8") is ConvRotInt8Config
+        config_type("kitchen_int8")
+    assert config_type("convrot_int8") is ConvRotInt8Config
     assert ConvRotInt8Config.get_name() == "convrot_int8"

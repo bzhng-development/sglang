@@ -9,8 +9,8 @@ from humming.utils.weight import dequantize_weight
 
 from sglang.srt.layers.moe import MoeRunnerConfig
 from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
-from sglang.srt.layers.quantization.humming import (
-    HummingLayerQuantizationConfig,
+from sglang.srt.layers.quantization.humming.config import HummingLayerQuantizationConfig
+from sglang.srt.layers.quantization.humming.methods import (
     HummingLinearMethod,
     HummingMoEMethod,
 )

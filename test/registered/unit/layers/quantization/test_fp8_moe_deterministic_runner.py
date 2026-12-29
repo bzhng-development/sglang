@@ -10,7 +10,7 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest import mock
 
-from sglang.srt.layers.quantization import fp8 as fp8_module
+from sglang.srt.layers.quantization.fp8 import moe_weights as fp8_module
 from sglang.test.ci.ci_register import register_amd_ci
 from sglang.test.test_utils import CustomTestCase
 

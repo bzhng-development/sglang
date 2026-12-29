@@ -16,13 +16,13 @@ from sglang.srt.environ import envs
 from sglang.srt.layers import dp_attention
 from sglang.srt.layers.moe.moe_runner.flashinfer_cutedsl import use_cutedsl_moe_swap_ab
 from sglang.srt.layers.moe.utils import MoeA2ABackend, resolve_moe_runner_backend
-from sglang.srt.layers.quantization.fp4_utils import get_fp4_gemm_runner_backend
-from sglang.srt.layers.quantization.fp8_utils import get_fp8_gemm_runner_backend
-from sglang.srt.layers.quantization.registry import config_type
-from sglang.srt.layers.quantization.unquant import (
+from sglang.srt.layers.quantization.dense.bf16 import get_bf16_gemm_backend
+from sglang.srt.layers.quantization.dense.moe import (
     aiter_unquantized_moe_preshuffle_enabled,
-    get_bf16_gemm_backend,
 )
+from sglang.srt.layers.quantization.ops.fp4_dispatch import get_fp4_gemm_runner_backend
+from sglang.srt.layers.quantization.ops.fp8_dispatch import get_fp8_gemm_runner_backend
+from sglang.srt.layers.quantization.registry import config_type
 from sglang.srt.model_loader.loader import (
     BaseModelLoader,
     DefaultModelLoader,
@@ -133,7 +133,7 @@ def _quant_files_hash(model_config: ModelConfig, quant_method: str) -> str:
 
     A ModelOpt checkpoint keeps its per-layer recipe in hf_quant_config.json, which
     hf_config.quantization_config does not hold. The names are the ones the loader
-    looks for (ModelConfig and get_quant_config): that file, and files ending in one
+    looks for: that file, and files ending in one
     of the method's own config filenames. A file the loader then does not read still
     counts, which can refuse a pair and never matches one. A checkpoint that is not
     a local directory has none here.
@@ -322,9 +322,7 @@ _SNAPSHOT_MODEL_CLASSES = frozenset({"sglang.srt.models.qwen3.Qwen3ForCausalLM"}
 # files that LoadSpec.checkpoint_id and weight_files name, unchanged. Every other
 # format loads weights that are not those files (DUMMY, REMOTE, REMOTE_INSTANCE,
 # RDMA), transforms them while loading (BITSANDBYTES, GGUF, FLASH_RL), reads
-# other files (SHARDED_STATE, PRESHARDED) or keeps them off the device (LAYERED).
-# NPCACHE reads a numpy copy under download_dir whose freshness checkpoint_id
-# does not cover.
+# other files (SHARDED_STATE, PRESHARDED).
 _SNAPSHOT_CHECKPOINT_FORMATS = frozenset(
     {
         LoadFormat.AUTO,
@@ -422,10 +420,4 @@ def require_checkpoint_loader(
         raise ValueError(
             f"Cannot publish a snapshot from {type(loader).__name__} "
             f"(load format {load_format!s}). A direct checkpoint load is required."
-        )
-    if model_config is not None and getattr(model_config, "modelopt_quant", None):
-        raise ValueError(
-            "Cannot publish a snapshot from a ModelOpt quantization load "
-            f"(modelopt_quant={model_config.modelopt_quant!r}). "
-            "A direct checkpoint load is required."
         )
