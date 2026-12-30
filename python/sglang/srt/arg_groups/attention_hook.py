@@ -958,6 +958,10 @@ def handle_deterministic_inference(server_args: Any):
     )
 
     cfg = resolving_view(server_args)
+    if cfg.rl_on_policy_fp32_logprobs and cfg.rl_on_policy_target != "megatron":
+        raise ValueError(
+            "--rl-on-policy-fp32-logprobs requires --rl-on-policy-target megatron"
+        )
     if cfg.rl_on_policy_target is not None:
         logger.warning("Enable deterministic inference because of rl_on_policy_target.")
         declare_resolution(

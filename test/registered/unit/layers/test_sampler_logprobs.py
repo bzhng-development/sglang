@@ -25,6 +25,7 @@ def _make_sampler(
     s.tp_sync_group = None
     s.cp_sync_group = None
     s.rl_on_policy_target = rl_on_policy_target
+    s.rl_on_policy_fp32_logprobs = False
     s.enable_deterministic = enable_deterministic
     s.use_log_softmax_logprob = rl_on_policy_target is not None
     s.use_ascend_backend = False
@@ -201,6 +202,26 @@ class TestSamplerLogprobs(unittest.TestCase):
         self.assertTrue(
             torch.equal(out.next_token_logprobs, expected_bf16[torch.arange(2), tokens])
         )
+
+    def test_megatron_logprob_precision(self):
+        logits = torch.tensor([[2.009, -0.003, 1.99], [0.002, 0.988, 0.999]])
+        info = _make_sampling_info(2, temperature=1.85)
+        sampler = _make_sampler(
+            enable_deterministic=True, rl_on_policy_target="megatron"
+        )
+        for dtype in (torch.float32, torch.bfloat16):
+            sampler.rl_on_policy_fp32_logprobs = dtype == torch.float32
+            out = LogitsProcessorOutput(next_token_logits=logits.clone())
+            expected = (logits / info.temperatures).to(dtype).log_softmax(-1)
+            with mock.patch.object(
+                Sampler, "_sample_from_logprobs", return_value=torch.tensor([0, 2])
+            ) as draw:
+                sampler.forward(out, info, True, [0, 0], [[], []], torch.arange(2))
+            self.assertTrue(torch.equal(draw.call_args.args[0], expected))
+            self.assertEqual(out.next_token_logprobs.dtype, dtype)
+            self.assertTrue(
+                torch.equal(out.next_token_logprobs, expected[[0, 1], [0, 2]])
+            )
 
     def test_return_original_logprob_returns_unscaled_log_softmax(self):
         gen = torch.Generator().manual_seed(19)

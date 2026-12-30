@@ -136,6 +136,9 @@ class Sampler(nn.Module):
                 self.cp_sync_group = get_parallel().attn_cp_group.device_group
 
         self.rl_on_policy_target = get_exec().deterministic.rl_on_policy_target
+        self.rl_on_policy_fp32_logprobs = (
+            get_exec().deterministic.rl_on_policy_fp32_logprobs
+        )
         # In RL on-policy mode, deterministic inference is automatically enabled.
         self.enable_deterministic = (
             get_exec().deterministic.enable_deterministic_inference
@@ -242,7 +245,7 @@ class Sampler(nn.Module):
             )
 
             # In RL on-policy mode, we use log_softmax to compute logprobs to match the trainer.
-            # Skip this full-vocab bfloat16 log_softmax when neither sampling nor returned
+            # Skip this full-vocab log_softmax when neither sampling nor returned
             # logprobs consume it (e.g., filtered top-k/top-p/min-p sampling with
             # return_logprob=False, original/target logprob overrides, or Ascend).
             logprobs_via_logsoftmax_kernel = None
@@ -251,16 +254,16 @@ class Sampler(nn.Module):
                 and not self.use_ascend_backend
                 and (use_rl_logprob_sampling or need_returned_scaled_logprobs)
             ):
-                # Miles divides Megatron's FP32 logits before rounding for log_softmax.
+                # Match the trainer's cast order before sampling and reporting probabilities.
                 unscaled = (
                     logits.float()
                     if self.rl_on_policy_target == "megatron"
                     else logits.bfloat16()
                 )
-                logits_div_temperature = unscaled.div(
-                    sampling_info.temperatures
-                ).bfloat16()
+                logits_div_temperature = unscaled.div(sampling_info.temperatures)
                 del unscaled
+                if not self.rl_on_policy_fp32_logprobs:
+                    logits_div_temperature = logits_div_temperature.bfloat16()
                 logprobs_via_logsoftmax_kernel = torch.log_softmax(
                     logits_div_temperature, dim=-1
                 )

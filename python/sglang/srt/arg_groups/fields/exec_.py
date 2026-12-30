@@ -1443,3 +1443,7 @@ class ExecDeterministic(msgspec.Struct):
             choices=RL_ON_POLICY_TARGET_CHOICES,
         ),
     ] = None
+    rl_on_policy_fp32_logprobs: A[
+        bool,
+        "Use FP32 temperature scaling and log-softmax for Megatron on-policy sampling.",
+    ] = False
