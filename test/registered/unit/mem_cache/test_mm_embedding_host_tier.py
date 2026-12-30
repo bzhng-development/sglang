@@ -78,6 +78,9 @@ def test_spill_leaves_the_device_lru_unchanged_and_copies_bitwise():
     for key, e in embs:
         if key in on.host_tier.index:
             assert torch.equal(_ring_copy(on.host_tier, key), _bytes(e.embedding))
+    on.clear()
+    assert not on.mm_cache
+    assert not on.host_tier.index
 
 
 @cuda

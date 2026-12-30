@@ -210,6 +210,9 @@ class MultiModalStaticCache(MultimodalCache):
     def clear(self):
         self.mm_cache.clear()
         self.current_size = 0
+        if self.host_tier is not None:
+            self.host_tier.index.clear()
+            self.host_tier.head = 0
 
     def __len__(self):
         return len(self.mm_cache)

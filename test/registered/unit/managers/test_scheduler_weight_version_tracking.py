@@ -34,6 +34,7 @@ from sglang.srt.mem_cache.kv_weight_version_tracker import (
     KvWeightVersionRecord,
     KvWeightVersionTracker,
 )
+from sglang.srt.mem_cache.multimodal_cache import EmbeddingResult, MultiModalStaticCache
 from sglang.srt.model_executor.forward_mode import CaptureHiddenMode, ForwardMode
 from sglang.srt.model_executor.model_runner_components.weight_updater import (
     WeightUpdater,
@@ -372,6 +373,19 @@ class TestWeightUpdateSession(_WeightUpdaterManagerTestBase):
             weights
         )
         draft.weight_updater.receive_weights_from_distributed.assert_not_called()
+
+    def test_only_target_updates_invalidate_image_embeddings(self):
+        for selector in ("draft", "target", "all"):
+            with self.subTest(selector=selector):
+                manager = self._manager(_runner(), _runner())
+                manager._session = _WeightUpdateSession(selector=selector)
+                cache = MultiModalStaticCache(max_size=128)
+                entry = EmbeddingResult(embedding=torch.ones(4))
+                self.assertTrue(cache.set("screen", entry))
+                with patch("sglang.srt.managers.mm_schedule.embedding_cache", cache):
+                    result = manager.end_weight_update(EndWeightUpdateReqInput())
+                self.assertTrue(result.success)
+                self.assertEqual(cache.has("screen"), selector == "draft")
 
     def test_end_runs_post_load_on_both_when_load_was_bypassed(self):
         """A P2P/RDMA session never calls load_weights, so end must run post_load_weights."""

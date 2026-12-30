@@ -60,7 +60,10 @@ from sglang.srt.managers.io_struct import (
     UpdateWeightsFromTensorReqInput,
     UpdateWeightsFromTensorReqOutput,
 )
-from sglang.srt.managers.mm_schedule import drop_held_video_tails
+from sglang.srt.managers.mm_schedule import (
+    clear_mm_embedding_cache,
+    drop_held_video_tails,
+)
 from sglang.srt.managers.scheduler_components.request_list import (
     PD_KINDS,
     ListKind,
@@ -466,6 +469,9 @@ class SchedulerWeightUpdaterManager:
             error = runner.weight_updater.end_weight_update(run_post_load=run_post_load)
             if error is not None:
                 errors.append(f"{role}: {error}")
+        # Direct writes can bypass the per-bucket cache flush.
+        if self._session.selector != "draft":
+            clear_mm_embedding_cache()
         self._session = None
         # Session writes (tensor, distributed, plugin) all land before this point.
         self._refresh_draft_weight_copies()
