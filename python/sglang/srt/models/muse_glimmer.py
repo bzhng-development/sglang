@@ -778,6 +778,7 @@ class MuseGlimmerVisionMLP(nn.Module):
         config,
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
+        replicate: bool = False,
     ):
         super().__init__()
         self.fc1 = ColumnParallelLinear(
@@ -785,6 +786,7 @@ class MuseGlimmerVisionMLP(nn.Module):
             config.intermediate_size,
             bias=True,
             quant_config=quant_config,
+            parallel_group="replicated" if replicate else None,
             prefix=add_prefix("fc1", prefix),
         )
         self.fc2 = RowParallelLinear(
@@ -792,6 +794,7 @@ class MuseGlimmerVisionMLP(nn.Module):
             config.hidden_size,
             bias=True,
             quant_config=quant_config,
+            parallel_group="replicated" if replicate else None,
             prefix=add_prefix("fc2", prefix),
         )
         self.act = ACT2FN[config.hidden_act]
@@ -842,6 +845,7 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         config,
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
+        replicate: bool = False,
     ):
         super().__init__()
         self.norm1 = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
@@ -852,6 +856,7 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
             head_dim=config.head_dim,
             projection_size=config.num_attention_heads * config.head_dim,
             use_qkv_parallel=True,
+            use_data_parallel=replicate,
             qkv_bias=True,
             proj_bias=True,
             flatten_batch=True,
@@ -859,7 +864,10 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
             prefix=add_prefix("attn", prefix),
         )
         self.mlp = MuseGlimmerVisionMLP(
-            config, quant_config=quant_config, prefix=add_prefix("mlp", prefix)
+            config,
+            quant_config=quant_config,
+            prefix=add_prefix("mlp", prefix),
+            replicate=replicate,
         )
 
     def forward(
@@ -936,6 +944,7 @@ class MuseGlimmerVisionModel(nn.Module):
                     config,
                     quant_config=quant_config,
                     prefix=add_prefix(f"layers.{i}", prefix),
+                    replicate=use_megatron_vision,
                 )
                 for i in range(config.num_hidden_layers)
             ]
@@ -993,11 +1002,7 @@ class MuseGlimmerVisionModel(nn.Module):
     ) -> torch.Tensor:
         pixel_values = pixel_values.to(device=self.device, dtype=self.dtype)
         hidden_states = self.patch_embedder(pixel_values, grid_thw)
-        megatron = (
-            self.use_megatron_vision
-            and _use_megatron_bf16_parity(hidden_states)
-            and get_parallel().tp_size == 1
-        )
+        megatron = self.use_megatron_vision and _use_megatron_bf16_parity(hidden_states)
         hidden_states = (
             _megatron_vision_norm(hidden_states, self.ln_pre)
             if megatron
@@ -1077,6 +1082,7 @@ class MuseGlimmerVisionAdapter(nn.Module):
         config,
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
+        replicate: bool = False,
     ):
         super().__init__()
         sharded_size = config.padded_projector_hidden_size
@@ -1085,6 +1091,7 @@ class MuseGlimmerVisionAdapter(nn.Module):
             sharded_size,
             bias=False,
             quant_config=quant_config,
+            parallel_group="replicated" if replicate else None,
             prefix=add_prefix("fc1", prefix),
         )
         self.fc2 = RowParallelLinear(
@@ -1092,6 +1099,7 @@ class MuseGlimmerVisionAdapter(nn.Module):
             config.projector_hidden_size,
             bias=False,
             quant_config=quant_config,
+            parallel_group="replicated" if replicate else None,
             prefix=add_prefix("fc2", prefix),
         )
         self.act = ACT2FN[config.projector_hidden_act]
@@ -1312,6 +1320,7 @@ class MuseGlimmerForConditionalGeneration(MuseGlimmerForCausalLM):
                 "MuseGlimmerForConditionalGeneration needs a vision_config; a checkpoint "
                 "with no vision tower should declare MuseGlimmerForCausalLM instead."
             )
+        # Megatron replicates the vision tower and adapter across decoder TP ranks.
         self.vision_tower = MuseGlimmerVisionModel(
             config.vision_config,
             quant_config=quant_config,
@@ -1322,6 +1331,7 @@ class MuseGlimmerForConditionalGeneration(MuseGlimmerForCausalLM):
             config,
             quant_config=quant_config,
             prefix=add_prefix("vision_adapter", prefix),
+            replicate=self.model.use_glimmer_15_norms,
         )
         self.vision_projection = ReplicatedLinear(
             config.projector_hidden_size,
