@@ -26,13 +26,18 @@ from transformers.vision_utils import (
     get_vision_window_index,
 )
 
+from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
+from sglang.srt.batch_invariant_ops.batch_invariant_ops import (
+    _matmul_persistent_triton,
+    mean_dim,
+)
 from sglang.srt.layers.activation import SiluAndMul
 from sglang.srt.layers.attention.vision import (
     VisionAttention,
     VisionAttentionMetadata,
     prepare_vision_attention_metadata,
 )
-from sglang.srt.layers.layernorm import RMSNorm
+from sglang.srt.layers.layernorm import GemmaRMSNorm, RMSNorm
 from sglang.srt.layers.linear import (
     ColumnParallelLinear,
     MergedColumnParallelLinear,
@@ -45,6 +50,10 @@ from sglang.srt.layers.qk_norm import apply_qk_norm
 from sglang.srt.layers.quantization.base_config import QuantizationConfig
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope
+from sglang.srt.layers.rotary_embedding.utils import (
+    apply_rotary_emb,
+    apply_rotary_pos_emb_native_eager,
+)
 from sglang.srt.layers.utils.common import add_prefix
 from sglang.srt.layers.vocab_parallel_embedding import (
     ParallelLMHead,
@@ -63,7 +72,12 @@ from sglang.srt.model_loader.weight_utils import (
     maybe_remap_kv_scale_name,
 )
 from sglang.srt.models.utils import permute_inv
-from sglang.srt.runtime_context import get_parallel, should_skip_vision_tower
+from sglang.srt.runtime_context import (
+    get_exec,
+    get_parallel,
+    publish_role,
+    should_skip_vision_tower,
+)
 from sglang.srt.utils import is_cpu, is_cuda
 
 _is_cuda = is_cuda()
@@ -119,6 +133,123 @@ _VENDOR_TO_SGLANG = WeightsMapper(
 
 def _vendor_weight_name(name: str) -> str:
     return _VENDOR_TO_SGLANG.apply_list([name])[0]
+
+
+def _use_glimmer_15_norms(config, quant_config: QuantizationConfig | None) -> bool:
+    # Select the checkpoint offset convention at load time, before BI is enabled.
+    return (
+        config.is_glimmer_1_5
+        and quant_config is None
+        and _is_cuda
+        and torch.get_default_dtype() == torch.bfloat16
+        and publish_role() is not None
+        and get_exec().deterministic.rl_on_policy_target == "megatron"
+    )
+
+
+def _use_megatron_bf16_parity(x: torch.Tensor) -> bool:
+    return (
+        x.is_cuda
+        and x.dtype == torch.bfloat16
+        and is_batch_invariant_mode_enabled()
+        and publish_role() is not None
+        and get_exec().deterministic.rl_on_policy_target == "megatron"
+    )
+
+
+def _bi_rms_norm(
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    eps: float,
+    *,
+    add_one: bool,
+) -> torch.Tensor:
+    fp = x.float()
+    squared = mean_dim(fp * fp, dim=-1, keepdim=True)
+    scale = (1.0 + weight.float()) if add_one else weight.float()
+    return ((fp * torch.rsqrt(squared + eps)) * scale).to(x.dtype)
+
+
+class _MuseGlimmerOffsetRMSNorm(GemmaRMSNorm):
+    """GemmaRMSNorm using FP32 batch-invariant mean_dim for Glimmer 1.5 Megatron BF16."""
+
+    def forward_cuda(
+        self,
+        x: torch.Tensor,
+        residual: torch.Tensor | None = None,
+        post_residual_addition: torch.Tensor | None = None,
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        if residual is None and _use_megatron_bf16_parity(x):
+            if x.numel() == 0:
+                return x
+            return _bi_rms_norm(
+                x, self.weight.data, self.variance_epsilon, add_one=True
+            )
+        return super().forward_cuda(x, residual, post_residual_addition)
+
+
+class _MuseGlimmerRMSNorm(RMSNorm):
+    """RMSNorm using FP32 batch-invariant mean_dim for Glimmer 1.5 Megatron BF16."""
+
+    def forward_cuda(
+        self,
+        x: torch.Tensor,
+        residual: torch.Tensor | None = None,
+        post_residual_addition: torch.Tensor | None = None,
+        quant_linear: nn.Module | None = None,
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        if (
+            residual is None
+            and quant_linear is None
+            and not self.cast_x_before_out_mul
+            and self.variance_size_override is None
+            and self.override_orig_dtype is None
+            and _use_megatron_bf16_parity(x)
+        ):
+            if x.numel() == 0:
+                return x
+            return _bi_rms_norm(
+                x, self.weight.data, self.variance_epsilon, add_one=False
+            )
+        return super().forward_cuda(x, residual, post_residual_addition, quant_linear)
+
+
+class _MuseGlimmerUnweightedRMSNorm(RMSNorm):
+    """Affine-free RMSNorm using ATen's native fused kernel in Megatron BF16 BI mode."""
+
+    def forward_cuda(
+        self,
+        x: torch.Tensor,
+        residual: torch.Tensor | None = None,
+        post_residual_addition: torch.Tensor | None = None,
+        quant_linear: nn.Module | None = None,
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        if (
+            residual is None
+            and quant_linear is None
+            and not self.has_weight
+            and self.variance_size_override is None
+            and _use_megatron_bf16_parity(x)
+        ):
+            if x.numel() == 0:
+                return x
+            if not x.is_contiguous():
+                x = x.contiguous()
+            return torch.ops.aten._fused_rms_norm.default(
+                x, (x.shape[-1],), None, self.variance_epsilon
+            )[0]
+        return super().forward_cuda(x, residual, post_residual_addition, quant_linear)
+
+
+def _megatron_rotary_factors(
+    positions: torch.Tensor, head_dim: int, base: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    # Megatron builds inverse frequencies on device. CPU rounding changes BF16
+    # rotations even before the first sliding window fills.
+    dims = torch.arange(0, head_dim, 2, dtype=torch.float32, device=positions.device)
+    inv_freq = 1.0 / (base ** (dims / head_dim))
+    freqs = torch.outer(positions.flatten().float(), inv_freq)
+    return freqs.cos(), freqs.sin()
 
 
 def get_attention_sliding_window_size(config) -> int:
@@ -257,8 +388,13 @@ class MuseGlimmerAttention(nn.Module):
                 prefix=add_prefix("output_gate_proj", prefix),
             )
 
+        qk_norm_cls = (
+            _MuseGlimmerUnweightedRMSNorm
+            if _use_glimmer_15_norms(config, quant_config)
+            else RMSNorm
+        )
         self.qk_norm = (
-            RMSNorm(
+            qk_norm_cls(
                 hidden_size=self.head_dim,
                 eps=config.rms_norm_eps,
                 has_weight=False,
@@ -298,6 +434,7 @@ class MuseGlimmerAttention(nn.Module):
         positions: torch.Tensor,
         hidden_states: torch.Tensor,
         forward_batch: ForwardBatch,
+        rotary_factors: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         if self.unfused_qkv:
             q, _ = self.q_proj(hidden_states)
@@ -321,7 +458,17 @@ class MuseGlimmerAttention(nn.Module):
             q = q * self.query_scale
 
         if self.rotary_emb is not None:
-            q, k = self.rotary_emb(positions, q, k)
+            if rotary_factors is not None:
+                cos, sin = rotary_factors
+                neox = self.rotary_emb.is_neox_style
+                q = apply_rotary_emb(
+                    q.view(-1, self.num_heads, self.head_dim), cos, sin, neox
+                ).view_as(q)
+                k = apply_rotary_emb(
+                    k.view(-1, self.num_kv_heads, self.head_dim), cos, sin, neox
+                ).view_as(k)
+            else:
+                q, k = self.rotary_emb(positions, q, k)
 
         attn_out = self.attn(q, k, v, forward_batch)
 
@@ -345,31 +492,40 @@ class MuseGlimmerDecoderLayer(nn.Module):
         prefix: str = "",
     ):
         super().__init__()
-        self.input_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        # Keep the offset in checkpoint precision. Add one in FP32 during normalization.
+        norm_cls = (
+            _MuseGlimmerOffsetRMSNorm
+            if _use_glimmer_15_norms(config, quant_config)
+            else RMSNorm
+        )
+        self.input_layernorm = norm_cls(config.hidden_size, eps=config.rms_norm_eps)
         self.self_attn = MuseGlimmerAttention(
             config,
             layer_id,
             quant_config=quant_config,
             prefix=add_prefix("self_attn", prefix),
         )
-        self.post_attn_norm = RMSNorm(config.hidden_size, eps=config.post_norm_eps)
-        self.post_attention_layernorm = RMSNorm(
+        self.post_attn_norm = norm_cls(config.hidden_size, eps=config.post_norm_eps)
+        self.post_attention_layernorm = norm_cls(
             config.hidden_size, eps=config.rms_norm_eps
         )
         self.mlp = MuseGlimmerMLP(
             config, quant_config=quant_config, prefix=add_prefix("mlp", prefix)
         )
-        self.post_ffn_norm = RMSNorm(config.hidden_size, eps=config.post_norm_eps)
+        self.post_ffn_norm = norm_cls(config.hidden_size, eps=config.post_norm_eps)
 
     def forward(
         self,
         positions: torch.Tensor,
         hidden_states: torch.Tensor,
         forward_batch: ForwardBatch,
+        rotary_factors: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         residual = hidden_states
         hidden_states = self.input_layernorm(hidden_states)
-        hidden_states = self.self_attn(positions, hidden_states, forward_batch)
+        hidden_states = self.self_attn(
+            positions, hidden_states, forward_batch, rotary_factors
+        )
         hidden_states = residual + self.post_attn_norm(hidden_states)
 
         residual = hidden_states
@@ -404,8 +560,14 @@ class MuseGlimmerModel(nn.Module):
             quant_config=quant_config,
             prefix=add_prefix("embed_tokens", prefix),
         )
+        self.use_glimmer_15_norms = _use_glimmer_15_norms(config, quant_config)
+        embed_norm_cls = (
+            _MuseGlimmerUnweightedRMSNorm if self.use_glimmer_15_norms else RMSNorm
+        )
         self.embed_norm = (
-            RMSNorm(config.hidden_size, eps=config.rms_norm_eps, has_weight=False)
+            embed_norm_cls(
+                config.hidden_size, eps=config.rms_norm_eps, has_weight=False
+            )
             if config.normalize_tok_embeddings
             else None
         )
@@ -421,7 +583,8 @@ class MuseGlimmerModel(nn.Module):
             ]
         )
         # Reference MuseGlimmerFinalRMSNorm: weight is the scale, not an offset.
-        self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        final_norm_cls = _MuseGlimmerRMSNorm if self.use_glimmer_15_norms else RMSNorm
+        self.norm = final_norm_cls(config.hidden_size, eps=config.rms_norm_eps)
 
         self.layers_to_capture: List[int] = []
         self.normalize_before_scatter = (
@@ -447,11 +610,19 @@ class MuseGlimmerModel(nn.Module):
         if self.embed_norm is not None and not embeddings_normalized:
             hidden_states = self.embed_norm(hidden_states)
 
+        rotary_factors = None
+        if self.use_glimmer_15_norms and _use_megatron_bf16_parity(hidden_states):
+            rotary_factors = _megatron_rotary_factors(
+                positions, self.config.head_dim, self.config.rope_theta
+            )
+
         aux_hidden_states = []
         for i, layer in enumerate(self.layers):
             if i in self.layers_to_capture:
                 aux_hidden_states.append(hidden_states)
-            hidden_states = layer(positions, hidden_states, forward_batch)
+            hidden_states = layer(
+                positions, hidden_states, forward_batch, rotary_factors
+            )
 
         hidden_states = self.norm(hidden_states)
         if aux_hidden_states:
@@ -579,9 +750,12 @@ class MuseGlimmerVisionRotaryEmbedding(nn.Module):
         )
         self.register_buffer("inv_freq", inv_freq, persistent=False)
 
-    def forward(self, position_ids: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
-        # position_ids: (total_patches, 2) laid out as (width, height).
-        freqs = position_ids.float()[:, :, None] * self.inv_freq[None, None, :]
+    def forward(
+        self, position_ids: torch.Tensor, *, megatron: bool = False
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        # Megatron casts the frequency buffer with the model before computing FP32 angles.
+        inv_freq = self.inv_freq.bfloat16() if megatron else self.inv_freq
+        freqs = position_ids.float()[:, :, None] * inv_freq[None, None, :]
         freq = torch.cat([freqs[:, 0], freqs[:, 1]], dim=-1)
         return freq.cos(), freq.sin()
 
@@ -615,6 +789,39 @@ class MuseGlimmerVisionMLP(nn.Module):
         x = self.act(x)
         x, _ = self.fc2(x)
         return x
+
+
+def _megatron_vision_norm(x: torch.Tensor, norm: nn.LayerNorm) -> torch.Tensor:
+    # Match the trainer's reduction order on the BF16 vision path.
+    try:
+        from transformer_engine.common import load_framework_extension
+
+        load_framework_extension("torch")
+        import transformer_engine_torch as tex
+    except ImportError as exc:
+        raise ImportError(
+            "Glimmer 1.5 TP1 BF16 Megatron image rollouts require the trainer's "
+            "Transformer Engine PyTorch extension (tested with 2.22.0)."
+        ) from exc
+
+    return tex.layernorm_fwd(
+        x.contiguous(),
+        norm.weight,
+        norm.bias,
+        norm.eps,
+        None,
+        None,
+        tex.DType.kBFloat16,
+        0,
+        False,
+    )[0]
+
+
+def _megatron_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
+    # Add bias to the FP32 accumulator before rounding to BF16.
+    return _matmul_persistent_triton(
+        x, layer.weight.t(), out_dtype=torch.float32, bias=layer.bias
+    ).to(x.dtype)
 
 
 class MuseGlimmerVisionEncoderLayer(nn.Module):
@@ -658,6 +865,32 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         )
         return hidden_states + self.mlp(self.norm2(hidden_states))
 
+    def forward_megatron(
+        self,
+        x: torch.Tensor,
+        lengths: list[int],
+        cos: torch.Tensor,
+        sin: torch.Tensor,
+    ) -> torch.Tensor:
+        normed = _megatron_vision_norm(x, self.norm1)
+        qkv = _megatron_vision_linear(normed, self.attn.qkv_proj)
+        head_dim = self.attn.head_size
+        q, k, v = qkv.view(len(x), 3, -1, head_dim).unbind(1)
+        q, k = apply_rotary_pos_emb_native_eager(q, k, cos, sin)
+
+        # The trainer rounds attention scores before the FP32 softmax.
+        outputs = []
+        for qi, ki, vi in zip(q.split(lengths), k.split(lengths), v.split(lengths)):
+            qi, ki, vi = (t.transpose(0, 1).unsqueeze(0) for t in (qi, ki, vi))
+            scores = (qi @ ki.transpose(-1, -2)) * (head_dim**-0.5)
+            probs = scores.softmax(dim=-1, dtype=torch.float32).to(x.dtype)
+            outputs.append((probs @ vi).squeeze(0).transpose(0, 1))
+        context = torch.cat(outputs).reshape(len(x), -1)
+        x = x + _megatron_vision_linear(context, self.attn.proj)
+        normed = _megatron_vision_norm(x, self.norm2)
+        up = _megatron_vision_linear(normed, self.mlp.fc1)
+        return x + _megatron_vision_linear(nn.functional.gelu(up), self.mlp.fc2)
+
 
 class MuseGlimmerVisionModel(nn.Module):
     def __init__(
@@ -665,9 +898,11 @@ class MuseGlimmerVisionModel(nn.Module):
         config,
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
+        use_megatron_vision: bool = False,
     ):
         super().__init__()
         self.config = config
+        self.use_megatron_vision = use_megatron_vision
         self.merge_size = config.merge_size
         self.patch_size = config.patch_size
         # Square position grid; the window is the full extent of that grid.
@@ -746,7 +981,16 @@ class MuseGlimmerVisionModel(nn.Module):
     ) -> torch.Tensor:
         pixel_values = pixel_values.to(device=self.device, dtype=self.dtype)
         hidden_states = self.patch_embedder(pixel_values, grid_thw)
-        hidden_states = self.ln_pre(hidden_states)
+        megatron = (
+            self.use_megatron_vision
+            and _use_megatron_bf16_parity(hidden_states)
+            and get_parallel().tp_size == 1
+        )
+        hidden_states = (
+            _megatron_vision_norm(hidden_states, self.ln_pre)
+            if megatron
+            else self.ln_pre(hidden_states)
+        )
 
         cu_seqlens = get_vision_cu_seqlens(grid_thw).to(self.device)
         window_index, cu_window_seqlens = get_vision_window_index(
@@ -763,7 +1007,22 @@ class MuseGlimmerVisionModel(nn.Module):
         position_ids = (position_ids.flip(-1) + 1).to(self.device)
 
         hidden_states = hidden_states[window_index]
-        cos, sin = self.rotary_emb(position_ids[window_index])
+        cos, sin = self.rotary_emb(position_ids[window_index], megatron=megatron)
+        if megatron:
+            lengths = {
+                "full_attention": cu_seqlens.diff().tolist(),
+                "window_attention": cu_window_seqlens.diff().tolist(),
+            }
+            cos, sin = cos.repeat(1, 2), sin.repeat(1, 2)
+            for layer, kind in zip(self.layers, self.attention_types, strict=True):
+                hidden_states = layer.forward_megatron(
+                    hidden_states, lengths[kind], cos, sin
+                )
+            hidden_states = _megatron_vision_norm(
+                hidden_states[permute_inv(window_index)], self.ln_post
+            )
+            return self.pixel_shuffle(hidden_states, grid_thw)
+
         position_embeddings = (
             cos.to(self.dtype),
             sin.to(self.dtype),
@@ -964,9 +1223,10 @@ class MuseGlimmerForCausalLM(nn.Module):
             if self.checkpoint_uses_vendor_names:
                 name = _vendor_weight_name(name)
 
-            # Fold the reference's +1; model.norm is exempt.
-            if not self.checkpoint_norms_are_absolute and name.endswith(
-                _OFFSET_NORM_SUFFIXES
+            if (
+                not self.model.use_glimmer_15_norms
+                and not self.checkpoint_norms_are_absolute
+                and name.endswith(_OFFSET_NORM_SUFFIXES)
             ):
                 loaded_weight = loaded_weight + 1.0
 
@@ -1036,6 +1296,7 @@ class MuseGlimmerForConditionalGeneration(MuseGlimmerForCausalLM):
             config.vision_config,
             quant_config=quant_config,
             prefix=add_prefix("vision_tower", prefix),
+            use_megatron_vision=self.model.use_glimmer_15_norms,
         )
         self.vision_adapter = MuseGlimmerVisionAdapter(
             config,
