@@ -1340,7 +1340,12 @@ class MuseGlimmerForConditionalGeneration(MuseGlimmerForCausalLM):
             quant_config=quant_config,
             prefix=add_prefix("vision_projection", prefix),
         )
-        self.perception_emb_norm = RMSNorm(
+        norm_cls = (
+            _MuseGlimmerUnweightedRMSNorm
+            if self.model.use_glimmer_15_norms
+            else RMSNorm
+        )
+        self.perception_emb_norm = norm_cls(
             config.hidden_size, eps=config.rms_norm_eps, has_weight=False
         )
 
