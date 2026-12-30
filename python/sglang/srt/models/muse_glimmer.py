@@ -74,6 +74,7 @@ from sglang.srt.model_loader.weight_utils import (
 from sglang.srt.models.utils import permute_inv
 from sglang.srt.runtime_context import (
     get_exec,
+    get_lora,
     get_parallel,
     publish_role,
     should_skip_vision_tower,
@@ -380,13 +381,23 @@ class MuseGlimmerAttention(nn.Module):
             prefix=add_prefix("o_proj", prefix),
         )
         if self.use_output_gate:
-            self.output_gate_proj = ColumnParallelLinear(
+            # LoRA distinguishes self_attn.gate_proj from the packed MLP gate.
+            self.use_lora_gate = (
+                config.is_glimmer_1_5
+                and quant_config is None
+                and get_lora().enable_lora
+            )
+            gate = ColumnParallelLinear(
                 config.hidden_size,
                 self.total_num_heads * self.head_dim,
                 bias=False,
                 quant_config=quant_config,
                 prefix=add_prefix("output_gate_proj", prefix),
             )
+            if self.use_lora_gate:
+                self.gate_proj = gate
+            else:
+                self.output_gate_proj = gate
 
         qk_norm_cls = (
             _MuseGlimmerUnweightedRMSNorm
@@ -473,7 +484,8 @@ class MuseGlimmerAttention(nn.Module):
         attn_out = self.attn(q, k, v, forward_batch)
 
         if self.use_output_gate:
-            gate, _ = self.output_gate_proj(hidden_states)
+            projection = self.gate_proj if self.use_lora_gate else self.output_gate_proj
+            gate, _ = projection(hidden_states)
             if _is_cuda or _is_cpu:
                 attn_out = fused_sigmoid_mul(attn_out, gate, inplace=True)
             else:
@@ -1167,6 +1179,9 @@ class MuseGlimmerForCausalLM(nn.Module):
         self.logits_processor = processor(config, logit_scale=config.output_multiplier)
         self.capture_aux_hidden_states = False
 
+    def should_apply_lora(self, module_name: str) -> bool:
+        return module_name.startswith("model.layers.")
+
     def get_attention_sliding_window_size(self):
         return get_attention_sliding_window_size(self.config)
 
@@ -1222,6 +1237,11 @@ class MuseGlimmerForCausalLM(nn.Module):
 
             if self.checkpoint_uses_vendor_names:
                 name = _vendor_weight_name(name)
+            if (
+                name.endswith(".self_attn.output_gate_proj.weight")
+                and name not in params_dict
+            ):
+                name = name.replace(".output_gate_proj.", ".gate_proj.")
 
             if (
                 not self.model.use_glimmer_15_norms
