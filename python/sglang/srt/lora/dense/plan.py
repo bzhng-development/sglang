@@ -75,6 +75,7 @@ class DensePlan:
     block_size: int = 16
     a_tiles: dict[str, int | str] = field(default_factory=_a_tiles)
     b_tiles: dict[str, int] = field(default_factory=_b_tiles)
+    direct_decode: bool = False
 
     def __post_init__(self) -> None:
         if self.block_size < 16 or self.block_size & (self.block_size - 1):
@@ -124,6 +125,7 @@ class DensePlan:
 # contribution before adding the base to preserve the Megatron rounding order.
 _BI_DEFAULT = DensePlan(overlap=Overlap.AB_DELTA)
 _BI_DECODE = DensePlan(
+    direct_decode=True,
     overlap=Overlap.AB_DELTA,
     a_tiles={**_a_tiles(), "BLOCK_SIZE_N": 16, "BLOCK_SIZE_K": 256, "num_warps": 1},
 )

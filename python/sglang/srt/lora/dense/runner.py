@@ -288,6 +288,7 @@ class DenseLoraRunner:
                     partial=partial,
                     counters=counters,
                     windowed=windowed,
+                    direct_decode=plan.direct_decode,
                 )
                 if split_k > 1 and mode == "planes":
                     return Bridge(partial, planes=split_k)

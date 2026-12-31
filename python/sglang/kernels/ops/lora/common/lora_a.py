@@ -189,6 +189,46 @@ def _grouped_lora_a_kernel(
                 tl.atomic_xchg(counter_ptr + tile, 0, sem="release", scope="gpu")
 
 
+@triton.jit
+def _dense_decode_a(
+    X,
+    W,
+    Y,
+    slots,
+    ranks,
+    M: tl.constexpr,
+    N: tl.constexpr,
+    K: tl.constexpr,
+    STACK: tl.constexpr,
+    BK: tl.constexpr,
+    UNROLL: tl.constexpr,
+):
+    # A single 16-row tile covers all tokens. Mask stores by adapter and
+    # live rank so each cell has at most one writer, even for mixed batches.
+    pid = tl.program_id(0)
+    slot = tl.program_id(1)
+    live = tl.load(ranks + slot) * STACK
+    row = tl.arange(0, 16)
+    # Repeat a real row in padding lanes, keeping the K loop unmasked.
+    src = tl.where(row < M, row, 0)
+    selected = (tl.load(slots + src) == slot) & (row < M)
+    if (pid * 16 >= live) | (tl.max(selected.to(tl.int32), 0) == 0):
+        return
+    col = pid * 16 + tl.arange(0, 16)
+    # Unroll independent loads but keep one ordered FP32 accumulator over K.
+    a = tl.zeros((16, 16), tl.float32)
+    for t in tl.range(0, K // BK, loop_unroll_factor=UNROLL):
+        k = t * BK + tl.arange(0, BK)
+        x = tl.load(X + src[:, None] * K + k[None, :])
+        w = tl.load(W + (slot * N + col[:, None]) * K + k[None, :])
+        a = tl.dot(x, tl.trans(w), a)
+    tl.store(
+        Y + row[:, None] * N + col[None, :],
+        a.to(tl.bfloat16),
+        mask=selected[:, None] & (col[None, :] < live),
+    )
+
+
 def grouped_lora_a(
     input: torch.Tensor,
     weight: torch.Tensor,
@@ -205,16 +245,58 @@ def grouped_lora_a(
     weight_div: int = 1,
     windowed: bool = False,
     place_rows: bool = False,
+    direct_decode: bool = False,
 ) -> None:
     """Write the LoRA bridge in pair order or via pair_to_row with place_rows.
 
     A 3-D output adds a slot axis. Weights use bucket // weight_div.
     lora_ranks limits rank * stack. Windowed mode reads K columns per stack
     and ignores lora_ranks.
+    direct_decode enables dense BF16 tiles on small single-route batches.
     Serial split-K requires zeroed counters. Planes mode leaves reduction to B.
     """
     num_pairs = routing.num_rows
     if num_pairs == 0:
+        return
+    if (
+        direct_decode
+        and num_pairs <= 16
+        and pair_input
+        and routing.group_ids is None
+        and weight_div == 1
+        and not windowed
+        and not place_rows
+        and pair_to_row is None
+        and lora_ranks is not None
+        and int(config.get("SPLIT_K", 1)) == 1
+        and input.dtype == weight.dtype == output.dtype == torch.bfloat16
+        and input.shape == (num_pairs, weight.shape[2])
+        and output.shape == (num_pairs, weight.shape[1])
+        and weight.shape[1] % 16 == 0
+        and weight.shape[2] % 512 == 0
+        and weight.numel() < 2**31
+        and routing.max_loras == weight.shape[0] == lora_ranks.numel()
+        and input.is_contiguous()
+        and weight.is_contiguous()
+        and output.is_contiguous()
+        and routing.token_slots.is_contiguous()
+        and lora_ranks.is_contiguous()
+    ):
+        _dense_decode_a[(weight.shape[1] // 16, weight.shape[0])](
+            input,
+            weight,
+            output,
+            routing.token_slots,
+            lora_ranks,
+            num_pairs,
+            weight.shape[1],
+            weight.shape[2],
+            stack,
+            BK=128,
+            UNROLL=4,
+            num_warps=2,
+            num_stages=3,
+        )
         return
     if place_rows and (pair_to_row is None or output.shape[-2] < input.shape[0]):
         raise ValueError(
