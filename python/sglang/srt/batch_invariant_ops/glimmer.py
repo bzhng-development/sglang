@@ -2,6 +2,8 @@
 
 import warnings
 from contextlib import contextmanager
+from dataclasses import replace
+from functools import lru_cache
 
 import torch
 
@@ -87,8 +89,49 @@ _DECODE_PROJECTIONS = {
 }
 
 
+@lru_cache(maxsize=16)
+def _down_projection_plan(device, rows):
+    # The measured FlashInfer build enumerates clusters of up to four
+    # columns. The eight-column launch shares the same single K fold.
+    import flashinfer
+
+    if getattr(flashinfer, "__version__", None) != "0.7.7":
+        return None
+    from flashinfer.gemm.batch_invariant import api
+
+    sm, family = api.part_of(device)
+    if (sm, family) != (148, "sm_103") or api.chunks_for(3328, 19968) != 1:
+        return None
+    base = api.default_config(rows, 3328, 19968, 1, "k", sm, family)
+    if (
+        base.mma_tiler_mn != (64, 32)
+        or base.cluster_shape_mn != (1, 4)
+        or base.use_2cta_instrs
+        or base.swizzle_size != 1
+    ):
+        return None
+    plan = replace(base, cluster_shape_mn=(1, 8))
+    return plan if plan.well_formed("bf16") else None
+
+
 def decode_projection(a, b):
-    """Use a workspace-free cuBLASLt launch for measured SM103 graph shapes."""
+    """Select the measured unsplit launch for short BF16 projections."""
+    if (
+        a.shape[0] in (1, 2)
+        and b.shape == (19968, 3328)
+        and a.is_cuda
+        and b.stride() == (1, 19968)
+        and a.is_contiguous()
+        and a.data_ptr() % 16 == 0
+    ):
+        # Run in eager mode too so warmup builds the same specialization
+        # and queries cluster occupancy before CUDA graph capture.
+        plan = _down_projection_plan(a.device, a.shape[0])
+        if plan is not None:
+            from flashinfer.gemm.batch_invariant.api import mm_bf16_batch_invariant
+
+            return mm_bf16_batch_invariant(a, b, config=plan)
+
     if (
         a.shape[0] not in (1, 2, 4, 8, 16)
         or tuple(b.shape) not in _DECODE_PROJECTIONS
