@@ -81,6 +81,7 @@ from sglang.srt.runtime_context import (
     should_skip_vision_tower,
 )
 from sglang.srt.utils import is_cpu, is_cuda
+from sglang.srt.utils.device import is_sm100_supported
 
 _is_cuda = is_cuda()
 _is_cpu = is_cpu()
@@ -166,6 +167,17 @@ def _bi_rms_norm(
     *,
     add_one: bool,
 ) -> torch.Tensor:
+    if (
+        x.shape[-1] == 6656
+        and x.numel() < 2**31
+        and weight.dtype == torch.bfloat16
+        and x.is_contiguous()
+        and weight.is_contiguous()
+        and is_sm100_supported()
+    ):
+        from sglang.kernels.ops.layernorm.bi_rmsnorm import bi_rmsnorm
+
+        return bi_rmsnorm(x, weight, eps, add_one=add_one)
     fp = x.float()
     squared = mean_dim(fp * fp, dim=-1, keepdim=True)
     scale = (1.0 + weight.float()) if add_one else weight.float()
