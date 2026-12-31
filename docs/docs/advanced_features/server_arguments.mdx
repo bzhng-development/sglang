@@ -429,7 +429,7 @@ The Python frontend keeps its legacy behavior for now: `--ssl-certfile` and `--s
     </tr>
         <tr>
       <td style={{padding: "9px 12px", fontWeight: 500, backgroundColor: "rgba(255,255,255,0.02)"}}>`--kv-cache-dtype-skip-layers`</td>
-      <td style={{padding: "9px 12px", backgroundColor: "rgba(255,255,255,0.05)"}}>Layers that keep the model data type in the KV cache while the other layers use `--kv-cache-dtype`. Accepts "sliding_window", or the 0-based indices of exactly the sliding-window layers of a hybrid sliding-window model. Requires `--kv-cache-dtype fp8_e4m3` and the trtllm_mha attention backend on NVIDIA Blackwell (SM100).</td>
+      <td style={{padding: "9px 12px", backgroundColor: "rgba(255,255,255,0.05)"}}>Layers that keep the model data type in the KV cache while the other layers use `--kv-cache-dtype`. Accepts "sliding_window", or the 0-based indices of exactly the sliding-window layers of a hybrid sliding-window model. Requires `--kv-cache-dtype fp8_e4m3` and the trtllm_mha attention backend on NVIDIA Blackwell (SM100), or `--kv-cache-dtype fp4_e4m3_block16` and the fa4 attention backend.</td>
       <td style={{padding: "9px 12px", backgroundColor: "rgba(255,255,255,0.02)"}}>`None`</td>
       <td style={{padding: "9px 12px", backgroundColor: "rgba(255,255,255,0.05)"}}>Type: Optional[List[str]]</td>
     </tr>

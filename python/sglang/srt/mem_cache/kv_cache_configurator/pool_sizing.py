@@ -1128,6 +1128,8 @@ class HybridSWAPoolConfigurator(MemoryPoolConfigurator):
                 * (model_config.swa_head_dim + model_config.swa_v_head_dim)
             ) // scale_block_size
         self._full_dequant_per_token = self._swa_dequant_per_token = 0
+        if self.kv_cache_dtype_str == "fp4_e4m3_block16" and swa_dtype is not None:
+            self._full_per_token = full_kv_elements // 2 + full_kv_elements // 16
         if self.kv_cache_dtype_str == "mxfp8" and mxfp8_kv_via_bf16(
             platform=get_platform()
         ):

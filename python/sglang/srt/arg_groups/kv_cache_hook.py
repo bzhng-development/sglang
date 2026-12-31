@@ -261,10 +261,14 @@ def handle_kv4_compatibility(server_args: Any) -> None:
     ):
         from sglang.srt.layers.attention.qsa.config import is_qwen_qsa
 
-        if not is_qwen_qsa(model_config_of(server_args).hf_config):
+        if is_qwen_qsa(model_config_of(server_args).hf_config):
+            return
+        # _validate_kv_cache_dtype_skip_layers checks the hybrid sliding-window case.
+        if not cfg.kv_cache_dtype_skip_layers or cfg.speculative_algorithm is not None:
             raise ValueError(
-                "--kv-cache-dtype=fp4_e4m3_block16 is only read by the compressed "
-                "QSA backend (Qwen4-Exp)."
+                "--kv-cache-dtype=fp4_e4m3_block16 is read by the compressed QSA "
+                "backend (Qwen4-Exp), or by fa4 with --kv-cache-dtype-skip-layers "
+                "sliding_window and no speculative decoding."
             )
         return
 
@@ -550,7 +554,10 @@ def handle_prefill_only_disable_kv_cache(server_args: Any) -> None:
 # Attention backends that read the KV dtype per layer, as
 # --kv-cache-dtype-skip-layers needs. A backend that reads one dtype for all
 # layers would treat the unquantized sliding-window rows as FP8.
-KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS: frozenset = frozenset({"trtllm_mha"})
+KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS: dict = {
+    "fp8_e4m3": frozenset({"trtllm_mha"}),
+    "fp4_e4m3_block16": frozenset({"fa4"}),
+}
 
 
 def _swa_shares_full_kv_geometry(model_config: Any) -> bool:
@@ -582,11 +589,14 @@ def _validate_kv_cache_dtype_skip_layers(server_args: Any) -> None:
                 f"0-based layer indices, got {entry!r}."
             )
 
-    if cfg.kv_cache_dtype != "fp8_e4m3":
-        # trtllm_mha, the only backend that supports the flag, quantizes Q and
-        # applies the k/v descales for E4M3 only.
+    # trtllm_mha quantizes Q and applies the k/v descales for E4M3 only. fa4 hands
+    # FP4 full-attention layers to FlashInfer's batch-invariant kernel.
+    supported_backends = KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS.get(cfg.kv_cache_dtype)
+    if supported_backends is None:
         raise ValueError(
-            f"{flag} requires --kv-cache-dtype fp8_e4m3, got {cfg.kv_cache_dtype!r}."
+            f"{flag} requires --kv-cache-dtype "
+            f"{' or '.join(KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS)}, got "
+            f"{cfg.kv_cache_dtype!r}."
         )
     if cfg.disable_hybrid_swa_memory:
         raise ValueError(
@@ -626,15 +636,15 @@ def _validate_kv_cache_dtype_skip_layers(server_args: Any) -> None:
         )
 
     backends = set(attention_backends_of(resolved_view(server_args)))
-    unsupported = sorted(
-        str(backend) for backend in backends - KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS
-    )
+    unsupported = sorted(str(backend) for backend in backends - supported_backends)
     if unsupported:
         raise ValueError(
             f"{flag} is not supported by attention backend(s) "
             f"{', '.join(unsupported)}; supported: "
-            f"{sorted(KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS)}."
+            f"{sorted(supported_backends)}."
         )
+    if "trtllm_mha" not in supported_backends:
+        return
     # trtllm_mha picks its kernels from the platform probe and runs XQA /
     # FMHA-v2 off SM100, which this flag has not been validated on. The GPUs
     # the workers are placed on must be SM100 as well.

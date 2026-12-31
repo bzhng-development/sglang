@@ -3068,15 +3068,19 @@ class KVCacheConfigurator:
             else mha_pool_class
         )
         # --kv-cache-dtype-skip-layers: the sliding-window sub-pool keeps the
-        # model dtype while the full-attention sub-pool stores FP8.
+        # model dtype while the full-attention sub-pool stores FP8 or FP4.
         swa_dtype = self._kv_cache_dtype_skip_layers_swa_dtype()
+        fp4_full_pool = self.kv_cache_dtype_str == "fp4_e4m3_block16"
         if swa_dtype is not None and (
-            self.is_hybrid_swa_compress or self.kv_cache_dtype != torch.float8_e4m3fn
+            self.is_hybrid_swa_compress
+            or not (fp4_full_pool or self.kv_cache_dtype == torch.float8_e4m3fn)
         ):
             raise NotImplementedError(
-                "--kv-cache-dtype-skip-layers needs an FP8 E4M3 KV cache and "
-                "sliding-window layers with the full layers' head geometry."
+                "--kv-cache-dtype-skip-layers needs an FP8 E4M3 or FP4 block-16 KV "
+                "cache and sliding-window layers with the full layers' head geometry."
             )
+        if swa_dtype is not None and fp4_full_pool:
+            kwargs["quant_method"] = get_kv_cache_quant_method(self.kv_cache_dtype_str)
         if swa_dtype is not None:
             # Passed only when set, so a custom hybrid_pool_class needs to
             # accept it only when it supports the flag.

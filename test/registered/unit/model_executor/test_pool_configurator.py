@@ -544,6 +544,7 @@ class TestKVCacheDtypeSkipLayersSizing(CustomTestCase):
         draft_full_layers=0,
         draft_model_config=None,
         draft_kv_dtype=None,
+        kv_cache_dtype_str=None,
     ):
         import torch
 
@@ -559,6 +560,9 @@ class TestKVCacheDtypeSkipLayersSizing(CustomTestCase):
         )
         mr.kv_cache_dtype = torch.float8_e4m3fn
         mr.model_dtype = torch.bfloat16
+        if kv_cache_dtype_str is not None:
+            mr.kv_cache_dtype_str = kv_cache_dtype_str
+            mr.kv_cache_dtype = torch.uint8
         if draft_swa_layers or draft_full_layers:
             mr.spec_algorithm.is_eagle.return_value = True
             mr.spec_algorithm.is_none.return_value = False
@@ -599,6 +603,18 @@ class TestKVCacheDtypeSkipLayersSizing(CustomTestCase):
         config = self._pool_sizes(["sliding_window"])
 
         used = self._used(config, swa_element_size=2)
+        self.assertLessEqual(used, self.AVAILABLE)
+        self.assertGreater(used, self.AVAILABLE * 0.99)
+
+    def test_fp4_full_rows_priced_with_their_block_scales(self):
+        config = self._pool_sizes(
+            ["sliding_window"], kv_cache_dtype_str="fp4_e4m3_block16"
+        )
+
+        used = (
+            config.full_max_total_num_tokens * self.ROW * 9 // 16 * self.FULL_LAYERS
+            + config.swa_max_total_num_tokens * self.ROW * 2 * self.SWA_LAYERS
+        )
         self.assertLessEqual(used, self.AVAILABLE)
         self.assertGreater(used, self.AVAILABLE * 0.99)
 

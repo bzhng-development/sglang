@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, NamedTuple, Optional
 
@@ -28,6 +29,7 @@ from sglang.srt.layers.attention.base_attn_backend import (
     resolve_window_id_space,
     resolve_window_kv_pool,
 )
+from sglang.srt.layers.attention.fp4_paged_attention import FP4PagedAttention
 from sglang.srt.layers.attention.kv_shard_hooks import (
     get_kv_shard_pool,
     prepare_kv_shard_forward,
@@ -469,6 +471,19 @@ class FlashAttentionBackend(AttentionBackend):
         self.num_kv_heads = model_runner.model_config.get_num_kv_heads(
             attention_tp_size
         )
+        # Reads the full-attention layers when they store FP4 beside BF16 windows.
+        self.fp4_attention: Optional[FP4PagedAttention] = None
+        if self.kv_cache_dtype_str == "fp4_e4m3_block16":
+            self.fp4_attention = FP4PagedAttention(
+                num_q_heads=self.num_attention_heads,
+                num_kv_heads=self.num_kv_heads,
+                head_dim=self.head_dim,
+                page_size=self.page_size,
+                max_num_pages=self.max_num_pages,
+                device=self.device,
+            )
+            # FlashInfer plans on the host.
+            self.needs_cpu_seq_lens = True
         _softcapping = getattr(
             model_runner.model_config.hf_text_config, "attn_logit_softcapping", None
         )
@@ -736,6 +751,38 @@ class FlashAttentionBackend(AttentionBackend):
                 head_dim=layer.v_head_dim,
             ),
         )
+
+    def _reads_fp4_kv(self, layer: RadixAttention) -> bool:
+        return self.fp4_attention is not None and (layer.sliding_window_size or -1) < 0
+
+    def _forward_fp4_kv(
+        self,
+        q: torch.Tensor,
+        layer: RadixAttention,
+        forward_batch: ForwardBatch,
+        *,
+        unsupported: bool,
+    ) -> torch.Tensor:
+        if (
+            unsupported
+            or layer.is_cross_attention
+            or layer.logit_cap
+            or not math.isclose(layer.scaling, self.fp4_attention.scaling)
+            or is_cp_active(forward_batch)
+            or self.fa_skip_kv_cache
+        ):
+            raise NotImplementedError(
+                "Full-attention layers of an FP4 block-16 KV cache support plain "
+                "causal self-attention only."
+            )
+        q = q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim)
+        out = forward_batch._attn_output
+        out = self.fp4_attention.forward(
+            q,
+            self.kv_layers.read(layer.layer_id).packed_kv(),
+            out=None if out is None else out.view_as(q),
+        )
+        return out.view(-1, layer.tp_q_head_num * layer.v_head_dim)
 
     def _capture_unified_verify_metadata(self, forward_batch: ForwardBatch) -> bool:
         # Fixed-width verify uses only capture-stable request/length buffers.
@@ -1022,6 +1069,10 @@ class FlashAttentionBackend(AttentionBackend):
                 seq_lens_cpu=seq_lens_cpu,
                 out_cache_loc=out_cache_loc,
             )
+            if self.fp4_attention is not None:
+                self.fp4_attention.plan_decode(
+                    self.forward_metadata.page_table, seq_lens_cpu, cuda_graph=True
+                )
 
             if forward_mode.is_decode_or_idle() and spec_info is None:
                 # Local attention and scheduler metadata require capture-time slice sizing.
@@ -1077,6 +1128,12 @@ class FlashAttentionBackend(AttentionBackend):
                 ),
                 out_cache_loc=out_cache_loc,
             )
+            if self.fp4_attention is not None:
+                self.fp4_attention.plan_decode(
+                    self.forward_metadata.page_table,
+                    forward_batch.seq_lens_cpu,
+                    cuda_graph=True,
+                )
 
     def _init_full_cg_prefill_metadata(
         self, forward_batch: ForwardBatch, in_capture: bool
@@ -1094,6 +1151,10 @@ class FlashAttentionBackend(AttentionBackend):
           (the bucket's num_tokens / max_kv_len): the kernel reads real
           work extents from the cu_seqlens / cache_seqlens device buffers.
         """
+        if self.fp4_attention is not None:
+            raise NotImplementedError(
+                "An FP4 block-16 KV cache on fa4 needs --disable-prefill-cuda-graph."
+            )
         bs = forward_batch.batch_size
         if in_capture and getattr(self, "full_cg_prefill_metadata", None) is None:
             device = forward_batch.seq_lens.device
@@ -1925,6 +1986,17 @@ class FlashAttentionBackend(AttentionBackend):
             metadata.page_table = page_table
 
         self.forward_metadata = metadata
+        if self.fp4_attention is not None:
+            if forward_batch.forward_mode.is_decode_or_idle():
+                self.fp4_attention.plan_decode(
+                    metadata.page_table, seq_lens_cpu, cuda_graph=False
+                )
+            else:
+                self.fp4_attention.plan_prefill(
+                    metadata.page_table,
+                    forward_batch.extend_seq_lens_cpu,
+                    seq_lens_cpu,
+                )
 
     def get_paged_mha_kv_cache(
         self,
@@ -1980,7 +2052,11 @@ class FlashAttentionBackend(AttentionBackend):
         Optional[torch.Tensor],
     ]:
         k_descale = v_descale = None
-        if self.kv_cache_dtype_str == "auto" or self.kv_cache_is_mxfp8:
+        if (
+            self.kv_cache_dtype_str == "auto"
+            or self.kv_cache_is_mxfp8
+            or self.fp4_attention is not None
+        ):
             return q, q_rope, k_rope, k_descale, v_descale
         fa4_casts_kv = ver == 4 and self.fa4_casts_fp8_kv
         quantize_q = not fa4_casts_kv and layer.head_dim <= 256
@@ -2004,7 +2080,8 @@ class FlashAttentionBackend(AttentionBackend):
 
     def get_fused_kv_write_buffers(self, layer, forward_batch):
         if (
-            self.kv_cache_dtype != torch.bfloat16
+            (self.kv_cache_dtype != torch.bfloat16 and self.fp4_attention is None)
+            or self._reads_fp4_kv(layer)
             or self.use_mla
             or layer.is_cross_attention
             or self.runner_ids.is_translating
@@ -2163,6 +2240,16 @@ class FlashAttentionBackend(AttentionBackend):
                         k_scale,
                         v_scale,
                     )
+
+        if self._reads_fp4_kv(layer):
+            return self._forward_fp4_kv(
+                q,
+                layer,
+                forward_batch,
+                unsupported=use_image_mask
+                or return_lse
+                or any(x is not None for x in (sinks, score_mod, rel_bias)),
+            )
 
         # Use precomputed metadata across all layers
         metadata = self.forward_metadata
@@ -2915,6 +3002,15 @@ class FlashAttentionBackend(AttentionBackend):
                         k_rope,
                     )
 
+        if self._reads_fp4_kv(layer):
+            return self._forward_fp4_kv(
+                q,
+                layer,
+                forward_batch,
+                unsupported=return_lse
+                or any(x is not None for x in (sinks, score_mod, rel_bias)),
+            )
+
         # Use precomputed metadata across all layers
         metadata = self.forward_metadata
         local_attn_metadata = metadata.local_attn_metadata
@@ -3294,6 +3390,8 @@ class FlashAttentionBackend(AttentionBackend):
                 0, self.max_kv_len, self.page_size, device=self.device
             ),
         }
+        if self.fp4_attention is not None:
+            self.fp4_attention.init_cuda_graph_state(max_bs)
         # Pre-allocate scheduler_metadata buffer for CUDA graph
         # Size: 1 (semaphore) + round_up(max_bs, 4) * 4 (causal decode vectors)
         if self._get_scheduler_metadata is not None and not self.use_mla:

@@ -9,6 +9,10 @@ import torch
 from sglang.srt.arg_groups import kv_cache_hook
 from sglang.srt.arg_groups.kv_cache_hook import handle_cache_compatibility
 from sglang.srt.configs.model_config import AttentionArch
+from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
+    FP4E4M3Block16KVCacheMethod,
+    UnquantizedKVCacheMethod,
+)
 from sglang.srt.mem_cache.kv_cache_dtype import kv_cache_dtype_skip_layers_swa_dtype
 from sglang.srt.mem_cache.swa_memory_pool import SWAKVPool
 from sglang.srt.runtime_context import get_context, override_platform
@@ -143,6 +147,16 @@ class TestKVCacheDtypeSkipLayersArgs(CustomTestCase):
                 with self.assertRaisesRegex(ValueError, "attention backend"):
                     handle_cache_compatibility(self._make_args(**fields))
 
+    def test_fp4_block16_full_attention_layers(self):
+        fields = dict(kv_cache_dtype="fp4_e4m3_block16", attention_backend="fa4")
+        handle_cache_compatibility(self._make_args(**fields))
+        for backend in ("trtllm_mha", "flashinfer", "fa3"):
+            with self.subTest(backend=backend):
+                with self.assertRaisesRegex(ValueError, "attention backend"):
+                    handle_cache_compatibility(
+                        self._make_args(**{**fields, "attention_backend": backend})
+                    )
+
     def test_requires_sm100(self):
         with override_platform(is_cuda=True, is_sm100=False, is_sm90=True):
             with self.assertRaisesRegex(ValueError, "requires Blackwell SM100"):
@@ -208,13 +222,12 @@ class TestKVCacheDtypeSkipLayersPool(CustomTestCase):
         self.assertIsNone(self._swa_dtype(kv_cache_dtype=torch.bfloat16))
 
     def _make_pool(self, **kwargs):
+        kwargs = {"dtype": torch.float8_e4m3fn, "head_dim": 8, **kwargs}
         return SWAKVPool(
             size=64,
             size_swa=32,
             page_size=1,
-            dtype=torch.float8_e4m3fn,
             head_num=2,
-            head_dim=8,
             swa_attention_layer_ids=[0, 1, 2],
             full_attention_layer_ids=[3],
             device="cpu",
@@ -243,6 +256,20 @@ class TestKVCacheDtypeSkipLayersPool(CustomTestCase):
             sum(mixed.swa_kv_pool.get_kv_size_bytes()),
             2 * sum(shared.swa_kv_pool.get_kv_size_bytes()),
         )
+
+    def test_fp4_quantizes_only_the_full_sub_pool(self):
+        pool = self._make_pool(
+            dtype=torch.uint8,
+            head_dim=32,
+            swa_dtype=torch.bfloat16,
+            quant_method=FP4E4M3Block16KVCacheMethod(),
+        )
+
+        codes, _, scales, _ = pool.full_kv_pool.get_raw_kv_buffer(0)
+        self.assertEqual(codes.shape[1:], (2, 16))
+        self.assertEqual(scales.shape[1:], (2, 2))
+        self.assertIsInstance(pool.swa_kv_pool.quant_method, UnquantizedKVCacheMethod)
+        self.assertEqual(pool.swa_kv_pool.get_key_buffer(0).dtype, torch.bfloat16)
 
 
 if __name__ == "__main__":
