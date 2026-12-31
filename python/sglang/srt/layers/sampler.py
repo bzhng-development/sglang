@@ -189,6 +189,23 @@ class Sampler(nn.Module):
         if _is_hip and logits.shape[0] == 0:
             return torch.empty((0,), dtype=torch.int64, device=logits.device)
 
+        mixed_on_policy = (
+            self.rl_on_policy_target == "megatron"
+            and self.rl_on_policy_fp32_logprobs
+            and self.enable_deterministic
+            and logits.is_cuda
+            and sampling_info.facts.truncates
+            and not sampling_info.facts.all_greedy
+        )
+        temperatures = sampling_info.temperatures
+        greedy_tokens = None
+        if mixed_on_policy and sampling_info.facts.any_greedy:
+            # A standalone top-1 request ignores temperature and selects on logits.
+            # Softmax can round distinct maxima to equal probabilities.
+            greedy = (sampling_info.top_ks == 1).view(-1, 1)
+            temperatures = torch.where(greedy, 1.0, temperatures)
+            greedy_tokens = sampler_argmax(logits).view(-1, 1)
+
         target_logprobs = None
         if logprob_logits is not None:
             if sampling_info.facts.all_greedy or SGLANG_RETURN_ORIGINAL_LOGPROB:
@@ -197,7 +214,7 @@ class Sampler(nn.Module):
                 )
             else:
                 target_logprobs = torch.nn.functional.log_softmax(
-                    logprob_logits / sampling_info.temperatures, dim=-1
+                    logprob_logits / temperatures, dim=-1
                 )
             target_logprobs.clamp_(min=torch.finfo(target_logprobs.dtype).min)
         sampling_mask_batch_indices = sampling_info.sampling_mask_batch_indices
@@ -245,6 +262,9 @@ class Sampler(nn.Module):
                 and simple_sampling_case
             )
 
+            may_have_unfiltered = (
+                mixed_on_policy and sampling_info.facts.max_top_k is None
+            )
             # In RL on-policy mode, we use log_softmax to compute logprobs to match the trainer.
             # Skip this full-vocab log_softmax when neither sampling nor returned
             # logprobs consume it (e.g., filtered top-k/top-p/min-p sampling with
@@ -253,10 +273,14 @@ class Sampler(nn.Module):
             if (
                 self.rl_on_policy_target is not None
                 and not self.use_ascend_backend
-                and (use_rl_logprob_sampling or need_returned_scaled_logprobs)
+                and (
+                    use_rl_logprob_sampling
+                    or need_returned_scaled_logprobs
+                    or may_have_unfiltered
+                )
             ):
                 logprobs_via_logsoftmax_kernel = self._on_policy_logprobs(
-                    logits, sampling_info.temperatures
+                    logits, temperatures
                 )
 
             if self.use_ascend_backend:
@@ -297,7 +321,7 @@ class Sampler(nn.Module):
                     and logprobs_via_logsoftmax_kernel is None
                 )
                 if self.enable_deterministic:
-                    logits.div_(sampling_info.temperatures)
+                    logits.div_(temperatures)
                     # Deterministic inference must derive the returned logprobs
                     # from F.log_softmax — the same kernel prefill rescoring uses —
                     # rather than log(softmax(x)): the two disagree at ~1e-6 despite
@@ -308,6 +332,11 @@ class Sampler(nn.Module):
                             torch.nn.functional.log_softmax(logits, dim=-1)
                         )
                     logits[:] = torch.softmax(logits, dim=-1)
+                    if greedy_tokens is not None:
+                        columns = torch.arange(logits.shape[1], device=logits.device)
+                        logits[:] = torch.where(
+                            greedy, columns == greedy_tokens, logits
+                        )
                 else:
                     if need_log_softmax:
                         # Derive returned logprobs from F.log_softmax on a separate
@@ -328,6 +357,9 @@ class Sampler(nn.Module):
                     sampling_info,
                     positions,
                     simple_sampling_case,
+                    unfiltered_logprobs=(
+                        logprobs_via_logsoftmax_kernel if may_have_unfiltered else None
+                    ),
                 )
                 if need_returned_scaled_logprobs:
                     assert logprobs_via_logsoftmax_kernel is not None
@@ -383,6 +415,8 @@ class Sampler(nn.Module):
         sampling_info: SamplingBatchInfo,
         positions: torch.Tensor,
         simple_sampling_case: bool,
+        *,
+        unfiltered_logprobs: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, Optional[_SamplingMaskCapture]]:
         """Sample from probability distribution (after softmax).
 
@@ -517,6 +551,7 @@ class Sampler(nn.Module):
                     positions,
                     return_filtered_probs=return_sampling_mask,
                     max_top_k=sampling_info.facts.max_top_k,
+                    unfiltered_logprobs=unfiltered_logprobs,
                 )
                 if return_sampling_mask:
                     (
@@ -1004,6 +1039,7 @@ def top_k_top_p_min_p_sampling_from_probs_torch(
     *,
     return_filtered_probs: bool = False,
     max_top_k: Optional[int] = None,
+    unfiltered_logprobs: Optional[torch.Tensor] = None,
 ):
     """
     A top-k, top-p and min-p sampling implementation with native pytorch operations.
@@ -1028,7 +1064,9 @@ def top_k_top_p_min_p_sampling_from_probs_torch(
     ):
         probs_sort, probs_idx = torch.topk(probs, k=max_top_k, dim=-1, sorted=True)
     else:
-        probs_sort, probs_idx = probs.sort(dim=-1, descending=True)
+        probs_sort, probs_idx = probs.sort(
+            dim=-1, descending=True, stable=sampling_seeds is not None
+        )
     top_k_top_p_min_p_filter_sorted_probs_torch(
         probs_sort, top_ks, top_ps, min_ps, need_min_p_sampling
     )
@@ -1044,6 +1082,17 @@ def top_k_top_p_min_p_sampling_from_probs_torch(
         if not return_filtered_probs:
             del probs_sort
         logprobs.log_()
+        if unfiltered_logprobs is not None:
+            # Assign the same Gumbel draw to each token as in a standalone row.
+            # Sorting by probability would instead key the draw by rank.
+            whole = ((top_ks == TOP_K_ALL) & (top_ps == 1.0) & (min_ps == 0.0)).view(
+                -1, 1
+            )
+            logprobs = torch.where(whole, unfiltered_logprobs, logprobs)
+            columns = torch.arange(probs.shape[1], device=probs.device)
+            probs_idx = torch.where(whole, columns, probs_idx)
+            if return_filtered_probs:
+                probs_sort = torch.where(whole, probs, probs_sort)
         sampled_index = multinomial_with_seed(logprobs, sampling_seeds, positions)
 
     if return_filtered_probs:
