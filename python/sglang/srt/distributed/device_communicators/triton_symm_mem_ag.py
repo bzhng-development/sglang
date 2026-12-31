@@ -570,6 +570,18 @@ class MultimemAllGatherer:
         self, x: torch.Tensor, *, require_entry_sync: bool = False
     ) -> torch.Tensor:
         """Wait for readers of the previous result on consecutive gathers."""
+        result = self.try_gather(x, require_entry_sync=require_entry_sync)
+        if result is not None:
+            return result
+        # Lazy import avoids a module-load dependency on the distributed facade.
+        from sglang.srt.distributed import tensor_model_parallel_all_gather
+
+        return tensor_model_parallel_all_gather(x, dim=-1)
+
+    def try_gather(
+        self, x: torch.Tensor, *, require_entry_sync: bool
+    ) -> torch.Tensor | None:
+        """Return a borrowed symmetric view or leave fallback to the caller."""
         state = self._state
         if state is self._UNINIT:
             state = self._build(x)
@@ -583,6 +595,7 @@ class MultimemAllGatherer:
             and x.is_contiguous()
             and 0 < x.shape[0] <= state.max_token_num
             and x.data_ptr() % 16 == 0
+            and x.shape[-1] % _NUMEL_PER_THREAD == 0
             and x.shape[-1] * state.world_size <= state.hidden_dim
         ):
             return all_gather_inner(
@@ -593,10 +606,7 @@ class MultimemAllGatherer:
                 safe=False,
                 use_pair_epoch=self._use_pair_epoch,
             )
-        # Lazy import avoids a module-load dependency on the distributed facade.
-        from sglang.srt.distributed import tensor_model_parallel_all_gather
-
-        return tensor_model_parallel_all_gather(x, dim=-1)
+        return None
 
     @property
     def prebuild_pending(self) -> bool:

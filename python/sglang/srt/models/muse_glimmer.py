@@ -1319,6 +1319,51 @@ class MuseGlimmerVisionAdapter(nn.Module):
 
 
 class MuseGlimmerLogitsProcessor(LogitsProcessor):
+    def __init__(self, config, *args, **kwargs):
+        super().__init__(config, *args, **kwargs)
+        self._use_paired_gather = (
+            config.glimmer_full_k_tp
+            and self.rl_on_policy_target == "megatron"
+            and self.do_tensor_parallel_all_gather
+            and not self.use_attn_tp_group
+            and not self.do_tensor_parallel_all_gather_dp_attn
+            and self.final_logit_softcapping is not None
+            and get_parallel().tp_size == 2
+            and get_parallel().nnodes == 1
+            and is_sm100_supported()
+        )
+        if self._use_paired_gather:
+            from sglang.srt.distributed.device_communicators.triton_symm_mem_ag import (
+                MultimemAllGatherer,
+            )
+
+            # Bound the symmetric allocation even under large graph batch limits.
+            self._logits_gatherer = MultimemAllGatherer(max_tokens=128)
+
+    def prebuild_logits_gatherer(self, *, shard_width: int, dtype: torch.dtype) -> bool:
+        if self._use_paired_gather:
+            return self._logits_gatherer.prebuild(
+                hidden_size=2 * shard_width, dtype=torch.bfloat16
+            )
+        return super().prebuild_logits_gatherer(shard_width=shard_width, dtype=dtype)
+
+    def _gather_logit_shards(self, logits: torch.Tensor) -> torch.Tensor:
+        if (
+            self._use_paired_gather
+            and logits.dtype == torch.float32
+            and logits.is_contiguous()
+            and 0 < logits.shape[0] <= 128
+        ):
+            # Transport both halves without rounding. The fused softcap consumes
+            # this borrowed buffer and writes an independent FP32 result. Even
+            # adjacent logprob chunks must wait for readers before reusing it.
+            pairs = self._logits_gatherer.try_gather(
+                logits.view(torch.bfloat16), require_entry_sync=True
+            )
+            if pairs is not None and pairs.is_contiguous():
+                return pairs.view(torch.float32).unsqueeze(0)
+        return super()._gather_logit_shards(logits)
+
     def _logits_dtype(self, dtype: torch.dtype) -> torch.dtype:
         return torch.float32
 

@@ -1804,7 +1804,9 @@ class LogitsProcessor(nn.Module):
             ):
                 logits = self._tp_lm_head_all_to_all(logits)
                 used_tp_lm_head_all_to_all = True
-            elif use_logits_buffer:
+            elif use_logits_buffer or not isinstance(
+                self._logits_gatherer, triton_symm_mem_ag.MultimemAllGatherer
+            ):
                 logits = self._logits_gatherer(logits)
             else:
                 # Chunks share the symmetric buffer. A faster rank must wait for
@@ -2010,12 +2012,8 @@ class LogitsProcessor(nn.Module):
             logits, self.final_logit_softcapping, valid_width, col_offset
         )
 
-    def _gather_softcap_fused(
-        self,
-        logits: torch.Tensor,
-        logits_metadata: Optional[LogitsMetadata],
-        use_buffer: bool,
-    ) -> torch.Tensor:
+    def _gather_logit_shards(self, logits: torch.Tensor) -> torch.Tensor:
+        """Gather a rank-major [TP, rows, shard] or equivalent [1, rows, vocab]."""
         group = get_parallel().tp_group
         num_tokens, shard_width = logits.shape
         gathered = torch.empty(
@@ -2024,7 +2022,17 @@ class LogitsProcessor(nn.Module):
             device=logits.device,
         )
         group.all_gather_into_tensor(gathered.view(-1, shard_width), logits)
-        width = min(self.vocab_size, group.world_size * shard_width)
+        return gathered
+
+    def _gather_softcap_fused(
+        self,
+        logits: torch.Tensor,
+        logits_metadata: Optional[LogitsMetadata],
+        use_buffer: bool,
+    ) -> torch.Tensor:
+        gathered = self._gather_logit_shards(logits)
+        groups, num_tokens, shard_width = gathered.shape
+        width = min(self.vocab_size, groups * shard_width)
         output = logits_metadata.next_token_logits_buffer if use_buffer else None
         if output is None or tuple(output.shape) != (num_tokens, width):
             output = torch.empty(
