@@ -67,6 +67,7 @@ from sglang.srt.managers.mm_utils import (
 )
 from sglang.srt.managers.req_types import MultimodalDataItem, MultimodalInputs
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
+from sglang.srt.model_executor.runner_utils.capture_mode import get_is_capture_mode
 from sglang.srt.model_loader.auto_loader import STANDARD_STACKED_MAPPING, WeightsMapper
 from sglang.srt.model_loader.weight_utils import (
     default_weight_loader,
@@ -403,6 +404,7 @@ class MuseGlimmerAttention(nn.Module):
         self.is_sliding = config.layer_types[layer_id] == "sliding_attention"
         self.use_qk_norm = config.use_qk_norm
         self.use_output_gate = config.use_attn_output_gate
+        self.gate_stream = None
 
         # Split q/k/v; one module holds one quant format.
         self.unfused_qkv = quant_config is not None
@@ -529,6 +531,23 @@ class MuseGlimmerAttention(nn.Module):
             qkv, _ = self.qkv_proj(hidden_states)
             q, k, v = qkv.split([self.q_size, self.kv_size, self.kv_size], dim=-1)
 
+        # Gate and attention depend only on the same input. Fork *after* QKV
+        # so the gate can use the LoRA routes and projection scratch safely.
+        gate = None
+        if (
+            self.gate_stream is not None
+            and hidden_states.shape[0] <= 16
+            and get_is_capture_mode()
+            and forward_batch.forward_mode.is_decode()
+        ):
+            caller = torch.cuda.current_stream()
+            self.gate_stream.wait_stream(caller)
+            with torch.cuda.stream(self.gate_stream):
+                projection = (
+                    self.gate_proj if self.use_lora_gate else self.output_gate_proj
+                )
+                gate, _ = projection(hidden_states)
+
         if self.qk_norm is not None:
             q, k = apply_qk_norm(
                 q,
@@ -573,8 +592,13 @@ class MuseGlimmerAttention(nn.Module):
         attn_out = self.attn(q, k, v, forward_batch)
 
         if self.use_output_gate:
-            projection = self.gate_proj if self.use_lora_gate else self.output_gate_proj
-            gate, _ = projection(hidden_states)
+            if gate is None:
+                projection = (
+                    self.gate_proj if self.use_lora_gate else self.output_gate_proj
+                )
+                gate, _ = projection(hidden_states)
+            else:
+                caller.wait_stream(self.gate_stream)
             if _is_cuda or _is_cpu:
                 attn_out = fused_sigmoid_mul(attn_out, gate, inplace=True)
             else:
@@ -685,6 +709,15 @@ class MuseGlimmerModel(nn.Module):
                 for i in range(config.num_hidden_layers)
             ]
         )
+        if (
+            self.use_glimmer_15_norms
+            and config.use_attn_output_gate
+            and is_sm100_supported()
+        ):
+            gate_stream = torch.cuda.Stream()
+            for layer in self.layers:
+                layer.self_attn.gate_stream = gate_stream
+
         if config.glimmer_full_k_tp and is_sm100_supported():
             self._init_projection_gathers()
         # Reference MuseGlimmerFinalRMSNorm: weight is the scale, not an offset.
