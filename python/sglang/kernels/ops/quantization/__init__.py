@@ -173,3 +173,10 @@ for _fn in ("quantize_records", "dequantize_records"):
         target=f"sglang.kernels.ops.quantization.ulysses_fp8:{_fn}",
     )
 del _fn
+
+register_op(
+    "quantization.glimmer_fp4_quant",
+    KernelBackend.TRITON,
+    spec.CUDA_SM100_OR_SM103,
+    module="glimmer_fp4",
+)
