@@ -516,38 +516,16 @@ class MuseGlimmerAttention(nn.Module):
             prefix=add_prefix("attn", prefix),
         )
 
-    def forward(
-        self,
-        positions: torch.Tensor,
-        hidden_states: torch.Tensor,
-        forward_batch: ForwardBatch,
-        rotary_factors: tuple[torch.Tensor, torch.Tensor] | None = None,
-    ) -> torch.Tensor:
-        if self.unfused_qkv:
-            q, _ = self.q_proj(hidden_states)
-            k, _ = self.k_proj(hidden_states)
-            v, _ = self.v_proj(hidden_states)
-        else:
-            qkv, _ = self.qkv_proj(hidden_states)
-            q, k, v = qkv.split([self.q_size, self.kv_size, self.kv_size], dim=-1)
+        self.fuse_qk = (
+            isinstance(self.qk_norm, _MuseGlimmerUnweightedRMSNorm)
+            and self.head_dim == 128
+            and self.query_scale is not None
+            and (self.rotary_emb is None or self.rotary_emb.is_neox_style)
+            and is_sm100_supported()
+            and torch.__version__.startswith("2.15.")
+        )
 
-        # Gate and attention depend only on the same input. Fork *after* QKV
-        # so the gate can use the LoRA routes and projection scratch safely.
-        gate = None
-        if (
-            self.gate_stream is not None
-            and hidden_states.shape[0] <= 16
-            and get_is_capture_mode()
-            and forward_batch.forward_mode.is_decode()
-        ):
-            caller = torch.cuda.current_stream()
-            self.gate_stream.wait_stream(caller)
-            with torch.cuda.stream(self.gate_stream):
-                projection = (
-                    self.gate_proj if self.use_lora_gate else self.output_gate_proj
-                )
-                gate, _ = projection(hidden_states)
-
+    def _normalize_and_rotate(self, q, k, positions, rotary_factors):
         if self.qk_norm is not None:
             q, k = apply_qk_norm(
                 q,
@@ -588,6 +566,63 @@ class MuseGlimmerAttention(nn.Module):
                     ).view_as(k)
                 else:
                     q, k = self.rotary_emb(positions, q, k)
+
+        return q, k
+
+    def forward(
+        self,
+        positions: torch.Tensor,
+        hidden_states: torch.Tensor,
+        forward_batch: ForwardBatch,
+        rotary_factors: tuple[torch.Tensor, torch.Tensor] | None = None,
+    ) -> torch.Tensor:
+        qkv = None
+        if self.unfused_qkv:
+            q, _ = self.q_proj(hidden_states)
+            k, _ = self.k_proj(hidden_states)
+            v, _ = self.v_proj(hidden_states)
+        else:
+            qkv, _ = self.qkv_proj(hidden_states)
+            q, k, v = qkv.split([self.q_size, self.kv_size, self.kv_size], dim=-1)
+
+        # Gate and attention depend only on the same input. Fork *after* QKV
+        # so the gate can use the LoRA routes and projection scratch safely.
+        gate = None
+        if (
+            self.gate_stream is not None
+            and hidden_states.shape[0] <= 16
+            and get_is_capture_mode()
+            and forward_batch.forward_mode.is_decode()
+        ):
+            caller = torch.cuda.current_stream()
+            self.gate_stream.wait_stream(caller)
+            with torch.cuda.stream(self.gate_stream):
+                projection = (
+                    self.gate_proj if self.use_lora_gate else self.output_gate_proj
+                )
+                gate, _ = projection(hidden_states)
+
+        if (
+            self.fuse_qk
+            and rotary_factors is not None
+            and qkv is not None
+            and qkv.numel() > 0
+            and qkv.is_contiguous()
+            and qkv.data_ptr() % 16 == 0
+        ):
+            from sglang.kernels.ops.attention.qk_rms_rope import qk_rms_rope
+
+            q, k = qk_rms_rope(
+                qkv,
+                self.q_size,
+                self.kv_size,
+                *rotary_factors,
+                self.qk_norm.variance_epsilon,
+                self.query_scale,
+                self.rotary_emb is not None,
+            )
+        else:
+            q, k = self._normalize_and_rotate(q, k, positions, rotary_factors)
 
         attn_out = self.attn(q, k, v, forward_batch)
 
