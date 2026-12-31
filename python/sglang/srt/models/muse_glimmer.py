@@ -169,6 +169,7 @@ def _bi_rms_norm(
     eps: float,
     *,
     add_one: bool,
+    post_add: torch.Tensor | None = None,
 ) -> torch.Tensor:
     if (
         x.shape[-1] == 6656
@@ -176,15 +177,38 @@ def _bi_rms_norm(
         and weight.dtype == torch.bfloat16
         and x.is_contiguous()
         and weight.is_contiguous()
+        and (
+            post_add is None
+            or (
+                post_add.is_contiguous()
+                and post_add.shape == x.shape
+                and post_add.dtype == x.dtype
+            )
+        )
         and is_sm100_supported()
     ):
         from sglang.kernels.ops.layernorm.bi_rmsnorm import bi_rmsnorm
 
-        return bi_rmsnorm(x, weight, eps, add_one=add_one)
+        return bi_rmsnorm(x, weight, eps, add_one=add_one, post_add=post_add)
     fp = x.float()
     squared = mean_dim(fp * fp, dim=-1, keepdim=True)
     scale = (1.0 + weight.float()) if add_one else weight.float()
-    return ((fp * torch.rsqrt(squared + eps)) * scale).to(x.dtype)
+    out = ((fp * torch.rsqrt(squared + eps)) * scale).to(x.dtype)
+    return out if post_add is None else post_add + out
+
+
+def _post_norm_add(
+    norm: nn.Module, x: torch.Tensor, residual: torch.Tensor
+) -> torch.Tensor:
+    if (
+        isinstance(norm, _MuseGlimmerOffsetRMSNorm)
+        and _use_megatron_bf16_parity(x)
+        and x.numel()
+    ):
+        return _bi_rms_norm(
+            x, norm.weight.data, norm.variance_epsilon, add_one=True, post_add=residual
+        )
+    return residual + norm(x)
 
 
 class _MuseGlimmerOffsetRMSNorm(GemmaRMSNorm):
@@ -581,12 +605,12 @@ class MuseGlimmerDecoderLayer(nn.Module):
         hidden_states = self.self_attn(
             positions, hidden_states, forward_batch, rotary_factors
         )
-        hidden_states = residual + self.post_attn_norm(hidden_states)
+        hidden_states = _post_norm_add(self.post_attn_norm, hidden_states, residual)
 
         residual = hidden_states
         hidden_states = self.post_attention_layernorm(hidden_states)
         hidden_states = self.mlp(hidden_states)
-        hidden_states = residual + self.post_ffn_norm(hidden_states)
+        hidden_states = _post_norm_add(self.post_ffn_norm, hidden_states, residual)
         return hidden_states
 
 
