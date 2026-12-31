@@ -176,7 +176,8 @@ def _bi_rms_norm(
     *,
     add_one: bool,
     post_add: torch.Tensor | None = None,
-) -> torch.Tensor:
+    next_norm: nn.Module | None = None,
+) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
     if (
         x.shape[-1] == 6656
         and x.numel() < 2**31
@@ -195,26 +196,52 @@ def _bi_rms_norm(
     ):
         from sglang.kernels.ops.layernorm.bi_rmsnorm import bi_rmsnorm
 
-        return bi_rmsnorm(x, weight, eps, add_one=add_one, post_add=post_add)
+        if (
+            isinstance(next_norm, _MuseGlimmerOffsetRMSNorm)
+            and next_norm.weight.dtype == x.dtype
+            and next_norm.weight.is_contiguous()
+            and x.numel() <= 16384 * 6656
+        ):
+            return bi_rmsnorm(
+                x,
+                weight,
+                eps,
+                add_one=add_one,
+                post_add=post_add,
+                next_offset=(next_norm.weight.data, next_norm.variance_epsilon),
+            )
+        out = bi_rmsnorm(x, weight, eps, add_one=add_one, post_add=post_add)
+        return out if next_norm is None else (out, next_norm(out))
     fp = x.float()
     squared = mean_dim(fp * fp, dim=-1, keepdim=True)
     scale = (1.0 + weight.float()) if add_one else weight.float()
     out = ((fp * torch.rsqrt(squared + eps)) * scale).to(x.dtype)
-    return out if post_add is None else post_add + out
+    if post_add is not None:
+        out = post_add + out
+    return out if next_norm is None else (out, next_norm(out))
 
 
 def _post_norm_add(
-    norm: nn.Module, x: torch.Tensor, residual: torch.Tensor
-) -> torch.Tensor:
+    norm: nn.Module,
+    x: torch.Tensor,
+    residual: torch.Tensor,
+    next_norm: nn.Module | None = None,
+) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
     if (
         isinstance(norm, _MuseGlimmerOffsetRMSNorm)
         and _use_megatron_bf16_parity(x)
         and x.numel()
     ):
         return _bi_rms_norm(
-            x, norm.weight.data, norm.variance_epsilon, add_one=True, post_add=residual
+            x,
+            norm.weight.data,
+            norm.variance_epsilon,
+            add_one=True,
+            post_add=residual,
+            next_norm=next_norm,
         )
-    return residual + norm(x)
+    out = residual + norm(x)
+    return out if next_norm is None else (out, next_norm(out))
 
 
 class _MuseGlimmerOffsetRMSNorm(GemmaRMSNorm):
@@ -679,22 +706,27 @@ class MuseGlimmerDecoderLayer(nn.Module):
     def forward(
         self,
         positions: torch.Tensor,
-        hidden_states: torch.Tensor,
+        hidden_states: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
         forward_batch: ForwardBatch,
         rotary_factors: tuple[torch.Tensor, torch.Tensor] | None = None,
-    ) -> torch.Tensor:
-        residual = hidden_states
-        hidden_states = self.input_layernorm(hidden_states)
+        *,
+        next_input_norm: nn.Module | None = None,
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        if isinstance(hidden_states, tuple):
+            residual, hidden_states = hidden_states
+        else:
+            residual = hidden_states
+            hidden_states = self.input_layernorm(hidden_states)
         hidden_states = self.self_attn(
             positions, hidden_states, forward_batch, rotary_factors
         )
-        hidden_states = _post_norm_add(self.post_attn_norm, hidden_states, residual)
-
-        residual = hidden_states
-        hidden_states = self.post_attention_layernorm(hidden_states)
+        residual, hidden_states = _post_norm_add(
+            self.post_attn_norm, hidden_states, residual, self.post_attention_layernorm
+        )
         hidden_states = self.mlp(hidden_states)
-        hidden_states = _post_norm_add(self.post_ffn_norm, hidden_states, residual)
-        return hidden_states
+        return _post_norm_add(
+            self.post_ffn_norm, hidden_states, residual, next_input_norm
+        )
 
 
 class _NormalizedTextEmbedding:
@@ -816,9 +848,21 @@ class MuseGlimmerModel(nn.Module):
         aux_hidden_states = []
         for i, layer in enumerate(self.layers):
             if i in self.layers_to_capture:
-                aux_hidden_states.append(hidden_states)
+                # The auxiliary stream always observes the unnormalized residual.
+                aux_hidden_states.append(
+                    hidden_states[0]
+                    if isinstance(hidden_states, tuple)
+                    else hidden_states
+                )
+            next_input_norm = None
+            if rotary_factors is not None and i + 1 < len(self.layers):
+                next_input_norm = self.layers[i + 1].input_layernorm
             hidden_states = layer(
-                positions, hidden_states, forward_batch, rotary_factors
+                positions,
+                hidden_states,
+                forward_batch,
+                rotary_factors,
+                next_input_norm=next_input_norm,
             )
 
         hidden_states = self.norm(hidden_states)
