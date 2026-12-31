@@ -32,12 +32,18 @@ from sglang.srt.layers.vocab_parallel_embedding import (
 )
 from sglang.srt.lora.backend.base_backend import BaseLoRABackend
 from sglang.srt.lora.backend.lora_registry import get_backend_from_name
-from sglang.srt.lora.layers import BaseLayerWithLoRA, FusedMoEWithLoRA, get_lora_layer
+from sglang.srt.lora.layers import (
+    BaseLayerWithLoRA,
+    ColumnParallelLinearWithLoRA,
+    FusedMoEWithLoRA,
+    get_lora_layer,
+)
 from sglang.srt.lora.lora import LoRAAdapter
 from sglang.srt.lora.lora_config import (
     DSV41_ATTN_LORA_NAMES,
     LoRAConfig,
     get_normalized_target_modules,
+    is_glimmer_15_lora_config,
 )
 from sglang.srt.lora.lora_registry import LoRARef
 from sglang.srt.lora.mem_pool import LoRAMemoryPool
@@ -142,6 +148,17 @@ class LoRAManager:
             device=self.device,
             server_args=server_args,
         )
+        if (
+            lora_backend == "triton_v2"
+            and is_glimmer_15_lora_config(self.base_hf_config)
+            and self.dtype == torch.bfloat16
+            and self.base_model.quant_config is None
+            and get_exec().deterministic.rl_on_policy_target == "megatron"
+        ):
+            from sglang.srt.lora.dense.plan import DensePlan, Overlap
+
+            # Keep A unsplit across token buckets and round B before adding the base.
+            self.lora_backend.runner.linear_plan = DensePlan(overlap=Overlap.AB_DELTA)
         if self.attn_dp_enabled and not self.lora_backend.supports_dp_attention:
             raise ValueError(
                 f"LoRA backend {lora_backend!r} does not support DP attention"
@@ -1029,6 +1046,7 @@ class LoRAManager:
             self.load_config,
             self.lora_backend,
             base_model=self.base_model,
+            strict_loading=self.lora_strict_loading,
         )
         lora_adapter.initialize_weights()
         self._register_lora_weights(lora_ref, lora_adapter)
@@ -1046,6 +1064,7 @@ class LoRAManager:
             self.load_config,
             self.lora_backend,
             base_model=self.base_model,
+            strict_loading=self.lora_strict_loading,
         )
         lora_adapter.initialize_weights_from_tensors(tensors)
         self._register_lora_weights(lora_ref, lora_adapter)
@@ -1139,6 +1158,13 @@ class LoRAManager:
             strict_loading=self.lora_strict_loading,
             enable_lora_overlap_loading=self.enable_lora_overlap_loading,
             max_rank_spaced_layout=self.lora_backend.uses_max_rank_spaced_lora_layout,
+            gathered_columns=frozenset(
+                (i, get_target_module_name(name, self.target_modules))
+                for i, modules in enumerate(self.lora_modules)
+                for name, layer in modules.items()
+                if isinstance(layer, ColumnParallelLinearWithLoRA)
+                and layer.base_layer.gather_output
+            ),
         )
 
         # Initializing memory pool with base model

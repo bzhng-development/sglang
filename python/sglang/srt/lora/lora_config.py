@@ -124,6 +124,12 @@ def is_dsv41_lora_config(config) -> bool:
     return getattr(config, "model_type", None) == "deepseek_v41"
 
 
+def is_glimmer_15_lora_config(config) -> bool:
+    from sglang.srt.configs.muse_glimmer import MuseGlimmerConfig
+
+    return isinstance(config, MuseGlimmerConfig) and config.is_glimmer_1_5
+
+
 def get_normalized_target_modules(
     target_modules: Union[str, Iterable[str]],
     base_hf_config=None,
@@ -193,6 +199,12 @@ def get_normalized_target_modules(
             if len(parts) > 1 and parts[-2] not in ("attn", "self_attn"):
                 raise ValueError(f"Unsupported DeepSeek-V4.1 LoRA target: {name}")
             result.add(f"self_attn.{base_name}")
+            continue
+        if (
+            qualified_name in ("self_attn.output_gate_proj", "output_gate_proj")
+            and is_glimmer_15_lora_config(base_hf_config)
+        ):
+            result.add("self_attn.gate_proj")
             continue
         if qualified_name in PRESERVED_LORA_TARGET_NAMES:
             result.add(qualified_name)

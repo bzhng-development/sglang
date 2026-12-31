@@ -34,6 +34,7 @@ from sglang.srt.lora.lora_config import (
     LoRAConfig,
     get_normalized_target_modules,
     is_dsv41_lora_config,
+    is_glimmer_15_lora_config,
 )
 from sglang.srt.model_loader.loader import DefaultModelLoader
 
@@ -65,8 +66,10 @@ class LoRAAdapter(nn.Module):
         load_config: LoadConfig,
         lora_backend: BaseLoRABackend,
         base_model: Optional[torch.nn.Module] = None,
+        strict_loading: bool = False,
     ):
         super().__init__()
+        self.strict_loading = strict_loading
         self.uid: str = uid
         self.config: LoRAConfig = config
         assert self.config.hf_config["peft_type"].lower() == "lora"
@@ -150,26 +153,28 @@ class LoRAAdapter(nn.Module):
         loader = DefaultModelLoader(self.load_config)
         revision = getattr(self.config.hf_config, "revision", None)
 
-        # Get normalized target modules for filtering
-        normalized_target_modules = get_normalized_target_modules(
-            self.config.target_modules, self.base_hf_config
-        )
-        for name, loaded_weight in loader._get_weights_iterator(
+        weights = loader._get_weights_iterator(
             DefaultModelLoader.Source(
                 model_path, revision=revision, fall_back_to_pt=True
             )
-        ):
-            self._process_weight(name, loaded_weight, normalized_target_modules)
-
-        self._normalize_weights()
+        )
+        self._initialize_weights(weights)
 
     def initialize_weights_from_tensors(self, tensors: Dict[str, torch.Tensor]):
-        normalized_target_modules = get_normalized_target_modules(
+        self._initialize_weights(tensors.items())
+
+    def _initialize_weights(self, weights):
+        targets = get_normalized_target_modules(
             self.config.target_modules, self.base_hf_config
         )
-        for name, tensor in tensors.items():
-            self._process_weight(name, tensor, normalized_target_modules)
+        if is_glimmer_15_lora_config(self.base_hf_config):
+            from sglang.srt.lora.muse_glimmer import glimmer_weights
 
+            weights = glimmer_weights(
+                weights, self.base_hf_config, self.config, self.uid, self.strict_loading
+            )
+        for name, tensor in weights:
+            self._process_weight(name, tensor, targets)
         self._normalize_weights()
 
     def _process_weight(

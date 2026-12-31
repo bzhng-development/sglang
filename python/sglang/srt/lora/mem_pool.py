@@ -135,6 +135,7 @@ class LoRAMemoryPool:
     """Class for memory pool management of lora modules"""
 
     supports_dp_attention_overlap_loading = False
+    _gathered_columns: frozenset[tuple[int, str]] = frozenset()
 
     def __init__(
         self,
@@ -153,6 +154,7 @@ class LoRAMemoryPool:
         strict_loading: bool = False,
         enable_lora_overlap_loading: bool = False,
         max_rank_spaced_layout: bool = False,
+        gathered_columns: frozenset[tuple[int, str]] = frozenset(),
     ):
         self.base_hf_config: AutoConfig = base_hf_config
         self.num_layer: int = base_hf_config.num_hidden_layers
@@ -167,6 +169,8 @@ class LoRAMemoryPool:
         self.lora_added_tokens_size: int = lora_added_tokens_size
         self.max_lora_rank: int = max_lora_rank
         self.target_modules: Set[str] = target_modules
+        # A gathered column projection shards B, even when its usual layout shards A.
+        self._gathered_columns = gathered_columns
         self.experts_shared_outer_loras: bool = experts_shared_outer_loras
         self.strict_loading: bool = strict_loading
         self.enable_lora_overlap_loading: bool = enable_lora_overlap_loading
@@ -456,6 +460,7 @@ class LoRAMemoryPool:
         effective_tp_size = self._effective_tp_size(module_name)
         if (
             module_name in ROW_PARALLELISM_LINEAR_LORA_NAMES
+            and (layer_idx, module_name) not in self._gathered_columns
             and module_name not in REPLICATED_LINEAR_LORA_NAMES
         ):
             local_dim = self._dense_local_dim(
@@ -559,8 +564,8 @@ class LoRAMemoryPool:
         effective_tp_size = self._effective_tp_size(module_name)
         if (
             module_name not in ROW_PARALLELISM_LINEAR_LORA_NAMES
-            and module_name not in REPLICATED_LINEAR_LORA_NAMES
-        ):
+            or (layer_idx, module_name) in self._gathered_columns
+        ) and module_name not in REPLICATED_LINEAR_LORA_NAMES:
             local_dim = self._dense_local_dim(
                 module_name, base_model, layer_idx, "output"
             )

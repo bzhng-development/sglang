@@ -31,6 +31,7 @@ from sglang.srt.batch_invariant_ops.batch_invariant_ops import (
     _matmul_persistent_triton,
     mean_dim,
 )
+from sglang.srt.distributed import tensor_model_parallel_all_gather
 from sglang.srt.layers.activation import SiluAndMul
 from sglang.srt.layers.attention.vision import (
     VisionAttention,
@@ -257,6 +258,17 @@ def get_attention_sliding_window_size(config) -> int:
     return config.sliding_window - 1
 
 
+def _output_projection(input_size, output_size, *, full_k, quant_config, prefix):
+    # Keep each dot product intact to avoid rounding BF16 partial sums at TP boundaries.
+    if full_k:
+        return ColumnParallelLinear(
+            input_size, output_size, bias=False, gather_output=True, prefix=prefix
+        )
+    return RowParallelLinear(
+        input_size, output_size, bias=False, quant_config=quant_config, prefix=prefix
+    )
+
+
 class MuseGlimmerMLP(nn.Module):
     def __init__(
         self,
@@ -272,10 +284,11 @@ class MuseGlimmerMLP(nn.Module):
             quant_config=quant_config,
             prefix=add_prefix("gate_up_proj", prefix),
         )
-        self.down_proj = RowParallelLinear(
+        self.full_k = config.glimmer_full_k_tp and get_parallel().tp_size > 1
+        self.down_proj = _output_projection(
             config.intermediate_size,
             config.hidden_size,
-            bias=False,
+            full_k=self.full_k,
             quant_config=quant_config,
             prefix=add_prefix("down_proj", prefix),
         )
@@ -288,6 +301,8 @@ class MuseGlimmerMLP(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
+        if self.full_k:
+            x = tensor_model_parallel_all_gather(x)
         x, _ = self.down_proj(x)
         return x
 
@@ -373,10 +388,11 @@ class MuseGlimmerAttention(nn.Module):
                 quant_config=quant_config,
                 prefix=add_prefix("qkv_proj", prefix),
             )
-        self.o_proj = RowParallelLinear(
+        self.full_k = config.glimmer_full_k_tp and tp_size > 1
+        self.o_proj = _output_projection(
             self.total_num_heads * self.head_dim,
             config.hidden_size,
-            bias=False,
+            full_k=self.full_k,
             quant_config=quant_config,
             prefix=add_prefix("o_proj", prefix),
         )
@@ -491,6 +507,8 @@ class MuseGlimmerAttention(nn.Module):
             else:
                 attn_out = torch.sigmoid(gate) * attn_out
 
+        if self.full_k:
+            attn_out = tensor_model_parallel_all_gather(attn_out)
         out, _ = self.o_proj(attn_out)
         return out
 
@@ -1163,6 +1181,14 @@ class MuseGlimmerForCausalLM(nn.Module):
         super().__init__()
         self.config = config
         self.quant_config = quant_config
+        if config.glimmer_full_k_tp and (
+            not _use_glimmer_15_norms(config, quant_config)
+            or get_parallel().attn_tp_size != get_parallel().tp_size
+        ):
+            raise ValueError(
+                "glimmer_full_k_tp requires BF16 Glimmer 1.5 with Megatron on-policy "
+                "inference and the same attention and model TP groups"
+            )
         self.checkpoint_norms_are_absolute = (
             quant_config is not None and quant_config.get_name() == "gguf"
         )

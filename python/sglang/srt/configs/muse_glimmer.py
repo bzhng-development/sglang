@@ -115,6 +115,7 @@ class MuseGlimmerConfig(PretrainedConfig):
         out_hidden_size: int = 6144,
         projector_hidden_act: str = "gelu",
         projector_hidden_size: int = 4096,
+        glimmer_full_k_tp: bool = False,
         **kwargs,
     ):
         self.vocab_size = vocab_size
@@ -146,6 +147,7 @@ class MuseGlimmerConfig(PretrainedConfig):
         self.video_token_id = video_token_id
         self.out_hidden_size = out_hidden_size
         self.projector_hidden_act = projector_hidden_act
+        self.glimmer_full_k_tp = glimmer_full_k_tp
         self.projector_hidden_size = projector_hidden_size
         self.padded_projector_hidden_size = projector_hidden_size
         super().__init__(
