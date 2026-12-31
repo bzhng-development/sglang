@@ -218,6 +218,7 @@ class TritonAttnBackend(AttentionBackend):
     # Every window rail this backend builds: the sub-pool the window layers
     # read, with the window they attend over; set per instance in __init__.
     window_lengths: Mapping[str, int] = MappingProxyType({})
+    decode_window_extra: int = 0
     page_size: int = 1
     use_mla: bool = False
     _fp4_block16_kv_enabled: bool = False
@@ -393,6 +394,16 @@ class TritonAttnBackend(AttentionBackend):
             self.pack_prefix_chunk_kv = None
         # One read rail per window sub-pool the window layers read.
         self.window_lengths = self._window_lengths(model_runner)
+        if self.window_lengths and model_runner.model_config.dtype == torch.bfloat16:
+            config = model_runner.model_config
+            # Glimmer publishes a left distance. An extend rail only holds
+            # the prefix, but the decode rail also holds the current key.
+            if (
+                config.hf_config.model_type == "muse_glimmer"
+                and config.hf_config.is_glimmer_1_5
+                and config.quantization is None
+            ):
+                self.decode_window_extra = 1
         # The decode kernel's "// Lv" stride trick requires attn_logits.shape[-1]
         # to exactly match the layer's v_head_dim, so each value width gets its
         # own scratch; the LSE scratch has no value dimension and serves all.
@@ -748,6 +759,7 @@ class TritonAttnBackend(AttentionBackend):
         with_offsets: bool,
         graph: bool = False,
         aligned: bool = False,
+        decode: bool = False,
     ) -> Dict[str, WindowRail]:
         """Every window rail over the last ``lens`` tokens of each request, in the
         CUDA-graph buffers when ``graph``; ``aligned`` adds the tile-aligned rail."""
@@ -773,7 +785,7 @@ class TritonAttnBackend(AttentionBackend):
                 self.runner_ids,
                 plan,
                 req_pool_indices,
-                window,
+                window + self.decode_window_extra if decode else window,
                 lens,
                 bs,
                 self.device,
@@ -873,7 +885,13 @@ class TritonAttnBackend(AttentionBackend):
             )
             num_kv_splits_lens = seq_lens
         self._window_rails(
-            plan, bs, seq_lens, req_pool_indices, with_offsets=False, graph=True
+            plan,
+            bs,
+            seq_lens,
+            req_pool_indices,
+            with_offsets=False,
+            graph=True,
+            decode=True,
         )
         return kv_indptr, num_kv_splits_lens
 
@@ -1244,6 +1262,7 @@ class TritonAttnBackend(AttentionBackend):
                     forward_batch.seq_lens,
                     forward_batch.req_pool_indices,
                     with_offsets=False,
+                    decode=True,
                 )
             else:
                 kv_indptr, kv_indices = spec_info.kv_indptr, spec_info.kv_indices
@@ -1527,7 +1546,9 @@ class TritonAttnBackend(AttentionBackend):
         self.cuda_graph_window_kv_indices = {
             name: (
                 torch.zeros(
-                    (max_num_tokens * window,), dtype=torch.int64, device=self.device
+                    (max_num_tokens * (window + self.decode_window_extra),),
+                    dtype=torch.int64,
+                    device=self.device,
                 )
                 if kv_indices_buf is None
                 else torch.zeros_like(kv_indices_buf)
