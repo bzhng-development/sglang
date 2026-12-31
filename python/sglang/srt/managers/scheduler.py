@@ -2886,7 +2886,7 @@ class Scheduler(
         self._linker_ingress_pending = (
             [] if linker is not None and linker.supports_ingress_batching else None
         )
-        # Every rank and pipeline stage releases and resumes the KV cache in
+        # Every rank and pipeline stage releases and resumes memory in
         # the same iteration, so each holds and dispatches the same inputs.
         inputs = (
             recv_reqs
@@ -3286,10 +3286,9 @@ class Scheduler(
         )
 
     def maybe_init_kv_release_gate(self) -> None:
-        """Hold generation and embedding inputs while the KV cache is released."""
+        """Hold generation and embedding inputs while any region is released."""
         self.kv_release_gate: Optional[KVReleaseGate] = None
-        # Only the memory saver unmaps a released KV cache; without it the
-        # inputs may run.
+        # Only the memory saver unmaps released memory.
         if not get_exec().features.enable_memory_saver:
             return
         self.kv_release_gate = KVReleaseGate(
