@@ -677,7 +677,7 @@ class Sampler(nn.Module):
             and temperatures.shape == (logits.shape[0], 1)
             and temperatures.device == logits.device
             and logits.dtype == temperatures.dtype == torch.float32
-            and logits.is_contiguous()
+            and logits.stride(1) == 1
             and temperatures.is_contiguous()
             and is_sm100_supported()
         ):

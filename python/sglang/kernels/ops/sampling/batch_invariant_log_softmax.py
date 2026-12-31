@@ -6,11 +6,13 @@ import triton.language as tl
 
 
 @triton.jit
-def _tile_max(logits, maxima, width: tl.constexpr, tiles: tl.constexpr):
+def _tile_max(logits, maxima, row_stride, width: tl.constexpr, tiles: tl.constexpr):
     tile = tl.program_id(0)
     row = tl.program_id(1)
     cols = tile * 1024 + tl.arange(0, 1024)
-    x = tl.load(logits + row * width + cols, cols < width, -float("inf"))
+    x = tl.load(
+        logits + row.to(tl.int64) * row_stride + cols, cols < width, -float("inf")
+    )
     tl.store(maxima + row * tiles + tile, tl.max(x, 0))
 
 
@@ -21,6 +23,7 @@ def _shift_and_sum(
     maxima,
     out,
     sums,
+    row_stride,
     width: tl.constexpr,
     tiles: tl.constexpr,
     padded_tiles: tl.constexpr,
@@ -31,7 +34,7 @@ def _shift_and_sum(
     idx = tl.arange(0, padded_tiles)
     row_max = tl.max(tl.load(maxima + row * tiles + idx, idx < tiles, -float("inf")), 0)
     cols = tile * 1024 + tl.arange(0, 1024)
-    x = tl.load(logits + row * width + cols, cols < width, 0.0)
+    x = tl.load(logits + row.to(tl.int64) * row_stride + cols, cols < width, 0.0)
     # A positive temperature preserves the maximum. Round both divisions as in
     # Tensor.div before the subtraction, including for non-power-of-two scales.
     shifted = tl.div_rn(x, temp) - tl.div_rn(row_max, temp)
@@ -70,14 +73,15 @@ def batch_invariant_log_softmax(
     maxima = logits.new_empty(rows, tiles)
     sums = torch.empty_like(maxima)
     log_norm = logits.new_empty(rows)
-    out = torch.empty_like(logits)
-    _tile_max[grid](logits, maxima, width, tiles)
+    out = logits.new_empty(rows, width)
+    _tile_max[grid](logits, maxima, logits.stride(0), width, tiles)
     _shift_and_sum[grid](
         logits,
         temperatures,
         maxima,
         out,
         sums,
+        logits.stride(0),
         width,
         tiles,
         triton.next_power_of_2(tiles),
