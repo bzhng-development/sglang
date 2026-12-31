@@ -13,14 +13,20 @@ def uses_glimmer_bf16(model_config, on_policy_target):
         on_policy_target != "megatron"
         or model_config is None
         or model_config.dtype != torch.bfloat16
-        or model_config.quantization is not None
     ):
         return False
 
     from sglang.srt.configs.muse_glimmer import MuseGlimmerConfig
 
     config = model_config.hf_config
-    return isinstance(config, MuseGlimmerConfig) and config.is_glimmer_1_5
+    return (
+        isinstance(config, MuseGlimmerConfig)
+        and config.is_glimmer_1_5
+        and (
+            model_config.quantization is None
+            or config.glimmer_precision in ("released", "qat")
+        )
+    )
 
 
 def vision_layer_norm(x, weight, bias, eps):

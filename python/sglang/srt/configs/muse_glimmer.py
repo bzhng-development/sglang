@@ -116,6 +116,7 @@ class MuseGlimmerConfig(PretrainedConfig):
         projector_hidden_act: str = "gelu",
         projector_hidden_size: int = 4096,
         glimmer_full_k_tp: bool = False,
+        glimmer_precision: Optional[str] = None,
         **kwargs,
     ):
         self.vocab_size = vocab_size
@@ -148,6 +149,7 @@ class MuseGlimmerConfig(PretrainedConfig):
         self.out_hidden_size = out_hidden_size
         self.projector_hidden_act = projector_hidden_act
         self.glimmer_full_k_tp = glimmer_full_k_tp
+        self.glimmer_precision = glimmer_precision
         self.projector_hidden_size = projector_hidden_size
         self.padded_projector_hidden_size = projector_hidden_size
         super().__init__(

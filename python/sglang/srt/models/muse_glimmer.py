@@ -151,7 +151,7 @@ def _use_glimmer_15_norms(config, quant_config: QuantizationConfig | None) -> bo
     # Select the checkpoint offset convention at load time, before BI is enabled.
     return (
         config.is_glimmer_1_5
-        and quant_config is None
+        and (quant_config is None or config.glimmer_precision is not None)
         and _is_cuda
         and torch.get_default_dtype() == torch.bfloat16
         and publish_role() is not None
@@ -360,7 +360,12 @@ def _output_projection(input_size, output_size, *, full_k, quant_config, prefix)
     # Keep each dot product intact to avoid rounding BF16 partial sums at TP boundaries.
     if full_k:
         return ColumnParallelLinear(
-            input_size, output_size, bias=False, gather_output=True, prefix=prefix
+            input_size,
+            output_size,
+            bias=False,
+            gather_output=True,
+            quant_config=quant_config,
+            prefix=prefix,
         )
     return RowParallelLinear(
         input_size, output_size, bias=False, quant_config=quant_config, prefix=prefix
@@ -1080,6 +1085,10 @@ def _megatron_vision_norm(x: torch.Tensor, norm: nn.LayerNorm) -> torch.Tensor:
     return vision_layer_norm(x, norm.weight, norm.bias, norm.eps)[0]
 
 
+def _packed_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
+    return layer(x)[0]
+
+
 def _megatron_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
     # Add bias to the FP32 accumulator before rounding to BF16.
     if is_sm100_supported():
@@ -1128,6 +1137,9 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         replicate: bool = False,
     ):
         super().__init__()
+        self.packed_vision = (
+            quant_config is not None and quant_config.get_name() == "glimmer_precision"
+        )
         self.norm1 = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
         self.norm2 = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
         self.attn = VisionAttention(
@@ -1173,6 +1185,8 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         sin: torch.Tensor,
         linear=_megatron_vision_linear,
     ) -> torch.Tensor:
+        if self.packed_vision:
+            linear = _packed_vision_linear
         normed = _megatron_vision_norm(x, self.norm1)
         qkv = linear(normed, self.attn.qkv_proj)
         head_dim = self.attn.head_size
@@ -1497,6 +1511,23 @@ class MuseGlimmerForCausalLM(nn.Module):
     ):
         super().__init__()
         self.config = config
+        self.glimmer_quant = None
+        if config.glimmer_precision is not None:
+            from sglang.srt.layers.quantization.glimmer_precision import (
+                GlimmerPrecisionConfig,
+            )
+
+            if (
+                not _use_glimmer_15_norms(config, quant_config)
+                or not is_sm100_supported()
+                or (get_parallel().tp_size > 1 and not config.glimmer_full_k_tp)
+            ):
+                raise ValueError(
+                    "Glimmer precision requires 1.5 Megatron BF16 on SM100/103 with intact K reductions"
+                )
+            quant_config = self.glimmer_quant = GlimmerPrecisionConfig(
+                config.glimmer_precision, quant_config
+            )
         self.quant_config = quant_config
         if config.glimmer_full_k_tp and (
             not _use_glimmer_15_norms(config, quant_config)
@@ -1576,6 +1607,9 @@ class MuseGlimmerForCausalLM(nn.Module):
         stacked_params_mapping = STANDARD_STACKED_MAPPING.mappings
         params_dict = dict(self.named_parameters())
         loaded = 0
+        precision = getattr(self, "glimmer_quant", None)
+        if precision is not None:
+            precision.begin()
 
         for name, loaded_weight in weights:
             # SGLang derives RoPE itself; the checkpoint ships a cached freqs buffer.
@@ -1588,6 +1622,8 @@ class MuseGlimmerForCausalLM(nn.Module):
 
             if self.checkpoint_uses_vendor_names:
                 name = _vendor_weight_name(name)
+            if precision is not None:
+                precision.observe(name, loaded_weight)
             if ".self_attn." in name and name not in params_dict:
                 prefix, suffix = name.split(".self_attn.", 1)
                 if suffix.startswith("output_gate_proj."):
@@ -1625,6 +1661,8 @@ class MuseGlimmerForCausalLM(nn.Module):
                 break
             else:
                 if name not in params_dict:
+                    if precision is not None:
+                        raise ValueError(f"Unexpected Glimmer checkpoint tensor {name}")
                     logger.warning(
                         "Muse Glimmer: unexpected checkpoint weight %s", name
                     )
@@ -1634,6 +1672,8 @@ class MuseGlimmerForCausalLM(nn.Module):
                 weight_loader(param, loaded_weight)
                 loaded += 1
 
+        if precision is not None:
+            precision.finish()
         logger.info("Muse Glimmer: loaded %d weight tensors", loaded)
 
 
@@ -1653,6 +1693,7 @@ class MuseGlimmerForConditionalGeneration(MuseGlimmerForCausalLM):
         prefix: str = "",
     ):
         super().__init__(config, quant_config=quant_config, prefix=prefix)
+        quant_config = self.quant_config
         self.language_model_only = bool(config.language_model_only)
         if should_skip_vision_tower(config):
             self.builds_vision_tower = False
