@@ -2,7 +2,7 @@
 
 Batch-invariant serving of `meta-models/Muse-Glimmer-1.5-30B` on B300 with zero KL against the Megatron trainer. `bf16` serves the checkpoint as is. `nvfp4` and `mxfp8` quantize the BF16 weights at load, so RL can keep syncing BF16 weights. There is no PR or issue for this work yet.
 
-**Status, 31 December 2026:** the setup steps below ran from scratch in a clean container on the 31 December nightly. The GPU commands are queued on the same image.
+**Status, 31 December 2026:** setup, serve and the batch-invariance check ran as written in a clean container on the 31 December nightly. The benchmark and the Miles trainer commands are queued on the same image.
 
 **Pipeline:** BF16 weights → NVFP4 or MXFP8 packing at load → batch-invariant FlashInfer GEMMs and FlashAttention-4 → FP32 log-softmax → replay in Miles.
 
@@ -32,7 +32,7 @@ W4A16 means NVFP4 weights with BF16 activations.
 
 ## Results
 
-One host with B300 SXM6 GPUs. Batch invariance was measured on the image in section 1. Trainer KL, speed and accuracy were measured on the 15 December nightly with FlashInfer 0.7.7 and are queued for a rerun. In the batch-invariance check, both images give bit-identical log-probabilities for all three recipes.
+One host with B300 SXM6 GPUs. Batch invariance and the `nvfp4` and `mxfp8` trainer KL were measured on the image in section 1. BF16 trainer KL, speed and accuracy were measured on the 15 December nightly with FlashInfer 0.7.7. BF16 trainer KL, speed and OSWorld-G are queued for a rerun. In the batch-invariance check, both images give bit-identical log-probabilities for all three recipes.
 
 ### Batch invariance and KL
 
@@ -42,7 +42,7 @@ Every check compares FP32 log-probabilities over the full 202,048-token vocabula
 | --- | --- | --- | --- |
 | Batch invariance: alone vs batched vs reversed | KL 0, 144 positions | KL 0, 144 positions | KL 0, 144 positions |
 | Batch invariance with `KV=fp8_e4m3` | | KL 0, 144 positions | KL 0, 144 positions |
-| SGLang rollout vs Miles trainer, same recipe | KL 0, 264 sampled positions | KL 0 with the previous kernels, 36 positions. Rerun queued | KL 0, 36 positions |
+| SGLang rollout vs Miles trainer, same recipe | KL 0, 264 sampled positions | KL 0, 36 positions | KL 0, 36 positions |
 | SGLang rollout vs BF16 trainer (control) | | Max KL 0.0946 | Max KL 0.0086 |
 
 The control shows what the KL would be if the trainer ignored the rollout's quantization. TP 2 gives the same bits as TP 1 on this image. TP 4 and 8 matched on earlier commits.
@@ -92,6 +92,7 @@ Next-token loss on 98,280 tokens of long English technical text (24 chunks of 4,
 - FP8 KV is the native cache (`KV=fp8_e4m3`). NVFP4 KV is simulated by quantizing and dequantizing K and V on the 13 global attention layers. The other layers stay BF16.
 - 4-over-6 picks the better of two block scales per 16 elements by squared error. It does not help the KV cache. On the text MLP it lowers the `nvfp4` loss by 0.0018 ± 0.0012. It is an experiment and not an option of this branch.
 - The four KV formats do not differ measurably from each other.
+- For one sequence above about 14K tokens, NVFP4 KV on the global layers with BF16 sliding-window layers is smaller than FP8 KV on every layer. This is calculated from the layer layout. The losses above use 4,096-token chunks, and a 64K-token run is queued.
 
 ## 1. Environment
 
@@ -236,7 +237,15 @@ PY
 
 Expected output is `batched identical`, `reversed identical` and a hash. The hash depends on `RECIPE` and `KV` and is the same for every `TP`.
 
-Reference hash for `nvfp4` with `KV=auto`: `97d7f7f9d6dad62b7b077c1b51e8103ab85be96f3b72df8990e0b1e1cf19850a` (measured at `TP=2`).
+Reference hashes on the image in section 1:
+
+| `RECIPE` | `KV` | `TP` | SHA-256 |
+| --- | --- | --- | --- |
+| `bf16` | `auto` | 1 | `cac692956b892678a8e4313d92eb5a939b9234a6178f092012aaa852d078f05c` |
+| `nvfp4` | `auto` | 1, 2 | `97d7f7f9d6dad62b7b077c1b51e8103ab85be96f3b72df8990e0b1e1cf19850a` |
+| `mxfp8` | `auto` | 1 | `be8960865ef14e66b67d4457e9f5e6a2b18cb1512e71f3de7690e9e7c40bb28a` |
+| `nvfp4` | `fp8_e4m3` | 1 | `a5163eee26767ccab56feaa99a058bcda53cc765148e4a4a6a820780e30db64f` |
+| `mxfp8` | `fp8_e4m3` | 1 | `90dcc6d5fc482ee0330938a64962a5c7b76907aa72ec724780cc2b32de444f44` |
 
 The saved `rollout-*.json` files are the input to the trainer check in the [Miles branch](https://github.com/bzhng-development/miles/blob/glimmer/zero-kl-work/MUSE_GLIMMER_1_5.md).
 
@@ -247,8 +256,8 @@ The saved `rollout-*.json` files are the input to the trainer check in the [Mile
 ```bash bench
 for ISL in 2048 8192; do
   for C in 1 8; do
-    "$P" -m sglang.benchmark.serving --backend sglang --port 30000 --model "$MODEL" \
-      --dataset-name random-ids --random-input-len "$ISL" --random-output-len 1024 --random-range-ratio 1 \
+    PYTHONPATH="$REPRO/sglang/python" "$P" -m sglang.benchmark.serving --backend sglang --port 30000 --model "$MODEL" \
+      --dataset-name random-ids --random-input-len "$ISL" --random-output-len 1024 --random-range-ratio 1 --tokenize-prompt \
       --num-prompts $((C * 3)) --max-concurrency "$C" --warmup-requests "$C" --flush-cache \
       --output-file "$REPRO/bench-$RECIPE-$ISL-$C.jsonl"
   done
