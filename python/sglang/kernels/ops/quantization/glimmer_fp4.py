@@ -6,6 +6,22 @@ import triton.language as tl
 
 
 @triton.jit
+def _unpack_pair(packed):
+    # Decode both nibbles exactly before multiplying the two scales in FP32.
+    pair = tl.inline_asm_elementwise(
+        """{ .reg .b8 a,b,c,d; mov.b32 {a,b,c,d}, $1; cvt.rn.f16x2.e2m1x2 $0, a; }""",
+        constraints="=r,r",
+        args=[packed.to(tl.uint32)],
+        dtype=tl.uint32,
+        is_pure=True,
+        pack=1,
+    )
+    lo = (pair & 65535).to(tl.uint16).to(tl.float16, bitcast=True)
+    hi = (pair >> 16).to(tl.uint16).to(tl.float16, bitcast=True)
+    return tl.join(lo, hi).to(tl.float32)
+
+
+@triton.jit
 def _amax(X, Peak, K: tl.constexpr, WIDTH: tl.constexpr):
     row = tl.program_id(0)
     idx = tl.arange(0, WIDTH)
@@ -125,3 +141,80 @@ def glimmer_fp4_quant(
         enable_fp_fusion=False,
     )
     return codes, scales, inv
+
+
+@triton.jit
+def _decode(
+    Q,
+    Scales,
+    Factor,
+    Out,
+    StrideQ: tl.constexpr,
+    StrideS: tl.constexpr,
+    K: tl.constexpr,
+    ROWWISE: tl.constexpr,
+    WIDTH: tl.constexpr,
+):
+    row = tl.program_id(0)
+    offset = tl.program_id(1) * WIDTH
+    c = offset // 2 + tl.arange(0, WIDTH // 2)
+    s = offset // 16 + tl.arange(0, WIDTH // 16)
+    q = tl.load(Q + row * StrideQ + c, c < K // 2, 0)
+    sf = tl.load(Scales + row * StrideS + s, s < K // 16, 0.0).to(tl.float32)
+    values = tl.reshape(_unpack_pair(q), (WIDTH // 16, 16)) * sf[:, None]
+    if Factor is not None:
+        values = values * tl.load(Factor + (row if ROWWISE else 0))
+    k = offset + tl.arange(0, WIDTH)
+    tl.store(Out + row * K + k, tl.reshape(values, (WIDTH,)), k < K)
+
+
+def glimmer_fp4_unpack(
+    codes: torch.Tensor, scales: torch.Tensor, factor: torch.Tensor | None = None
+) -> torch.Tensor:
+    """Decode rows, accepting padded strides for co-located KV codes and scales."""
+    if (
+        not codes.is_cuda
+        or torch.cuda.get_device_capability(codes.device) not in ((10, 0), (10, 3))
+        or codes.ndim != 2
+        or codes.dtype != torch.uint8
+        or codes.stride(1) != 1
+    ):
+        raise ValueError("Expected 2D E2M1 bytes with unit inner stride on SM100/103")
+    m, h = codes.shape
+    k = h * 2
+    if (
+        not k
+        or k % 16
+        or k > 32768
+        or scales.device != codes.device
+        or scales.dtype != torch.float8_e4m3fn
+        or scales.shape != (m, k // 16)
+        or scales.stride(1) != 1
+    ):
+        raise ValueError("Expected one contiguous E4M3 block scale per 16 values")
+    if max(codes.stride(0), scales.stride(0), k) * m >= 2**31:
+        raise ValueError("Glimmer unpack requires 32-bit offsets")
+    if factor is not None and (
+        factor.device != codes.device
+        or factor.dtype != torch.float32
+        or factor.numel() not in (1, m)
+        or not factor.is_contiguous()
+    ):
+        raise ValueError("Expected a single or rowwise FP32 factor on the input device")
+    result = codes.new_empty((m, k), dtype=torch.bfloat16)
+    if m:
+        width = min(triton.next_power_of_2(k), 2048)
+        _decode[(m, triton.cdiv(k, width))](
+            codes,
+            scales,
+            factor,
+            result,
+            codes.stride(0),
+            scales.stride(0),
+            k,
+            factor is not None and factor.numel() != 1,
+            width,
+            num_warps=1 if width <= 128 else 4,
+            enable_fp_fusion=False,
+        )
+    return result

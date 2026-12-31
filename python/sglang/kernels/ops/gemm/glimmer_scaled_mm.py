@@ -4,21 +4,7 @@ import torch
 import triton
 import triton.language as tl
 
-
-@triton.jit
-def _unpack_pair(packed):
-    # Decode both nibbles exactly before multiplying the two scales in FP32.
-    pair = tl.inline_asm_elementwise(
-        """{ .reg .b8 a,b,c,d; mov.b32 {a,b,c,d}, $1; cvt.rn.f16x2.e2m1x2 $0, a; }""",
-        constraints="=r,r",
-        args=[packed.to(tl.uint32)],
-        dtype=tl.uint32,
-        is_pure=True,
-        pack=1,
-    )
-    lo = (pair & 65535).to(tl.uint16).to(tl.float16, bitcast=True)
-    hi = (pair >> 16).to(tl.uint16).to(tl.float16, bitcast=True)
-    return tl.join(lo, hi).to(tl.float32)
+from sglang.kernels.ops.quantization.glimmer_fp4 import _unpack_pair
 
 
 @triton.jit

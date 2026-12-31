@@ -180,3 +180,9 @@ register_op(
     spec.CUDA_SM100_OR_SM103,
     module="glimmer_fp4",
 )
+register_op(
+    "quantization.glimmer_fp4_unpack",
+    KernelBackend.TRITON,
+    spec.CUDA_SM100_OR_SM103,
+    module="glimmer_fp4",
+)
