@@ -224,6 +224,7 @@ Reference numbers from these commands are pending. The speed table above uses a 
 
 - One host only. Transfers between hosts are untested.
 - The two-GPU BF16 path uses a small direct exchange between GPUs that needs B300 peer atomics. Other GPU counts use NCCL.
+- A weight update for `online` or `mxfp8` must send every tensor. The packed layers do not keep their BF16 weights.
 - LoRA adapters stay in BF16 in every recipe.
 - The KV cache stays in BF16 in every recipe.
 - The grounding harness is not part of this branch. OSWorld-G and ScreenSpot-V2 are public datasets.
