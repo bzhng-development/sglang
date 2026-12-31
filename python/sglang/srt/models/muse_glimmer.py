@@ -221,12 +221,38 @@ def _bi_rms_norm(
     return out if next_norm is None else (out, next_norm(out))
 
 
+def _defer_projection_gather(x: torch.Tensor) -> torch.Tensor:
+    # Preserve gather_output for LoRA sharding. The decoder gathers the
+    # local projection after the adapter delta, just before post-norm.
+    return x
+
+
 def _post_norm_add(
     norm: nn.Module,
     x: torch.Tensor,
     residual: torch.Tensor,
     next_norm: nn.Module | None = None,
+    output_gather=None,
 ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+    if output_gather is not None:
+        if (
+            isinstance(norm, _MuseGlimmerOffsetRMSNorm)
+            and isinstance(next_norm, _MuseGlimmerOffsetRMSNorm)
+            and _use_megatron_bf16_parity(x)
+        ):
+            result = output_gather.try_gather_norm(
+                x,
+                norm.weight.data,
+                residual,
+                next_norm.weight.data,
+                norm.variance_epsilon,
+                next_norm.variance_epsilon,
+            )
+            if result is not None:
+                return result
+        # The final layer, prefill and non-multicast devices still need
+        # the complete projection before the reduction.
+        x = output_gather(x)
     if (
         isinstance(norm, _MuseGlimmerOffsetRMSNorm)
         and _use_megatron_bf16_parity(x)
@@ -707,6 +733,7 @@ class MuseGlimmerDecoderLayer(nn.Module):
             config, quant_config=quant_config, prefix=add_prefix("mlp", prefix)
         )
         self.post_ffn_norm = norm_cls(config.hidden_size, eps=config.post_norm_eps)
+        self.output_gather = None
 
     def forward(
         self,
@@ -726,11 +753,19 @@ class MuseGlimmerDecoderLayer(nn.Module):
             positions, hidden_states, forward_batch, rotary_factors
         )
         residual, hidden_states = _post_norm_add(
-            self.post_attn_norm, hidden_states, residual, self.post_attention_layernorm
+            self.post_attn_norm,
+            hidden_states,
+            residual,
+            self.post_attention_layernorm,
+            self.output_gather,
         )
         hidden_states = self.mlp(hidden_states)
         return _post_norm_add(
-            self.post_ffn_norm, hidden_states, residual, next_input_norm
+            self.post_ffn_norm,
+            hidden_states,
+            residual,
+            next_input_norm,
+            self.output_gather,
         )
 
 
@@ -821,11 +856,15 @@ class MuseGlimmerModel(nn.Module):
         output = MultimemAllGatherer(limit, skip_entry_sync=True, use_pair_epoch=True)
         for layer in self.layers:
             layer.self_attn.gather_input = attn
+            layer.mlp.gather_input = mlp
             if parallel.tp_size == 2 and self.use_glimmer_15_norms:
                 layer.self_attn.gather_gated = attn.try_gather_gated
-            layer.mlp.gather_input = mlp
-            layer.self_attn.o_proj.gather_output_op = output
-            layer.mlp.down_proj.gather_output_op = output
+                layer.output_gather = output
+                gather_op = _defer_projection_gather
+            else:
+                gather_op = output
+            layer.self_attn.o_proj.gather_output_op = gather_op
+            layer.mlp.down_proj.gather_output_op = gather_op
 
     def get_input_embeddings(self) -> nn.Module | _NormalizedTextEmbedding:
         if self.normalize_before_scatter:

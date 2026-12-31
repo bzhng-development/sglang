@@ -644,6 +644,68 @@ class MultimemAllGatherer:
             )
         return None
 
+    def try_gather_norm(
+        self,
+        x: torch.Tensor,
+        weight: torch.Tensor,
+        residual: torch.Tensor,
+        next_weight: torch.Tensor,
+        eps: float,
+        next_eps: float,
+    ) -> tuple[torch.Tensor, torch.Tensor] | None:
+        """Gather two output shards, apply post-norm, then add and normalize.
+
+        The caller must alternate this buffer with a separate collective so
+        both ranks have consumed the row before its next multicast write.
+        """
+        state = self._state
+        if (
+            not self._use_pair_epoch
+            or not self._skip_entry_sync
+            or state is None
+            or state is self._UNINIT
+            or state.world_size != 2
+            or state.hidden_dim != 6656
+            or x.dim() != 2
+            or x.shape[1] != 3328
+            or not 1 <= x.shape[0] <= min(_PAIR_BLOCKS, state.max_token_num)
+            or residual.shape != (x.shape[0], 6656)
+            or weight.shape != (6656,)
+            or next_weight.shape != weight.shape
+            or any(
+                v.dtype != torch.bfloat16
+                or not v.is_contiguous()
+                or v.device != x.device
+                for v in (x, weight, residual, next_weight)
+            )
+            or x.data_ptr() % 16
+            or not x.is_cuda
+        ):
+            return None
+        from sglang.kernels.ops.layernorm.bi_rmsnorm import _gather_pair_rmsnorm
+
+        mem = state.symm_mem_hdl
+        y, normalized = torch.empty_like(residual), torch.empty_like(residual)
+        _gather_pair_rmsnorm[(x.shape[0],)](
+            x,
+            state.comm_buff,
+            mem.multicast_ptr,
+            mem.signal_pad_ptrs_dev,
+            weight,
+            y,
+            residual,
+            next_weight,
+            normalized,
+            6656,
+            eps,
+            next_eps,
+            mem.rank,
+            _MAX_BLOCKS * 2,
+            num_warps=4,
+            enable_fp_fusion=False,
+        )
+        return y, normalized
+
     def try_gather_gated(
         self, x: torch.Tensor, gate: torch.Tensor
     ) -> torch.Tensor | None:
