@@ -152,7 +152,6 @@ class LoRAManager:
             lora_backend == "triton_v2"
             and is_glimmer_15_lora_config(self.base_hf_config)
             and self.dtype == torch.bfloat16
-            and self.base_model.quant_config is None
             and get_exec().deterministic.rl_on_policy_target == "megatron"
         ):
             from functools import partial
