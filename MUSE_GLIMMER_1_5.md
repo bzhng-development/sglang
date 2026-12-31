@@ -2,7 +2,7 @@
 
 Batch-invariant serving of `meta-models/Muse-Glimmer-1.5-30B` on B300 with zero KL against the Megatron trainer. `bf16` serves the checkpoint as is. `nvfp4` and `mxfp8` quantize the BF16 weights at load, so RL can keep syncing BF16 weights. There is no PR or issue for this work yet.
 
-**Status, 31 December 2026:** moved to the 31 December nightly image. The commands below are being rerun on it.
+**Status, 31 December 2026:** the setup steps below ran from scratch in a clean container on the 31 December nightly. The GPU commands are queued on the same image.
 
 **Pipeline:** BF16 weights → NVFP4 or MXFP8 packing at load → batch-invariant FlashInfer GEMMs and FlashAttention-4 → FP32 log-softmax → replay in Miles.
 
@@ -32,7 +32,7 @@ W4A16 means NVFP4 weights with BF16 activations.
 
 ## Results
 
-One host with B300 SXM6 GPUs. The numbers below were measured on the 15 December nightly with FlashInfer 0.7.7. Reruns on the image in section 1 are queued.
+One host with B300 SXM6 GPUs. Batch invariance was measured on the image in section 1. Trainer KL, speed and accuracy were measured on the 15 December nightly with FlashInfer 0.7.7 and are queued for a rerun. In the batch-invariance check, both images give bit-identical log-probabilities for all three recipes.
 
 ### Batch invariance and KL
 
@@ -40,11 +40,12 @@ Every check compares FP32 log-probabilities over the full 202,048-token vocabula
 
 | Check | `bf16` | `nvfp4` | `mxfp8` |
 | --- | --- | --- | --- |
-| Batch invariance: alone vs batched vs reversed | KL 0, 216 positions | KL 0, 144 positions | KL 0, 144 positions |
+| Batch invariance: alone vs batched vs reversed | KL 0, 144 positions | KL 0, 144 positions | KL 0, 144 positions |
+| Batch invariance with `KV=fp8_e4m3` | | KL 0, 144 positions | KL 0, 144 positions |
 | SGLang rollout vs Miles trainer, same recipe | KL 0, 264 sampled positions | KL 0 with the previous kernels, 36 positions. Rerun queued | KL 0, 36 positions |
 | SGLang rollout vs BF16 trainer (control) | | Max KL 0.0946 | Max KL 0.0086 |
 
-The control shows what the KL would be if the trainer ignored the rollout's quantization. Results are also identical on 1, 2, 4 and 8 GPUs. For `nvfp4` and `mxfp8` on 4 and 8 GPUs, that was checked before the move to FlashInfer's kernels.
+The control shows what the KL would be if the trainer ignored the rollout's quantization. TP 2 gives the same bits as TP 1 on this image. TP 4 and 8 matched on earlier commits.
 
 ### Speed and memory
 
@@ -237,6 +238,6 @@ Reference numbers from these commands are queued.
 - The two-GPU BF16 path uses a small direct exchange between GPUs that needs B300 peer atomics. Other GPU counts use NCCL.
 - A weight update for `nvfp4` or `mxfp8` must send every tensor. The packed layers do not keep their BF16 weights.
 - LoRA adapters stay in BF16 in every recipe.
-- The recipes use a BF16 KV cache. `KV=fp8_e4m3` is untested, and the trainer has no matching FP8 KV forward yet.
+- The recipes use a BF16 KV cache by default. `KV=fp8_e4m3` is batch invariant on one GPU with `nvfp4` and `mxfp8`, but its accuracy is not measured yet and the trainer has no matching FP8 KV forward.
 - The grounding harness is not part of this branch. OSWorld-G and ScreenSpot-V2 are public datasets.
 - `nvfp4` here quantizes the BF16 checkpoint. The pre-quantized NVFP4 release uses the normal ModelOpt loader and is outside these results.
