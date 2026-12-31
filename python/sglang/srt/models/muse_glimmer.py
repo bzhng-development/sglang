@@ -982,9 +982,10 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         lengths: list[int],
         cos: torch.Tensor,
         sin: torch.Tensor,
+        linear=_megatron_vision_linear,
     ) -> torch.Tensor:
         normed = _megatron_vision_norm(x, self.norm1)
-        qkv = _megatron_vision_linear(normed, self.attn.qkv_proj)
+        qkv = linear(normed, self.attn.qkv_proj)
         head_dim = self.attn.head_size
         q, k, v = qkv.view(len(x), 3, -1, head_dim).unbind(1)
         q, k = apply_rotary_pos_emb_native_eager(q, k, cos, sin)
@@ -997,10 +998,10 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
             probs = scores.softmax(dim=-1, dtype=torch.float32).to(x.dtype)
             outputs.append(_megatron_vision_bmm(probs, vi).transpose(0, 1))
         context = torch.cat(outputs).reshape(len(x), -1)
-        x = x + _megatron_vision_linear(context, self.attn.proj)
+        x = x + linear(context, self.attn.proj)
         normed = _megatron_vision_norm(x, self.norm2)
-        up = _megatron_vision_linear(normed, self.mlp.fc1)
-        return x + _megatron_vision_linear(nn.functional.gelu(up), self.mlp.fc2)
+        up = linear(normed, self.mlp.fc1)
+        return x + linear(nn.functional.gelu(up), self.mlp.fc2)
 
 
 class MuseGlimmerVisionModel(nn.Module):
@@ -1125,10 +1126,13 @@ class MuseGlimmerVisionModel(nn.Module):
                 "window_attention": cu_window_seqlens.diff().tolist(),
             }
             cos, sin = cos.repeat(1, 2), sin.repeat(1, 2)
-            for layer, kind in zip(self.layers, self.attention_types, strict=True):
-                hidden_states = layer.forward_megatron(
-                    hidden_states, lengths[kind], cos, sin
-                )
+            from sglang.srt.batch_invariant_ops.glimmer import vision_blas
+
+            with vision_blas(_megatron_vision_linear) as linear:
+                for layer, kind in zip(self.layers, self.attention_types, strict=True):
+                    hidden_states = layer.forward_megatron(
+                        hidden_states, lengths[kind], cos, sin, linear
+                    )
             hidden_states = _megatron_vision_norm(
                 hidden_states[permute_inv(window_index)], self.ln_post
             )

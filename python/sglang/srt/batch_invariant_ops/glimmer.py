@@ -1,5 +1,8 @@
 """Numerical contracts for the Glimmer 1.5 BF16 Megatron worker."""
 
+import warnings
+from contextlib import contextmanager
+
 import torch
 
 
@@ -33,6 +36,44 @@ def vision_layer_norm(x, weight, bias, eps):
     return tex.layernorm_fwd(
         x.contiguous(), weight, bias, eps, None, None, tex.DType.kBFloat16, 0, False
     )
+
+
+def _vision_linear(x, layer):
+    # The cuBLASLt bias epilogue runs in FP32 before the BF16 store. The
+    # standard addmm is overridden by the batch-invariant Triton worker.
+    out = x.new_empty((x.size(0), layer.weight.size(0)))
+    return torch.ops.aten.addmm.out(layer.bias, x, layer.weight.t(), out=out)
+
+
+@contextmanager
+def vision_blas(fallback):
+    """Match the trainer's unsplit reductions only inside the vision tower."""
+    from sglang.srt.utils.device import is_sm100_supported
+
+    if not is_sm100_supported() or torch.__version__ < "2.14":
+        yield fallback
+        return
+
+    # As in Megatron, disqualify workspace-using split-K algorithms. Keep
+    # settings off the text path and restore them even on a failed request.
+    cuda = torch.backends.cuda
+    workspace = cuda.cublaslt_workspace_size()
+    library = cuda.preferred_blas_library()
+    reduction = (
+        cuda.matmul.allow_bf16_reduced_precision_reduction,
+        cuda.matmul.allow_bf16_reduced_precision_reduction_split_k,
+    )
+    try:
+        cuda.cublaslt_workspace_size(0)
+        cuda.preferred_blas_library("cublaslt")
+        cuda.matmul.allow_bf16_reduced_precision_reduction = False
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message="bgemm_internal_cublaslt error")
+            yield _vision_linear
+    finally:
+        cuda.matmul.allow_bf16_reduced_precision_reduction = reduction
+        cuda.preferred_blas_library(library)
+        cuda.cublaslt_workspace_size(workspace)
 
 
 def is_fp32_projection(a, b, out_dtype):
