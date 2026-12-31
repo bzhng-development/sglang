@@ -922,6 +922,14 @@ def _megatron_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
     ).to(x.dtype)
 
 
+def _megatron_vision_bmm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    # Each call handles one image or window. Match Megatron's native BMM
+    # reduction, including a partial final tile when patches % 8 == 4.
+    # aten::bmm without out would run the worker-wide Triton override.
+    out = a.new_empty((a.size(0), a.size(1), b.size(2)))
+    return torch.ops.aten.bmm.out(a, b, out=out)
+
+
 class MuseGlimmerVisionEncoderLayer(nn.Module):
     def __init__(
         self,
@@ -984,10 +992,10 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         # The trainer rounds attention scores before the FP32 softmax.
         outputs = []
         for qi, ki, vi in zip(q.split(lengths), k.split(lengths), v.split(lengths)):
-            qi, ki, vi = (t.transpose(0, 1).unsqueeze(0) for t in (qi, ki, vi))
-            scores = (qi @ ki.transpose(-1, -2)) * (head_dim**-0.5)
+            qi, ki, vi = (t.transpose(0, 1) for t in (qi, ki, vi))
+            scores = _megatron_vision_bmm(qi, ki.transpose(1, 2)) * (head_dim**-0.5)
             probs = scores.softmax(dim=-1, dtype=torch.float32).to(x.dtype)
-            outputs.append((probs @ vi).squeeze(0).transpose(0, 1))
+            outputs.append(_megatron_vision_bmm(probs, vi).transpose(0, 1))
         context = torch.cat(outputs).reshape(len(x), -1)
         x = x + _megatron_vision_linear(context, self.attn.proj)
         normed = _megatron_vision_norm(x, self.norm2)
