@@ -17,7 +17,15 @@ The goal was a faster drop-in replacement for the FlashInfer kernel at these sha
 
 ## Result
 
-Output bits and speed have not been measured on a GPU yet.
+On B300 the output is bit-identical to FlashInfer for every M from 1 to 8, on random inputs. Median time per call:
+
+| M | FlashInfer `mm_bf16`, µs | `ordered_bf16_gemm`, µs |
+| ---: | ---: | ---: |
+| 1 | 29.1 | 24.9 |
+| 4 | 28.1 | 24.9 |
+| 8 | 28.2 | 25.1 |
+
+That is about 11% to 14% less time per call. The kernel has not been tried inside serving, so there is no end-to-end number.
 
 ## Check against FlashInfer
 
@@ -29,7 +37,7 @@ git -C "$REPRO/sglang" checkout --detach e04534ba28c79da314bae063bbeed97be2a2072
 PYTHONPATH="$REPRO/sglang/python" "$P" - <<'PY'
 import torch
 from flashinfer import mm_bf16
-from sglang.kernels.ops.gemm import ordered_bf16_gemm
+from sglang.kernels.ops.gemm.ordered_bf16_gemm import ordered_bf16_gemm
 
 torch.manual_seed(0)
 w = torch.randn(3328, 19968, dtype=torch.bfloat16, device="cuda")
