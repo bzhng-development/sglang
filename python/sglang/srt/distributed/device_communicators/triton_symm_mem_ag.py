@@ -32,6 +32,7 @@ _BLOCK_THREADS = 1024
 _NUMEL_PER_THREAD = 8
 _MIN_BLOCKS = 4
 _MAX_BLOCKS = 32
+_PAIR_BLOCKS = 8
 
 
 # ------------------------------------------------------------------------------
@@ -249,6 +250,40 @@ def _blockwise_barrier(
 
 
 @triton.jit
+def _pair_epoch_barrier(pads, rank: tl.constexpr, offset: tl.constexpr):
+    # The two flags on each rank count completed writes from rank 0 and rank 1.
+    # This launch is strictly between collectives on another buffer. A peer
+    # cannot write its next release here before both finish this rendezvous.
+    block = tl.program_id(0)
+    ptrs = pads.to(tl.pointer_type(tl.uint64))
+    own = tl.load(ptrs + rank).to(tl.pointer_type(tl.uint32)) + offset + block * 2
+    other = tl.load(ptrs + 1 - rank).to(tl.pointer_type(tl.uint32)) + offset + block * 2
+    if _get_flat_tid() == 0:
+        tl.inline_asm_elementwise(
+            """
+            {
+                .reg .u32 %epoch, %seen;
+                .reg .pred %p;
+                ld.global.u32 %epoch, [$1];
+                add.u32 %epoch, %epoch, 1;
+                st.global.u32 [$1], %epoch;
+                st.release.sys.global.u32 [$2], %epoch;
+                retry_epoch:
+                ld.acquire.sys.global.u32 %seen, [$3];
+                setp.eq.u32 %p, %seen, %epoch;
+                @!%p bra retry_epoch;
+                mov.u32 $0, %epoch;
+            }
+            """,
+            "=r,l,l,l",
+            args=[own + rank, other + rank, own + 1 - rank],
+            dtype=tl.uint32,
+            is_pure=False,
+            pack=1,
+        )
+
+
+@triton.jit
 def _all_gather_kernel_inner(
     input_ptr,
     multicast_ptr,
@@ -262,6 +297,7 @@ def _all_gather_kernel_inner(
     RANK: tl.constexpr,
     WORLD_SIZE: tl.constexpr,
     SKIP_ENTRY_SYNC: tl.constexpr,
+    PAIR_OFFSET: tl.constexpr,
 ) -> None:
     if SKIP_ENTRY_SYNC == 0:
         _blockwise_barrier(signal_pad_ptr, RANK, WORLD_SIZE, sem="relaxed")
@@ -292,7 +328,10 @@ def _all_gather_kernel_inner(
         block_start += tl.num_programs(axis=0) * BLOCK_SIZE
 
     _sync_threads()
-    _blockwise_barrier(signal_pad_ptr, RANK, WORLD_SIZE, sem="acq_rel")
+    if PAIR_OFFSET:
+        _pair_epoch_barrier(signal_pad_ptr, RANK, PAIR_OFFSET)
+    else:
+        _blockwise_barrier(signal_pad_ptr, RANK, WORLD_SIZE, sem="acq_rel")
 
 
 # ------------------------------------------------------------------------------
@@ -329,8 +368,9 @@ def create_state(
     )
     device = device or torch.device(f"cuda:{torch.cuda.current_device()}")
 
-    # Pad holds _MAX_BLOCKS * world_size uint32 slots; max() never shrinks it.
-    pad_bytes = _MAX_BLOCKS * group.size() * 4
+    # Epoch counters must survive intervening calls to the generic barrier.
+    slots = _MAX_BLOCKS + (_PAIR_BLOCKS if group.size() == 2 else 0)
+    pad_bytes = slots * group.size() * 4
     symm_mem.set_signal_pad_size(max(symm_mem.get_signal_pad_size(), pad_bytes))
     with torch.inference_mode(False), torch.no_grad():
         comm_buff = symm_mem.empty(
@@ -365,6 +405,7 @@ def all_gather_inner(
     tp_hidden_dim: int,
     skip_entry_sync: bool = False,
     safe: bool = True,
+    use_pair_epoch: bool = False,
 ) -> torch.Tensor:
     """Gather ``[T, H/TP]`` shards into ``[T, H]`` along the hidden dim.
 
@@ -399,9 +440,18 @@ def all_gather_inner(
 
     hidden_offset = local_hidden * state.rank_in_group
     symm_mem_hdl = state.symm_mem_hdl
-    num_blocks, block_size, num_warps, numel_per_thread = _launch_config(
-        total_tokens * local_hidden
-    )
+    local_numel = total_tokens * local_hidden
+    pair_offset = 0
+    if use_pair_epoch and skip_entry_sync and world_size == 2 and total_tokens <= 32:
+        pair_offset = _MAX_BLOCKS * world_size
+        num_blocks, block_size = (
+            (1, 128) if local_numel <= 3328 else (_PAIR_BLOCKS, 512)
+        )
+        num_warps, numel_per_thread = block_size // 32, _NUMEL_PER_THREAD
+    else:
+        num_blocks, block_size, num_warps, numel_per_thread = _launch_config(
+            local_numel
+        )
     grid = (num_blocks, 1, 1)
     _all_gather_kernel_inner[grid](
         input_ptr=hidden_states,
@@ -416,6 +466,7 @@ def all_gather_inner(
         RANK=symm_mem_hdl.rank,
         WORLD_SIZE=symm_mem_hdl.world_size,
         SKIP_ENTRY_SYNC=1 if skip_entry_sync else 0,
+        PAIR_OFFSET=pair_offset,
         num_warps=num_warps,
     )
     output = state.comm_buff[:total_tokens, :tp_hidden_dim]
@@ -455,7 +506,9 @@ class MultimemAllGatherer:
     first eager call, and uses the kernel only when the input fits its
     dtype/shape/alignment contract. Guards use TP-replicated quantities so all
     ranks pick the same path. ``skip_entry_sync=True`` drops the entry barrier;
-    only safe when a cross-rank sync sits between consecutive calls."""
+    only safe when a cross-rank sync sits between consecutive calls.
+    With that guarantee, ``use_pair_epoch`` lets two ranks exchange a single
+    release and acquire per block for short BF16 gathers."""
 
     _UNINIT = object()
 
@@ -465,9 +518,11 @@ class MultimemAllGatherer:
         *,
         enabled: bool = True,
         skip_entry_sync: bool = False,
+        use_pair_epoch: bool = False,
     ):
         self._max_tokens = int(max_tokens)
         self._skip_entry_sync = skip_entry_sync
+        self._use_pair_epoch = use_pair_epoch
         # None => always NCCL; _UNINIT => build on first eager call.
         if not get_platform().is_cuda:
             # Multimem symmetric-memory all-gather is an NVLink/CUDA feature;
@@ -533,6 +588,7 @@ class MultimemAllGatherer:
                 tp_hidden_dim=x.shape[-1] * state.world_size,
                 skip_entry_sync=self._skip_entry_sync,
                 safe=False,
+                use_pair_epoch=self._use_pair_epoch,
             )
         # Lazy import avoids a module-load dependency on the distributed facade.
         from sglang.srt.distributed import tensor_model_parallel_all_gather

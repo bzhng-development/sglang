@@ -689,9 +689,9 @@ class MuseGlimmerModel(nn.Module):
         # buffer. The intervening collective synchronizes all ranks before
         # any buffer is reused, including when a gather falls back to NCCL.
         limit = min(16384, recommended_max_tokens(include_prefill=True, floor=64))
-        attn = MultimemAllGatherer(limit, skip_entry_sync=True)
-        mlp = MultimemAllGatherer(limit, skip_entry_sync=True)
-        output = MultimemAllGatherer(limit, skip_entry_sync=True)
+        attn = MultimemAllGatherer(limit, skip_entry_sync=True, use_pair_epoch=True)
+        mlp = MultimemAllGatherer(limit, skip_entry_sync=True, use_pair_epoch=True)
+        output = MultimemAllGatherer(limit, skip_entry_sync=True, use_pair_epoch=True)
         for layer in self.layers:
             layer.self_attn.gather_input = attn
             layer.mlp.gather_input = mlp
