@@ -952,6 +952,16 @@ def handle_multi_item_scoring(server_args: Any):
     )
 
 
+def _deterministic_nccl_options(glimmer_bf16: bool) -> tuple[str, str]:
+    channels = envs.SGLANG_DETERMINISTIC_NCCL_NCHANNELS
+    if glimmer_bf16:
+        # Match Megatron's single tree and allow ring gathers for the full-K route.
+        return "ring,tree;allreduce:tree", str(
+            channels.get() if channels.is_set() else 1
+        )
+    return "allreduce:tree", str(channels.get())
+
+
 def handle_deterministic_inference(server_args: Any):
     from sglang.srt.arg_groups.choices import (
         RADIX_SUPPORTED_DETERMINISTIC_ATTENTION_BACKEND,
@@ -1011,6 +1021,7 @@ def handle_deterministic_inference(server_args: Any):
 
         run_post_process_pass(server_args, _deterministic_sampling_backend)
         is_deepseek_model = False
+        model_arch = None
         if parse_connector_type(cfg.model_path) != ConnectorType.INSTANCE:
             try:
                 hf_config = model_config_of(server_args).hf_config
@@ -1071,8 +1082,18 @@ def handle_deterministic_inference(server_args: Any):
                 run_post_process_pass(server_args, _deterministic_rocm_rccl_check)
                 logger.info("AMD/ROCm: Using 1-stage all-reduce kernel (deterministic)")
             else:
-                # CUDA: use NCCL tree algorithm
-                os.environ["NCCL_ALGO"] = "allreduce:tree"
+                glimmer_bf16 = False
+                if (
+                    model_arch == "MuseGlimmerForConditionalGeneration"
+                    and cfg.rl_on_policy_target == "megatron"
+                ):
+                    from sglang.srt.batch_invariant_ops.glimmer import uses_glimmer_bf16
+
+                    glimmer_bf16 = uses_glimmer_bf16(
+                        model_config_of(server_args), cfg.rl_on_policy_target
+                    )
+                algo, nchannels = _deterministic_nccl_options(glimmer_bf16)
+                os.environ["NCCL_ALGO"] = algo
                 # Not declared: set_default_server_args() writes this field
                 # too, through its `args` parameter, so a declaration here
                 # would be a second source for one field.
@@ -1092,9 +1113,11 @@ def handle_deterministic_inference(server_args: Any):
                 # Each channel carries a differently shaped tree and the
                 # channel count is picked from the message size, so a
                 # token's reduction order would follow the token count.
-                nchannels = str(envs.SGLANG_DETERMINISTIC_NCCL_NCHANNELS.get())
                 os.environ["NCCL_MIN_NCHANNELS"] = nchannels
                 os.environ["NCCL_MAX_NCHANNELS"] = nchannels
                 logger.warning(
-                    "NCCL_ALGO is set to 'allreduce:tree', the NCCL channel count is pinned, and custom and symmetric-memory all reduce are disabled for deterministic inference when TP size > 1."
+                    "NCCL_ALGO=%s with %s channels. Custom and symmetric-memory "
+                    "all-reduce are disabled for deterministic TP inference.",
+                    algo,
+                    nchannels,
                 )
