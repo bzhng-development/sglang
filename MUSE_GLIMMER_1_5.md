@@ -2,9 +2,9 @@
 
 Batch-invariant serving of `meta-models/Muse-Glimmer-1.5-30B` on B300 with zero KL against the Megatron trainer. `bf16` serves the checkpoint as is. `nvfp4` and `mxfp8` quantize the BF16 weights at load, so RL can keep syncing BF16 weights. There is no PR or issue for this work yet.
 
-**Status, 31 December 2026:** the setup, serve, check, benchmark and trainer scoring commands ran as written on the 31 December nightly. The setup ran on the previous commit of this branch. The commits since then change no compiled code.
+**Status, 31 December 2026:** the serve, check, benchmark and trainer scoring commands ran as written on the 31 December nightly with the commits pinned below. The setup ran as written on an earlier commit of this branch. The commits since then change no compiled code.
 
-**Pipeline:** BF16 weights → NVFP4 or MXFP8 packing at load → batch-invariant FlashInfer GEMMs, FlashAttention-4 and, for an NVFP4 KV cache, FlashInfer attention on the global layers → FP32 log-softmax → replay in Miles.
+**Pipeline:** BF16 weights → NVFP4 or MXFP8 packing at load → batch-invariant FlashInfer GEMMs, FlashInfer attention on the 13 global layers and FlashAttention-4 on the 39 sliding-window layers → FP32 log-softmax → replay in Miles.
 
 | Repository | Branch | Role |
 | --- | --- | --- |
@@ -29,11 +29,13 @@ W4A16 means NVFP4 weights with BF16 activations.
 - **MXFP8 scaling:** E4M3 elements with one E8M0 scale per 32 elements. There is no global scale.
 - **W4A16 execution:** the weights are rounded to NVFP4 and held in BF16, so these layers run the BF16 GEMM and save no memory.
 - **Where `nvfp4` comes from:** it follows the layer formats of [`Muse-Glimmer-1.5-30B-NVFP4`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4). Meta trained the text weights of that release with quantization-aware distillation from the BF16 model and applied PTQ to the vision encoder. This recipe quantizes the BF16 weights directly, without that training. The release also defines an NVFP4 KV cache for the 13 global attention layers. `KV=fp4_e4m3_block16` serves that format.
-- **NVFP4 KV cache:** the 13 global layers store packed E2M1 K and V with one E4M3 scale per 16 elements and a global scale of 1.0. FlashInfer's batch-invariant paged attention reads the packed cache in place. Q and the output stay in BF16, and nothing is converted back to BF16 first. The 39 sliding-window layers keep BF16 KV and FlashAttention-4.
+- **NVFP4 KV cache:** the 13 global layers store packed E2M1 K and V with one E4M3 scale per 16 elements and a global scale of 1.0. FlashInfer's batch-invariant paged attention reads the packed cache in place. Q and the output stay in BF16, and nothing is converted back to BF16 first. The 39 sliding-window layers keep BF16 KV.
+- **FP8 KV cache:** the same 13 global layers store K and V as E4M3 without a scale, and FlashInfer reads them in place. The sliding-window layers stay in BF16. On B300, FlashAttention-4 would also cast Q to FP8, which the trainer does not do.
+- **Attention kernels:** in batch-invariant mode the global layers run on FlashInfer for every KV format. FlashAttention-4 cannot split the KV range there, so its decode slows down with context. With `BI=0` every layer runs on FlashAttention-4.
 
 ## Results
 
-One host with B300 SXM6 GPUs. Batch invariance, trainer KL, speed and the reworded OSWorld-G set were measured on the image in section 1. ScreenSpot-V2, the original OSWorld-G set and the 264-position BF16 replay were measured on the 15 December nightly with FlashInfer 0.7.7. In the batch-invariance check, both images give bit-identical log-probabilities for all three recipes.
+One host with B300 SXM6 GPUs. Batch invariance, trainer KL, speed and the reworded OSWorld-G set were measured on the image in section 1. ScreenSpot-V2 and the original OSWorld-G set were measured on the 15 December nightly with FlashInfer 0.7.7.
 
 ### Batch invariance and KL
 
@@ -42,13 +44,15 @@ Every check compares FP32 log-probabilities over the full 202,048-token vocabula
 | Check | `bf16` | `nvfp4` | `mxfp8` |
 | --- | --- | --- | --- |
 | Batch invariance: alone vs batched vs reversed | KL 0, 144 positions | KL 0, 144 positions | KL 0, 144 positions |
-| Batch invariance with `KV=fp8_e4m3` | | KL 0, 144 positions | KL 0, 144 positions |
+| Batch invariance with `KV=fp8_e4m3` | KL 0, 144 positions | KL 0, 144 positions | KL 0, 144 positions |
 | Batch invariance with `KV=fp4_e4m3_block16` | KL 0, 144 positions | KL 0, 144 positions | |
-| SGLang rollout vs Miles trainer, same recipe | KL 0, 264 sampled positions | KL 0, 36 positions | KL 0, 36 positions |
+| SGLang rollout vs Miles trainer, same recipe | KL 0, 36 positions | KL 0, 36 positions | KL 0, 36 positions |
+| SGLang rollout vs Miles trainer, both with FP8 KV | KL 0, 36 positions | KL 0, 36 positions | KL 0, 36 positions |
 | SGLang rollout vs Miles trainer, both with NVFP4 KV | KL 0, 36 positions | KL 0, 36 positions | |
-| SGLang rollout vs BF16 trainer (control) | | Max KL 0.0946 | Max KL 0.0086 |
+| Replay of 132 sampled actions, 64 tokens each, on four real screenshots | 0 of 8,448 differ | 0 of 8,448 differ, also with NVFP4 KV | 0 of 8,448 differ, with FP8 KV |
+| SGLang rollout vs BF16 trainer (control) | | Max KL 0.0997 | Max KL 0.0039 |
 
-The control shows what the KL would be if the trainer ignored the rollout's quantization. TP 2 gives the same bits as TP 1 on this image. TP 4 and 8 matched on earlier commits.
+The action replay compares the FP32 log-probability of each sampled token. The control shows what the KL would be if the trainer ignored the rollout's quantization. TP 2 gives the same bits as TP 1 for `bf16` and `nvfp4`. TP 4 and 8 last matched before the global layers moved to FlashInfer and have not been rerun.
 
 ### Speed and memory
 
@@ -56,47 +60,47 @@ One GPU, 1,024 output tokens, commands from section 6. End-to-end latency in sec
 
 | Input tokens | Concurrency | `bf16` | `nvfp4` | `mxfp8` | `nvfp4` speedup | `mxfp8` speedup |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,048 | 1 | 10.90 | 7.08 | 7.84 | 1.54x | 1.39x |
-| 2,048 | 8 | 11.35 | 7.36 | 8.34 | 1.54x | 1.36x |
-| 8,192 | 1 | 11.69 | 7.75 | 8.56 | 1.51x | 1.36x |
-| 8,192 | 8 | 13.98 | 8.95 | 10.16 | 1.56x | 1.38x |
+| 2,048 | 1 | 11.37 | 7.51 | 8.34 | 1.51x | 1.36x |
+| 2,048 | 8 | 11.83 | 7.82 | 8.77 | 1.51x | 1.35x |
+| 8,192 | 1 | 11.67 | 7.67 | 8.51 | 1.52x | 1.37x |
+| 8,192 | 8 | 14.12 | 9.09 | 10.21 | 1.55x | 1.38x |
 
 Median time to first token (TTFT) and time per output token (TPOT), in milliseconds:
 
 | Input tokens | Concurrency | `bf16` TTFT / TPOT | `nvfp4` TTFT / TPOT | `mxfp8` TTFT / TPOT |
 | ---: | ---: | ---: | ---: | ---: |
-| 2,048 | 1 | 81 / 10.57 | 42 / 6.88 | 50 / 7.62 |
-| 2,048 | 8 | 686 / 10.42 | 328 / 6.86 | 407 / 7.74 |
-| 8,192 | 1 | 342 / 11.09 | 172 / 7.40 | 213 / 8.14 |
-| 8,192 | 8 | 1742 / 11.97 | 870 / 7.90 | 1066 / 8.89 |
+| 2,048 | 1 | 87 / 11.03 | 45 / 7.29 | 53 / 8.10 |
+| 2,048 | 8 | 692 / 10.89 | 330 / 7.32 | 405 / 8.16 |
+| 8,192 | 1 | 372 / 11.03 | 180 / 7.33 | 222 / 8.10 |
+| 8,192 | 8 | 1787 / 12.05 | 940 / 7.96 | 1093 / 8.91 |
 
 Cost of batch invariance and effect of a quantized KV cache, as end-to-end latency in seconds:
 
 | Input tokens | Concurrency | `bf16`, batch invariant | `bf16`, `BI=0` | `nvfp4`, FP8 KV | `nvfp4`, NVFP4 KV | `mxfp8`, FP8 KV |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,048 | 1 | 10.90 | 9.48 | 7.20 | 7.55 | 7.81 |
-| 2,048 | 8 | 11.35 | 10.81 | 7.50 | 7.91 | 8.23 |
-| 8,192 | 1 | 11.69 | 9.76 | 7.84 | 7.71 | 8.48 |
-| 8,192 | 8 | 13.98 | 12.96 | 9.04 | 9.15 | 10.05 |
+| 2,048 | 1 | 11.37 | 9.54 | 7.59 | 7.60 | 8.31 |
+| 2,048 | 8 | 11.83 | 10.79 | 7.89 | 7.95 | 8.77 |
+| 8,192 | 1 | 11.67 | 9.79 | 7.72 | 7.82 | 8.54 |
+| 8,192 | 8 | 14.12 | 12.83 | 9.12 | 9.19 | 10.32 |
 
-- Batch invariance adds 5% to 20% to `bf16` latency on these workloads. The cost is highest at concurrency 1.
-- FP8 KV saves memory and changes latency by less than 2.5%.
-- At these short lengths NVFP4 KV is between 1% faster and 8% slower than BF16 KV with `nvfp4` weights. The gain comes at long context, shown in the next section.
-- GPU memory after startup with a 131,072-token KV pool: 63.6 GiB for `bf16`, 34.7 GiB for `nvfp4` and 39.1 GiB for `mxfp8`. With FP8 KV it is 31.8 GiB and 36.3 GiB.
+- Batch invariance adds 10% to 19% to `bf16` latency on these workloads. The cost is highest at concurrency 1.
+- FP8 and NVFP4 KV save memory. They change latency by 2% or less here.
+- At 2,048 input tokens FlashInfer's kernel on the global layers is 4% to 6% slower than FlashAttention-4 was at concurrency 1. The two are level at 8,192, and FlashInfer is much faster beyond that, as the next section shows.
+- GPU memory after startup with a 131,072-token KV pool: 63.8 GiB for `bf16`, 34.9 GiB for `nvfp4` and 39.3 GiB for `mxfp8`. With FP8 KV it is 34.0 GiB for `nvfp4` and 38.5 GiB for `mxfp8`, and with NVFP4 KV it is 33.6 GiB for `nvfp4`.
 
 ### Long context
 
-One GPU, 1,024 output tokens, batch invariant, every input token prefilled. Each cell is prefill time plus decode time in seconds, median of three runs.
+One GPU, 1,024 output tokens, batch invariant, every input token prefilled. Each cell is prefill time plus decode time in seconds, median of three runs. FP8 and NVFP4 KV apply to the 13 global layers.
 
-| Input tokens | Concurrency | `bf16`, BF16 KV | `bf16`, FP8 KV | `bf16`, NVFP4 KV | `nvfp4`, BF16 KV | `nvfp4`, NVFP4 KV |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8,192 | 1 | 0.33 + 11.39 | 0.33 + 11.56 | 0.35 + 12.03 | 0.17 + 7.62 | 0.18 + 7.99 |
-| 65,536 | 1 | 3.07 + 16.35 | 2.97 + 16.32 | 3.37 + 11.87 | 1.68 + 12.45 | 1.95 + 7.76 |
-| 131,072 | 1 | 6.82 + 22.02 | 6.40 + 21.79 | 8.01 + 12.26 | 4.05 + 18.11 | 5.09 + 8.05 |
-| 65,536 | 4 | 12.34 + 16.23 | 11.91 + 16.19 | 13.56 + 12.19 | 6.78 + 12.42 | 7.80 + 8.51 |
+| Input tokens | Concurrency | `bf16`, BF16 KV | `bf16`, FP8 KV | `bf16`, NVFP4 KV | `nvfp4`, BF16 KV | `nvfp4`, FP8 KV | `nvfp4`, NVFP4 KV |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 1 | 0.35 + 11.32 | 0.35 + 11.44 | 0.35 + 12.03 | 0.17 + 7.57 | 0.18 + 7.98 | 0.18 + 7.99 |
+| 65,536 | 1 | 3.16 + 11.38 | 3.40 + 11.35 | 3.37 + 11.87 | 1.78 + 7.76 | 1.91 + 7.75 | 1.95 + 7.76 |
+| 131,072 | 1 | 7.19 + 11.64 | 7.93 + 11.59 | 8.01 + 12.26 | 4.38 + 7.98 | 4.84 + 7.98 | 5.09 + 8.05 |
+| 65,536 | 4 | 12.85 + 11.76 | 13.64 + 11.92 | 13.56 + 12.19 | 7.13 + 8.16 | 7.61 + 8.21 | 7.80 + 8.51 |
 
-- At 128K input, NVFP4 KV lowers prefill plus decode time by a factor of 1.42 with `bf16` weights and 1.69 with `nvfp4` weights. At 8K it is about 5% slower in this test.
-- The decode gain comes with a different attention kernel. FlashAttention-4 does not split the KV range across blocks in batch-invariant mode, and FP8 KV on FlashAttention-4 is as slow as BF16 KV. FlashInfer's kernel is faster at decode and slower at prefill.
+- BF16 KV is the fastest format. FP8 and NVFP4 KV save memory and do not add speed.
+- The global layers run on FlashInfer's kernel. With FlashAttention-4 on every layer, 128K input with BF16 KV took 6.82 + 22.02 s with `bf16` weights and 4.05 + 18.11 s with `nvfp4`. The kernel change makes that workload 1.53 and 1.79 times as fast end to end.
 
 ### Accuracy
 
@@ -109,7 +113,7 @@ Screen grounding with greedy decoding, one answer per question. Differences are 
 | OSWorld-G, reworded instructions | 564 | 83.69% | 80.85% | 83.33% | −2.84 ± 2.23 | −0.35 ± 2.03 |
 | OSWorld-G, both wordings | 1,128 | | | | −2.30 ± 1.78 | +0.62 ± 1.44 |
 
-The `nvfp4` drop on OSWorld-G is real but small. Both wordings use the same screenshots and targets, and together `nvfp4` is 2.3 points below `bf16`. `mxfp8` shows no drop. An FP8 KV cache makes no measurable difference: on the reworded set it scores 81.03% with `nvfp4` (+0.18 ± 2.39 against BF16 KV) and 83.51% with `mxfp8` (+0.18 ± 2.06). NVFP4 KV has not been run on this benchmark.
+The `nvfp4` drop on OSWorld-G is real but small. Both wordings use the same screenshots and targets, and together `nvfp4` is 2.3 points below `bf16`. `mxfp8` shows no drop. An FP8 KV cache on every layer makes no measurable difference: on the reworded set it scores 81.03% with `nvfp4` (+0.18 ± 2.39 against BF16 KV) and 83.51% with `mxfp8` (+0.18 ± 2.06). NVFP4 KV has not been run on this benchmark. All of these runs used FlashAttention-4 on the global layers, before this branch moved them to FlashInfer.
 
 ### Weight and KV cache formats
 
@@ -126,7 +130,7 @@ Next-token loss on 98,280 tokens of long English technical text (24 chunks of 4,
 | `nvfp4`, 4-over-6 on the text MLP | BF16 | +0.0213 ± 0.0050 | +2.16% |
 | `nvfp4` | FP8 E4M3, all layers | +0.0248 ± 0.0053 | +2.51% |
 
-- FP8 KV is the native cache (`KV=fp8_e4m3`). NVFP4 KV is simulated here by quantizing and dequantizing K and V on the 13 global attention layers. The other layers stay BF16.
+- These rows used FlashAttention-4 on every layer. FP8 KV is a native cache on all 52 layers. NVFP4 KV is simulated here by quantizing and dequantizing K and V on the 13 global attention layers. The other layers stay BF16.
 - 4-over-6 picks the better of two block scales per 16 elements by squared error. It does not help the KV cache. On the text MLP it lowers the `nvfp4` loss by 0.0018 ± 0.0012. It is an experiment and not an option of this branch.
 - In this 4,096-token test the four KV formats do not differ measurably from each other.
 
@@ -134,20 +138,21 @@ The same comparison on 262,140 tokens in four chunks of 65,536. Each chunk joins
 
 | Weights and activations | KV cache | Compared with | Loss change | Perplexity change |
 | --- | --- | --- | ---: | ---: |
-| `bf16` | FP8 E4M3, all layers | `bf16`, BF16 KV | +0.0003 ± 0.0008 | +0.03% |
-| `bf16` | NVFP4 (`KV=fp4_e4m3_block16`) | `bf16`, BF16 KV | +0.0018 ± 0.0007 | +0.18% |
-| `nvfp4` | BF16 | `bf16`, BF16 KV | +0.0186 ± 0.0032 | +1.88% |
-| `nvfp4` | NVFP4 (`KV=fp4_e4m3_block16`) | `nvfp4`, BF16 KV | +0.0024 ± 0.0011 | +0.24% |
+| `bf16` | FP8 (`KV=fp8_e4m3`) | `bf16`, BF16 KV | +0.0004 ± 0.0005 | +0.04% |
+| `bf16` | NVFP4 (`KV=fp4_e4m3_block16`) | `bf16`, BF16 KV | +0.0020 ± 0.0007 | +0.20% |
+| `nvfp4` | BF16 | `bf16`, BF16 KV | +0.0194 ± 0.0030 | +1.96% |
+| `nvfp4` | FP8 (`KV=fp8_e4m3`) | `nvfp4`, BF16 KV | −0.0007 ± 0.0007 | −0.07% |
+| `nvfp4` | NVFP4 (`KV=fp4_e4m3_block16`) | `nvfp4`, BF16 KV | +0.0018 ± 0.0008 | +0.18% |
 
-- These NVFP4 KV rows use the packed cache. A simulated cache read by FlashAttention-4 gave +0.15% and +0.21%, with no growth at depth (+0.17% for tokens 32K to 64K with `bf16` weights).
+- Every row uses the native cache on the global layers, BF16 on the sliding-window layers and the attention kernels of this branch. Moving the global layers from FlashAttention-4 to FlashInfer changed the BF16 KV loss by −0.0003 ± 0.0003 with `bf16` weights and +0.0006 ± 0.0009 with `nvfp4`.
 - Perplexity can miss a loss in long agentic tasks. No agentic evaluation has been run with a quantized KV cache.
-- KV size for one sequence, calculated from the layer layout. NVFP4 on the global layers with BF16 sliding-window layers is smaller than FP8 on every layer above about 14K tokens.
+- KV size for one sequence, calculated from the layer layout. The sliding-window layers hold 2,048 tokens of BF16 KV in every column.
 
-| Context | BF16 | FP8, all layers | NVFP4 global, BF16 sliding window |
+| Context | BF16 | FP8 global layers | NVFP4 global layers |
 | --- | ---: | ---: | ---: |
-| 64K | 0.89 GiB | 0.44 GiB | 0.30 GiB |
-| 128K | 1.70 GiB | 0.85 GiB | 0.53 GiB |
-| 1M | 13.08 GiB | 6.54 GiB | 3.73 GiB |
+| 64K | 0.89 GiB | 0.48 GiB | 0.30 GiB |
+| 128K | 1.70 GiB | 0.89 GiB | 0.53 GiB |
+| 1M | 13.08 GiB | 6.58 GiB | 3.73 GiB |
 
 ## 1. Environment
 
@@ -155,7 +160,7 @@ The same comparison on 262,140 tokens in four chunks of 65,536. Each chunk joins
 | --- | --- |
 | Docker image | `lmsysorg/sglang-nightly:nightly-dev-20261231-53c6433b` |
 | Image digest | `sha256:2ff0c969ca34577928e75e619ce97f2401ce2e5afe9620e487d8989375a6d785` |
-| SGLang | `293225fdb51d53a1a654620c3695f6d5bb8319a1` |
+| SGLang | `c57b55011916cf29dddd95217de699efbcd5511c` |
 | FlashInfer | `733c30240b630fc63d6d0beaca2eb9250a14863b`, based on v0.7.8.post1 |
 | Transformer Engine | 2.22.0, for the vision LayerNorm |
 | Runtime | Python 3.12.16, Torch 2.15.0+cu134, CUDA 13.4, Triton 3.9.0, CuTe DSL 4.8.0, Transformers 5.19.0 |
@@ -182,7 +187,7 @@ set -euo pipefail
 export REPRO=/repro
 export P=/opt/sglang/bin/python3
 git clone --filter=blob:none --no-checkout https://github.com/bzhng-development/sglang.git "$REPRO/sglang"
-git -C "$REPRO/sglang" checkout --detach 293225fdb51d53a1a654620c3695f6d5bb8319a1
+git -C "$REPRO/sglang" checkout --detach c57b55011916cf29dddd95217de699efbcd5511c
 git clone --filter=blob:none --no-checkout https://github.com/bzhng-development/flashinfer.git "$REPRO/flashinfer"
 git -C "$REPRO/flashinfer" checkout --detach 733c30240b630fc63d6d0beaca2eb9250a14863b
 git -C "$REPRO/flashinfer" submodule update --init --depth 1 3rdparty/cutlass 3rdparty/spdlog 3rdparty/cccl
@@ -220,7 +225,7 @@ hf download meta-models/Muse-Glimmer-1.5-30B --revision 4bc2b4050e6e7ea0d989131d
 | Variable | Values | Meaning |
 | --- | --- | --- |
 | `RECIPE` | `bf16`, `nvfp4`, `mxfp8` | Weight and activation format |
-| `KV` | `auto`, `fp8_e4m3`, `fp4_e4m3_block16` | KV cache dtype. `auto` is BF16. `fp8_e4m3` is a plain E4M3 cast without a scale. `fp4_e4m3_block16` is NVFP4 on the global layers and BF16 on the sliding-window layers, and needs `BI=1` for trainer KL |
+| `KV` | `auto`, `fp8_e4m3`, `fp4_e4m3_block16` | KV cache dtype. `auto` is BF16. `fp8_e4m3` is a plain E4M3 cast without a scale. `fp4_e4m3_block16` is NVFP4. Both apply to the global layers and keep the sliding-window layers in BF16. `fp8_e4m3` needs `BI=1` |
 | `TP` | 1, 2, 4, 8 | Tensor parallel size |
 | `BI` | 1, 0 | Batch-invariant kernels and the trainer-matching forward. 0 is only the speed baseline for `bf16` |
 
@@ -234,7 +239,7 @@ if [ "$BI" = 1 ]; then
   export SGLANG_ENABLE_DETERMINISTIC_FLASHINFER_BI_KERNELS=1
   FLAGS+=(--rl-on-policy-target megatron --rl-on-policy-fp32-logprobs)
 fi
-if [ "$KV" = fp4_e4m3_block16 ]; then FLAGS+=(--kv-cache-dtype-skip-layers sliding_window); fi
+if [ "$KV" != auto ]; then FLAGS+=(--kv-cache-dtype-skip-layers sliding_window); fi
 
 OVERRIDE=$("$P" - <<'PY'
 import json, os
@@ -297,13 +302,14 @@ Reference hashes on the image in section 1:
 
 | `RECIPE` | `KV` | `TP` | SHA-256 |
 | --- | --- | --- | --- |
-| `bf16` | `auto` | 1 | `cac692956b892678a8e4313d92eb5a939b9234a6178f092012aaa852d078f05c` |
-| `nvfp4` | `auto` | 1, 2 | `97d7f7f9d6dad62b7b077c1b51e8103ab85be96f3b72df8990e0b1e1cf19850a` |
-| `mxfp8` | `auto` | 1 | `be8960865ef14e66b67d4457e9f5e6a2b18cb1512e71f3de7690e9e7c40bb28a` |
-| `nvfp4` | `fp8_e4m3` | 1 | `a5163eee26767ccab56feaa99a058bcda53cc765148e4a4a6a820780e30db64f` |
+| `bf16` | `auto` | 1 | `c0d5497558ed900ecc75f318544d3894f423c1ea28e365f0634ea42fe1a9510e` |
+| `nvfp4` | `auto` | 1, 2 | `03ce496f0e0a4aa565a03ee3e51897dc33935e47b90e2e9edc20b3190b3eae53` |
+| `mxfp8` | `auto` | 1 | `4fd324813cb2be13acadbb82d40d8603acd2a2302eb7d96ce380c97f658ffe9b` |
+| `bf16` | `fp8_e4m3` | 1 | `ee11ea6b8db189da73e27017c991cbc60365536d378219fa6578638bdea1c875` |
+| `nvfp4` | `fp8_e4m3` | 1 | `b7a48740d85ba79ba914fb810dc1897583bcc52d69bd85b4f7394c64914ced89` |
+| `mxfp8` | `fp8_e4m3` | 1 | `ae3d03011e2abafa484f45250ceeb5a2b103f3a999aaf8bd88dfcacdb72c47fe` |
 | `bf16` | `fp4_e4m3_block16` | 1 | `1203248de3523b3cc46b535c0acd174945f30860de2d41e323996908637f5ffe` |
 | `nvfp4` | `fp4_e4m3_block16` | 1 | `fcd581326c370c2be5acff36a8e7fe66d0d0e4ff554c5f7b6078d3555c0733aa` |
-| `mxfp8` | `fp8_e4m3` | 1 | `90dcc6d5fc482ee0330938a64962a5c7b76907aa72ec724780cc2b32de444f44` |
 
 The saved `rollout-*.json` files are the input to the trainer check in the [Miles branch](https://github.com/bzhng-development/miles/blob/glimmer/zero-kl-work/MUSE_GLIMMER_1_5.md).
 
@@ -330,7 +336,7 @@ The speed table under Results comes from these commands.
 - The two-GPU BF16 path uses a small direct exchange between GPUs that needs B300 peer atomics. Other GPU counts use NCCL.
 - A weight update for `nvfp4` or `mxfp8` must send every tensor. The packed layers do not keep their BF16 weights.
 - LoRA adapters stay in BF16 in every recipe.
-- The recipes use a BF16 KV cache by default. FP8 and NVFP4 KV are tested on one GPU. The trainer matches BF16 and NVFP4 KV and has no FP8 KV forward.
-- The NVFP4 KV cache needs `--disable-prefill-cuda-graph` and does not support speculative decoding.
+- The recipes use a BF16 KV cache by default. FP8 and NVFP4 KV are tested on one GPU.
+- Batch-invariant serving needs `--disable-prefill-cuda-graph`. NVFP4 KV does not support speculative decoding.
 - The grounding harness is not part of this branch. OSWorld-G and ScreenSpot-V2 are public datasets.
 - `nvfp4` here quantizes the BF16 checkpoint. The pre-quantized NVFP4 release uses the normal ModelOpt loader and is outside these results.
