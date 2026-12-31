@@ -284,6 +284,42 @@ def _pair_epoch_barrier(pads, rank: tl.constexpr, offset: tl.constexpr):
 
 
 @triton.jit
+def _sigmoid_mul_gather_pair(
+    values,
+    gate,
+    multicast,
+    pads,
+    tokens,
+    WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+    RANK: tl.constexpr,
+    PAIR_OFFSET: tl.constexpr,
+):
+    # A row from each rank is interleaved into the gathered output. Keep
+    # sigmoid and multiplication in FP32, as in fused_sigmoid_mul.
+    start = tl.program_id(0) * BLOCK
+    while start < tokens * WIDTH:
+        idx = start + tl.arange(0, BLOCK)
+        mask = idx < tokens * WIDTH
+        x = tl.load(values + idx, mask, other=0.0).to(tl.float32)
+        g = tl.load(gate + idx, mask, other=0.0).to(tl.float32)
+        y = (x * tl.sigmoid(g)).to(tl.bfloat16)
+        # Pack eight adjacent BF16 values per v4.b32 multicast store.
+        lo, hi = tl.split(tl.reshape(y.to(tl.uint16, bitcast=True), (BLOCK // 2, 2)))
+        words = lo.to(tl.uint32) | (hi.to(tl.uint32) << 16)
+        ac, bd = tl.split(tl.reshape(words, (BLOCK // 8, 2, 2)))
+        a, c = tl.split(ac)
+        b, d = tl.split(bd)
+        lane = start + tl.arange(0, BLOCK // 8) * 8
+        target = lane + (lane // WIDTH + RANK) * WIDTH
+        ptr = multicast.to(tl.int64).to(tl.pointer_type(tl.bfloat16)) + target
+        _multimem_st_128(ptr, a, b, c, d, lane < tokens * WIDTH)
+        start += tl.num_programs(0) * BLOCK
+    _sync_threads()
+    _pair_epoch_barrier(pads, RANK, PAIR_OFFSET)
+
+
+@triton.jit
 def _all_gather_kernel_inner(
     input_ptr,
     multicast_ptr,
@@ -607,6 +643,51 @@ class MultimemAllGatherer:
                 use_pair_epoch=self._use_pair_epoch,
             )
         return None
+
+    def try_gather_gated(
+        self, x: torch.Tensor, gate: torch.Tensor
+    ) -> torch.Tensor | None:
+        """Fuse attention gating into a paired gather on a prebuilt buffer.
+
+        Caller must alternate this gather with an independent collective
+        before the next write, as for other borrowed pair-epoch views.
+        """
+        state = self._state
+        if (
+            not self._use_pair_epoch
+            or not self._skip_entry_sync
+            or state is self._UNINIT
+            or state is None
+            or state.world_size != 2
+            or state.hidden_dim != 4096
+            or x.dim() != 2
+            or x.shape[-1] != 2048
+            or not 0 < x.shape[0] <= min(32, state.max_token_num)
+            or x.dtype != torch.bfloat16
+            or gate.dtype != x.dtype
+            or gate.shape != x.shape
+            or x.device != gate.device
+            or not x.is_contiguous()
+            or not gate.is_contiguous()
+        ):
+            return None
+        tokens, width = x.shape
+        blocks = 1 if tokens <= 4 else _PAIR_BLOCKS
+        block = 2048 if tokens == 1 or 4 < tokens < 16 else 4096
+        mem = state.symm_mem_hdl
+        _sigmoid_mul_gather_pair[(blocks,)](
+            x,
+            gate,
+            mem.multicast_ptr,
+            mem.signal_pad_ptrs_dev,
+            tokens,
+            width,
+            block,
+            mem.rank,
+            _MAX_BLOCKS * 2,
+            num_warps=block // 256,
+        )
+        return state.comm_buff[:tokens]
 
     @property
     def prebuild_pending(self) -> bool:

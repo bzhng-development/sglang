@@ -432,6 +432,7 @@ class MuseGlimmerAttention(nn.Module):
         self.use_qk_norm = config.use_qk_norm
         self.use_output_gate = config.use_attn_output_gate
         self.gate_stream = None
+        self.gather_gated = None
 
         # Split q/k/v; one module holds one quant format.
         self.unfused_qkv = quant_config is not None
@@ -661,6 +662,10 @@ class MuseGlimmerAttention(nn.Module):
                 gate, _ = projection(hidden_states)
             else:
                 caller.wait_stream(self.gate_stream)
+            if self.gather_gated is not None and attn_out.shape[0] <= 32:
+                gathered = self.gather_gated(attn_out, gate)
+                if gathered is not None:
+                    return self.o_proj(gathered)[0]
             if _is_cuda or _is_cpu:
                 attn_out = fused_sigmoid_mul(attn_out, gate, inplace=True)
             else:
@@ -816,6 +821,8 @@ class MuseGlimmerModel(nn.Module):
         output = MultimemAllGatherer(limit, skip_entry_sync=True, use_pair_epoch=True)
         for layer in self.layers:
             layer.self_attn.gather_input = attn
+            if parallel.tp_size == 2 and self.use_glimmer_15_norms:
+                layer.self_attn.gather_gated = attn.try_gather_gated
             layer.mlp.gather_input = mlp
             layer.self_attn.o_proj.gather_output_op = output
             layer.mlp.down_proj.gather_output_op = output
