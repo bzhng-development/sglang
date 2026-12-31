@@ -1,4 +1,4 @@
-"""Paged attention over an FP4 block-16 KV cache with FlashInfer's batch-invariant kernel."""
+"""Paged attention with FlashInfer's batch-invariant kernel."""
 
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ def paged_kv_csr(
     return indptr.int(), indices.int(), last_page_len.int()
 
 
-class FP4PagedAttention:
-    """Attends packed K and V in place, with BF16 queries and outputs."""
+class BatchInvariantPagedAttention:
+    """Attends a BF16, FP8 or packed FP4 (uint8) cache in place, with BF16 queries and outputs."""
 
     def __init__(
         self,
@@ -40,6 +40,7 @@ class FP4PagedAttention:
         page_size: int,
         max_num_pages: int,
         device: torch.device,
+        kv_data_type: torch.dtype,
     ):
         from flashinfer import (
             BatchDecodeWithPagedKVCacheWrapper,
@@ -50,11 +51,12 @@ class FP4PagedAttention:
         self.page_size = page_size
         self.max_num_pages = max_num_pages
         self.device = device
+        self.kv_data_type = kv_data_type
         self._geometry = (num_q_heads, num_kv_heads, head_dim, page_size)
         self._plan_options = dict(
             sm_scale=self.scaling,
             q_data_type=torch.bfloat16,
-            kv_data_type=torch.uint8,
+            kv_data_type=kv_data_type,
             o_data_type=torch.bfloat16,
         )
         self._decode_cls = BatchDecodeWithPagedKVCacheWrapper
@@ -120,11 +122,13 @@ class FP4PagedAttention:
     def forward(
         self,
         q: torch.Tensor,
-        packed_kv: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+        kv: tuple[torch.Tensor, ...],
         out: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        """``q`` is [tokens, heads, head_dim]. ``packed_kv`` is K, V, K scales, V scales."""
-        k, v, k_scales, v_scales = (
-            x.view(torch.uint8).unflatten(0, (-1, self.page_size)) for x in packed_kv
+        """``q`` is [tokens, heads, head_dim]. An FP4 ``kv`` also has the K and V block scales."""
+        if self.kv_data_type == torch.uint8:
+            kv = [x.view(torch.uint8) for x in kv]
+        k, v, *scales = (x.unflatten(0, (-1, self.page_size)) for x in kv)
+        return self._planned.run(
+            q, (k, v), kv_cache_sf=tuple(scales) if scales else None, out=out
         )
-        return self._planned.run(q, (k, v), kv_cache_sf=(k_scales, v_scales), out=out)

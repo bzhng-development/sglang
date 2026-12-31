@@ -81,6 +81,8 @@ class MuseGlimmerVisionConfig(PretrainedConfig):
 class MuseGlimmerConfig(PretrainedConfig):
     model_type = "muse_glimmer"
     sub_configs = {"vision_config": MuseGlimmerVisionConfig}
+    # The Megatron trainer runs these layers on the same FlashInfer kernel.
+    batch_invariant_full_attention = True
 
     def __init__(
         self,
