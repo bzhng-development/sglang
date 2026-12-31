@@ -896,6 +896,16 @@ class VisionFlash4Attention(nn.Module):
         if not _is_cuda:
             raise Exception("VisionFlash4Attention is only available for cuda")
         super().__init__()
+        # A vision worker can compile FA4 before any decoder backend exists.
+        if (
+            get_context().is_config_namespace_published("exec")
+            and get_exec().deterministic.enable_deterministic_inference
+        ):
+            from sglang.kernels.ops.attention.flash_attn.cute.batch_invariance import (
+                set_batch_invariant,
+            )
+
+            set_batch_invariant(True)
 
     def forward(
         self,
@@ -940,6 +950,7 @@ class VisionFlash4Attention(nn.Module):
             max_seqlen_k=max_seqlen,
             softmax_scale=softmax_scale,
             ver=4,
+            num_splits=1,
         )
 
         return output
