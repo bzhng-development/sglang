@@ -64,6 +64,9 @@ void scaled_short_softmax(const tvm::ffi::TensorView input, const tvm::ffi::Tens
   auto kernel = d <= 256    ? scaled_short_softmax_kernel<256>
                 : d <= 512  ? scaled_short_softmax_kernel<512>
                 : d <= 1024 ? scaled_short_softmax_kernel<1024>
+                : d <= 1280 ? scaled_short_softmax_kernel<1280>
+                : d <= 1536 ? scaled_short_softmax_kernel<1536>
+                : d <= 1792 ? scaled_short_softmax_kernel<1792>
                             : scaled_short_softmax_kernel<2048>;
   LaunchKernel((n + 3) / 4, 128, device.unwrap())(
       kernel,
