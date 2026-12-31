@@ -79,6 +79,45 @@ def vision_blas(fallback):
         cuda.cublaslt_workspace_size(workspace)
 
 
+# K and N for QKV, attention output, gate-up and down at TP1 and
+# gate-up at TP2. Narrower shards run faster on the invariant kernel.
+_DECODE_PROJECTIONS = {
+    (6656, 4608),
+    (4096, 6656),
+    (6656, 39936),
+    (19968, 6656),
+    (6656, 19968),
+}
+
+
+def decode_projection(a, b):
+    """Select the measured unsplit launch for short BF16 projections."""
+    if (
+        a.shape[0] not in (1, 2, 4, 8, 16)
+        or tuple(b.shape) not in _DECODE_PROJECTIONS
+        or b.stride() != (1, b.shape[0])
+        or not a.is_contiguous()
+        or torch.__version__ < "2.14"
+    ):
+        return None
+
+    from sglang.srt.model_executor.runner_utils.capture_mode import get_is_capture_mode
+
+    if not get_is_capture_mode() or torch.cuda.get_device_capability(a.device) != (
+        10,
+        3,
+    ):
+        return None
+
+    # As in the vision encoder, avoid split-K and restore library settings
+    # immediately. This scope is paid once per capture, never on graph replay.
+    with vision_blas(None) as active:
+        if active is not None:
+            out = a.new_empty((a.shape[0], b.shape[1]))
+            return torch.ops.aten.addmm.out(out, a, b, beta=0, out=out)
+    return None
+
+
 def is_fp32_projection(a, b, out_dtype):
     return (
         out_dtype == torch.float32
