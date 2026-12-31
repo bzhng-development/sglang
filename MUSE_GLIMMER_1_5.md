@@ -1,18 +1,27 @@
-# Unused BF16 kernel experiment for Muse Glimmer 1.5
+# SGLang experiment: TMA-based batch-invariant BF16 GEMM for TP 2 decode
 
-This branch is a snapshot of the BF16 work with one extra kernel, `ordered_bf16_gemm`. Serving does not use it. Use [`glimmer/zero-kl-work`](https://github.com/bzhng-development/sglang/blob/glimmer/zero-kl-work/MUSE_GLIMMER_1_5.md) for the current code, recipes and results. There is no PR for this branch.
+One standalone SM103 kernel, `ordered_bf16_gemm`, on a snapshot of the Glimmer BF16 work. Serving does not call it. Current code, recipes and results are on [`glimmer/zero-kl-work`](https://github.com/bzhng-development/sglang/blob/glimmer/zero-kl-work/MUSE_GLIMMER_1_5.md). There is no PR for this branch.
 
-## What it is
+## Kernel
 
-The kernel multiplies 1 to 8 BF16 rows of width 19,968 by the 3,328 × 19,968 down projection that each GPU holds in a two-GPU run. It sums over K in the same order as the FlashInfer kernel that serving uses, one fold per thread block, and loads K through TMA in 13 adjacent tiles. It supports SM103 (B300) only.
+| Property | Value |
+| --- | --- |
+| Target | MLP down projection at TP 2, small decode batches |
+| Shapes | M = 1 to 8 rows, N = 3,328, K = 19,968 |
+| Dtype | BF16 inputs and output, FP32 accumulation |
+| Accumulation | Same order over K as FlashInfer `mm_bf16(batch_invariant=True)`, one K fold per CTA |
+| K loads | TMA, 13 adjacent tiles |
+| Architecture | SM103 (B300) only |
+
+The goal was a faster drop-in replacement for the FlashInfer kernel at these shapes, with the same output bits.
 
 ## Result
 
-Its correctness and speed have not been measured on a GPU yet. A first run is queued.
+Output bits and speed have not been measured on a GPU yet.
 
-## Run it
+## Check against FlashInfer
 
-Use the image and Sections 1 and 2 of the recipe on `glimmer/zero-kl-work`, with this branch checked out instead:
+Use the image and sections 1 and 2 of the recipe on `glimmer/zero-kl-work`, then check out this branch:
 
 ```bash
 git -C "$REPRO/sglang" fetch origin glimmer/tma-experiment
