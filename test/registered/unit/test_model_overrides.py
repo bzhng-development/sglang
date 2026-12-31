@@ -889,6 +889,7 @@ class TestGoldenModelOverrides(_IsolatedPublish):
 
         view = SimpleNamespace(
             rl_on_policy_target=None,
+            rl_on_policy_fp32_logprobs=False,
             enable_deterministic_inference=True,
             enable_aiter_allreduce_fusion=False,
             enable_mixed_chunk=False,
