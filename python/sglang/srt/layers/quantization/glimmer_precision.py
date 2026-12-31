@@ -18,7 +18,7 @@ from sglang.srt.layers.quantization.unquant import (
 from sglang.srt.layers.utils.common import copy_or_rebind_param
 from sglang.srt.runtime_context import get_parallel
 
-_RECIPES = ("online", "mxfp8")
+_RECIPES = ("nvfp4", "mxfp8")
 # Largest E4M3 block scale times the largest E2M1 code.
 _NVFP4_MAX = 448.0 * 6.0
 _E2M1 = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
@@ -188,7 +188,7 @@ class _Nvfp4Linear(_PackedLinear):
 
 
 class GlimmerPrecisionConfig(QuantizationConfig):
-    """``mxfp8`` packs every decoder and vision projection as MXFP8. ``online`` uses
+    """``mxfp8`` packs every decoder and vision projection as MXFP8. ``nvfp4`` uses
     NVFP4 for the text MLP, W4A16 for attention, embeddings, LM head and vision fc1,
     and MXFP8 for the other vision projections."""
 
@@ -226,7 +226,7 @@ class GlimmerPrecisionConfig(QuantizationConfig):
         from sglang.srt.layers.linear import LinearBase
         from sglang.srt.layers.vocab_parallel_embedding import VocabParallelEmbedding
 
-        rounded = self.recipe == "online"
+        rounded = self.recipe == "nvfp4"
         if isinstance(layer, VocabParallelEmbedding):
             return _RoundedEmbedding(self._group(prefix)) if rounded else None
         if not isinstance(layer, LinearBase):
