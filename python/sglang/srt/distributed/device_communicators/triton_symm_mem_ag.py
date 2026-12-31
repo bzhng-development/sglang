@@ -16,6 +16,10 @@ import torch.distributed._symmetric_memory as symm_mem
 import triton
 import triton.language as tl
 
+from sglang.kernels.ops.communication.tagged_all_gather import (
+    exchange_block,
+    exchange_pair,
+)
 from sglang.srt.runtime_context import (
     get_parallel,
     get_platform,
@@ -375,6 +379,66 @@ def _all_gather_kernel_inner(
 # ------------------------------------------------------------------------------
 
 
+def _supports_tagged_pair(device: torch.device) -> bool:
+    # Do not infer native atomic support from the ability to map a peer.
+    props = torch.cuda.get_device_properties(device)
+    if (props.major, props.minor, props.multi_processor_count) != (
+        10,
+        3,
+        148,
+    ) or torch.cuda.device_count() != 2:
+        return False
+    try:
+        from cuda.bindings import runtime
+    except ImportError:
+        return False
+    for src, dst in ((0, 1), (1, 0)):
+        status, value = runtime.cudaDeviceGetP2PAttribute(
+            runtime.cudaDeviceP2PAttr.cudaDevP2PAttrNativeAtomicSupported, src, dst
+        )
+        if status != runtime.cudaError_t.cudaSuccess or value != 1:
+            return False
+    return True
+
+
+@dataclass
+class _TaggedPair:
+    # Keep the symmetric allocation and its rendezvous alive for graph replay.
+    handle: Any
+    inbox: torch.Tensor
+    peer: torch.Tensor
+    epochs: torch.Tensor
+
+    @classmethod
+    def create(cls, state, cpu_group):
+        # All ranks must select the same protocol, even with asymmetric
+        # visibility or missing CUDA bindings. This runs outside capture.
+        with torch.inference_mode(False):
+            enabled = torch.tensor(
+                [int(_supports_tagged_pair(state.device))],
+                dtype=torch.int,
+                device="cpu",
+            )
+            dist.all_reduce(enabled, op=dist.ReduceOp.MIN, group=cpu_group)
+            if not enabled.item():
+                return None
+            words = min(16, state.max_token_num) * (state.hidden_dim // 4)
+            inbox = symm_mem.empty((words,), dtype=torch.int64, device=state.device)
+            handle = symm_mem.rendezvous(inbox, group=state.group)
+            peer = handle.get_buffer(1 - handle.rank, [words], torch.int64)
+            epochs = torch.zeros_like(inbox, dtype=torch.int32)
+            inbox.zero_()
+            # A late zero fill must not overwrite a peer's first message.
+            torch.cuda.current_stream(state.device).synchronize()
+            dist.barrier(group=cpu_group)
+        return cls(handle, inbox, peer, epochs)
+
+    def gather(self, x, out, gate=None):
+        return exchange_pair(
+            x, gate, out, self.peer, self.inbox, self.epochs, self.handle.rank
+        )
+
+
 @dataclass
 class MultimemAllGatherState:
     group: dist.ProcessGroup
@@ -386,6 +450,7 @@ class MultimemAllGatherState:
     comm_buff: torch.Tensor
     # Rendezvous handle; stable for the buffer's lifetime, resolved once.
     symm_mem_hdl: Any
+    tagged: _TaggedPair | None = None
 
 
 def create_state(
@@ -634,6 +699,14 @@ class MultimemAllGatherer:
             and x.shape[-1] % _NUMEL_PER_THREAD == 0
             and x.shape[-1] * state.world_size <= state.hidden_dim
         ):
+            if (
+                not require_entry_sync
+                and state.tagged is not None
+                and state.hidden_dim == 6656
+                and x.shape[-1] == 3328
+                and exchange_block(x.shape[0], 3328)
+            ):
+                return state.tagged.gather(x, state.comm_buff[: x.shape[0]])
             return all_gather_inner(
                 state,
                 x,
@@ -643,6 +716,24 @@ class MultimemAllGatherer:
                 use_pair_epoch=self._use_pair_epoch,
             )
         return None
+
+    def try_gather_silu(self, gate_up: torch.Tensor) -> torch.Tensor | None:
+        """Exchange rounded MLP activations when every CTA has a full tile."""
+        state = self._state
+        if (
+            state is None
+            or state is self._UNINIT
+            or state.tagged is None
+            or state.hidden_dim != 19968
+            or gate_up.dim() != 2
+            or gate_up.shape[1] != state.hidden_dim
+            or gate_up.shape[0] > state.max_token_num
+            or gate_up.dtype != torch.bfloat16
+            or not gate_up.is_contiguous()
+            or not exchange_block(gate_up.shape[0], 9984)
+        ):
+            return None
+        return state.tagged.gather(gate_up, state.comm_buff[: gate_up.shape[0]])
 
     def try_gather_norm(
         self,
@@ -680,6 +771,7 @@ class MultimemAllGatherer:
             )
             or x.data_ptr() % 16
             or not x.is_cuda
+            or (state.tagged is not None and exchange_block(x.shape[0], 3328))
         ):
             return None
         from sglang.kernels.ops.layernorm.bi_rmsnorm import _gather_pair_rmsnorm
@@ -729,11 +821,14 @@ class MultimemAllGatherer:
             or gate.dtype != x.dtype
             or gate.shape != x.shape
             or x.device != gate.device
+            or not x.is_cuda
             or not x.is_contiguous()
             or not gate.is_contiguous()
         ):
             return None
         tokens, width = x.shape
+        if state.tagged is not None and exchange_block(tokens, width):
+            return state.tagged.gather(x, state.comm_buff[:tokens], gate)
         blocks = 1 if tokens <= 4 else _PAIR_BLOCKS
         block = 2048 if tokens == 1 or 4 < tokens < 16 else 4096
         mem = state.symm_mem_hdl
@@ -797,6 +892,15 @@ class MultimemAllGatherer:
                     tp_group.world_size,
                 )
                 return None
+            # As for the multicast epoch barrier, an intervening collective on
+            # another buffer prevents a peer overwriting an unread message.
+            if (
+                self._use_pair_epoch
+                and self._skip_entry_sync
+                and state.world_size == 2
+                and hidden_size in (2048, 3328, 9984)
+            ):
+                state.tagged = _TaggedPair.create(state, tp_group.cpu_group)
             return state
         except Exception as e:
             logger.warning("multimem all-gather disabled (%s)", e)

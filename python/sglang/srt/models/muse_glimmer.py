@@ -384,6 +384,7 @@ class MuseGlimmerMLP(nn.Module):
         )
         self.full_k = config.glimmer_full_k_tp and get_parallel().tp_size > 1
         self.gather_input = tensor_model_parallel_all_gather
+        self.gather_silu = None
         self.down_proj = _output_projection(
             config.intermediate_size,
             config.hidden_size,
@@ -409,6 +410,10 @@ class MuseGlimmerMLP(nn.Module):
             and gate_up.is_contiguous()
             and gate_up.numel() < 2**31
         ):
+            if self.gather_silu is not None:
+                gathered = self.gather_silu(gate_up)
+                if gathered is not None:
+                    return self.down_proj(gathered)[0]
             x = rounded_silu_and_mul(gate_up)
         else:
             x = self.act_fn(gate_up)
@@ -859,6 +864,7 @@ class MuseGlimmerModel(nn.Module):
             layer.mlp.gather_input = mlp
             if parallel.tp_size == 2 and self.use_glimmer_15_norms:
                 layer.self_attn.gather_gated = attn.try_gather_gated
+                layer.mlp.gather_silu = mlp.try_gather_silu
                 layer.output_gather = output
                 gather_op = _defer_projection_gather
             else:
