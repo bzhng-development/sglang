@@ -227,24 +227,19 @@ class LoRARegistry:
             self._registry.move_to_end(name)
             return lora_ref.lora_id
 
+        # Pin every resolved ID before unregister can observe a zero count.
+        # Look up the entire batch first so a missing name pins nothing.
         if isinstance(lora_name, str):
             async with self._registry_lock.writer_lock:
                 lora_id = _lookup(lora_name)
-
-            await self._counters[lora_id].increment(notify_all=False)
+                await self._counters[lora_id].increment(notify_all=False)
             return lora_id
         elif isinstance(lora_name, list):
             async with self._registry_lock.writer_lock:
                 lora_ids = [_lookup(name) for name in lora_name]
-
-            # Increment the counters only after all IDs are looked up.
-            await asyncio.gather(
-                *[
-                    self._counters[id].increment(notify_all=False)
-                    for id in lora_ids
-                    if id is not None
-                ]
-            )
+                for lora_id in lora_ids:
+                    if lora_id is not None:
+                        await self._counters[lora_id].increment(notify_all=False)
             return lora_ids
         else:
             raise TypeError("lora_name must be either a string or a list of strings.")
