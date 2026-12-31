@@ -9,7 +9,7 @@ def sgemm_lora_a_embedding_graph_fwd(
     weights: torch.Tensor,
     weight_indices: torch.Tensor,
     seg_len_tensor: torch.Tensor,
-    scaling_tensor: torch.Tensor,
+    scaling_tensor: Optional[torch.Tensor],
     vocab_size: int,
 ) -> torch.Tensor:
     total_seq_len = inputs.shape[0]
@@ -28,11 +28,11 @@ def sgemm_lora_a_embedding_graph_fwd(
         x_seq = torch.where(batch_token_mask, inputs, 0)
         w_seq = weights[lora_idx]
 
+        result = torch.where(
+            batch_token_mask.unsqueeze(1), F.embedding(x_seq, w_seq.t()), 0
+        )
         output.add_(
-            scaling_tensor[lora_idx]
-            * torch.where(
-                batch_token_mask.unsqueeze(1), F.embedding(x_seq, w_seq.t()), 0
-            )
+            result if scaling_tensor is None else scaling_tensor[lora_idx] * result
         )
 
     return output
@@ -43,7 +43,7 @@ def sgemm_lora_a_graph_fwd(
     weights: torch.Tensor,
     weight_indices: torch.Tensor,
     seg_len_tensor: torch.Tensor,
-    scaling_tensor: torch.Tensor,
+    scaling_tensor: Optional[torch.Tensor],
     num_slices: int = 1,
 ) -> torch.Tensor:
     total_seq_len, input_dim = inputs.shape
@@ -63,7 +63,10 @@ def sgemm_lora_a_graph_fwd(
         x_seq = torch.where(batch_token_mask, inputs, 0)
         w_seq = weights[lora_idx]
 
-        output.add_(scaling_tensor[lora_idx] * torch.mm(x_seq, w_seq.t()))
+        result = torch.mm(x_seq, w_seq.t())
+        output.add_(
+            result if scaling_tensor is None else scaling_tensor[lora_idx] * result
+        )
 
     return output
 
@@ -75,6 +78,7 @@ def sgemm_lora_b_graph_fwd(
     seg_len_tensor: torch.Tensor,
     slice_offsets: torch.Tensor,
     base_output: Optional[torch.Tensor] = None,
+    scaling_tensor: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     total_seq_len, input_dim = inputs.shape
     num_loras, weight_out_dim, _ = weights.shape
@@ -110,8 +114,12 @@ def sgemm_lora_b_graph_fwd(
             w_slice = weights[
                 lora_idx, slice_start_output:slice_end_output
             ]  # (slice_dim, max_rank)
-            output[..., slice_start_output:slice_end_output].add_(
-                torch.mm(x_slice, w_slice.t())
-            )
+            dst = output[..., slice_start_output:slice_end_output]
+            if scaling_tensor is None:
+                dst.add_(torch.mm(x_slice, w_slice.t()))
+            else:
+                delta = torch.mm(x_slice, w_slice.t(), out_dtype=torch.float32)
+                delta.mul_(scaling_tensor[lora_idx])
+                dst.add_(delta.to(dst.dtype))
 
     return output

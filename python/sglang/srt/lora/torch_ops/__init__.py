@@ -2,6 +2,7 @@ from typing import Optional
 
 import torch
 
+from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
 from sglang.srt.lora.utils import LoRABatchInfo
 
 from .graph_lora_ops import (
@@ -12,6 +13,16 @@ from .graph_lora_ops import (
 from .lora_ops import sgemm_lora_a_embedding_fwd as sgemm_lora_a_embedding_control_fwd
 from .lora_ops import sgemm_lora_a_fwd as sgemm_lora_a_control_fwd
 from .lora_ops import sgemm_lora_b_fwd as sgemm_lora_b_control_fwd
+
+
+def _scale_on_b(weights: torch.Tensor) -> bool:
+    # Match the deterministic fused kernels' rounding order. Keep the
+    # FP32 scale until the second product, then round before the base add.
+    return (
+        weights.is_cuda
+        and weights.dtype == torch.bfloat16
+        and is_batch_invariant_mode_enabled()
+    )
 
 
 def sgemm_lora_a_embedding_fwd(
@@ -27,7 +38,7 @@ def sgemm_lora_a_embedding_fwd(
             weights,
             batch_info.weight_indices,
             batch_info.seg_lens,
-            batch_info.scalings,
+            None if _scale_on_b(weights) else batch_info.scalings,
             vocab_size,
         )
     else:
@@ -37,7 +48,7 @@ def sgemm_lora_a_embedding_fwd(
             batch_info.weight_indices_cpu,
             batch_info.seg_lens_cpu,
             batch_info.lora_ranks_cpu,
-            batch_info.scalings_cpu,
+            None if _scale_on_b(weights) else batch_info.scalings_cpu,
             vocab_size,
         )
     return output
@@ -56,7 +67,7 @@ def sgemm_lora_a_fwd(
             weights,
             batch_info.weight_indices,
             batch_info.seg_lens,
-            batch_info.scalings,
+            None if _scale_on_b(weights) else batch_info.scalings,
             num_slices,
         )
     else:
@@ -66,7 +77,7 @@ def sgemm_lora_a_fwd(
             batch_info.weight_indices_cpu,
             batch_info.seg_lens_cpu,
             batch_info.lora_ranks_cpu,
-            batch_info.scalings_cpu,
+            None if _scale_on_b(weights) else batch_info.scalings_cpu,
             num_slices,
         )
     return output
@@ -88,6 +99,7 @@ def sgemm_lora_b_fwd(
             batch_info.seg_lens,
             slice_offsets,
             base_output,
+            scaling_tensor=batch_info.scalings if _scale_on_b(weights) else None,
         )
     else:
         output = sgemm_lora_b_control_fwd(
@@ -98,6 +110,7 @@ def sgemm_lora_b_fwd(
             batch_info.lora_ranks_cpu,
             slice_offsets,
             base_output,
+            scaling_tensor=batch_info.scalings_cpu if _scale_on_b(weights) else None,
         )
     return output
 

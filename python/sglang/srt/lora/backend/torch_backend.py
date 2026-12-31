@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 import torch
@@ -9,7 +9,11 @@ from sglang.srt.lora.torch_ops import (
     sgemm_lora_a_fwd,
     sgemm_lora_b_fwd,
 )
-from sglang.srt.lora.utils import LoRABatchInfo, generate_sequence_lengths
+from sglang.srt.lora.utils import (
+    LoRABatchInfo,
+    generate_sequence_lengths,
+    get_lm_head_pruned_lens,
+)
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 
 
@@ -33,6 +37,9 @@ class TorchNativeLoRABatchInfo(LoRABatchInfo):
 
 class TorchNativeLoRABackend(BaseLoRABackend):
     name = "torch_native"
+    # Both eager and captured operations use fixed offsets for stacked A
+    # slices. Clear unused rank tails when an adapter slot is reused.
+    uses_max_rank_spaced_lora_layout = True
 
     def __init__(
         self,
@@ -69,12 +76,13 @@ class TorchNativeLoRABackend(BaseLoRABackend):
         weights: torch.Tensor,
         stack_num: int = 1,
         *args,
+        pruned_batch_info=None,
         **kwargs,
     ) -> torch.Tensor:
         output_tensor = sgemm_lora_a_fwd(
             inputs=x,
             weights=weights,
-            batch_info=self.batch_info,
+            batch_info=pruned_batch_info or self.batch_info,
             num_slices=stack_num,
         )
 
@@ -87,14 +95,14 @@ class TorchNativeLoRABackend(BaseLoRABackend):
         output_offset_cpu: torch.Tensor,
         base_output: torch.Tensor = None,
         *args,
+        pruned_batch_info=None,
         **kwargs,
     ) -> torch.Tensor:
-        _, weight_out_dim, _ = weights.shape
 
         output_tensor = sgemm_lora_b_fwd(
             inputs=x,
             weights=weights,
-            batch_info=self.batch_info,
+            batch_info=pruned_batch_info or self.batch_info,
             slice_offsets=output_offset_cpu,
             base_output=base_output,
         )
@@ -172,10 +180,14 @@ class TorchNativeLoRABackend(BaseLoRABackend):
                 bs=max_bs_in_cuda_graph,
                 num_segments=self.max_device_loras,
                 seg_lens=torch.full(
-                    (max_bs_in_cuda_graph,), num_tokens_per_req, dtype=torch.int32
+                    (max_bs_in_cuda_graph * num_tokens_per_req,), 1, dtype=torch.int32
                 ),
-                seg_indptr=torch.zeros(max_bs_in_cuda_graph + 1, dtype=torch.int32),
-                weight_indices=torch.zeros(max_bs_in_cuda_graph, dtype=torch.int32),
+                seg_indptr=torch.zeros(
+                    max_bs_in_cuda_graph * num_tokens_per_req + 1, dtype=torch.int32
+                ),
+                weight_indices=torch.zeros(
+                    max_bs_in_cuda_graph * num_tokens_per_req, dtype=torch.int32
+                ),
                 lora_ranks=torch.zeros(self.max_device_loras, dtype=torch.int32),
                 scalings=torch.zeros(self.max_device_loras, dtype=torch.float),
                 permutation=None,
@@ -185,9 +197,9 @@ class TorchNativeLoRABackend(BaseLoRABackend):
             # Initialize seg_indptr for CUDA graph as they remain constant
             # across batches.
             torch.cumsum(
-                self.cuda_graph_batch_info.seg_lens[:max_bs_in_cuda_graph],
+                self.cuda_graph_batch_info.seg_lens,
                 dim=0,
-                out=self.cuda_graph_batch_info.seg_indptr[1 : max_bs_in_cuda_graph + 1],
+                out=self.cuda_graph_batch_info.seg_indptr[1:],
             )
 
     def prepare_lora_batch(
@@ -300,3 +312,34 @@ class TorchNativeLoRABackend(BaseLoRABackend):
 
         batch_info = self._add_moe_lora_info(forward_batch, batch_info)
         self.batch_info = batch_info
+        self.lm_head_batch_info = self.lm_head_pass_batch_infos = None
+        pruned_lens = get_lm_head_pruned_lens(forward_batch)
+        if pruned_lens is not None:
+            self.lm_head_batch_info = self._pruned_info(weight_indices, pruned_lens)
+            segments = self._get_lm_head_pass_segments(weight_indices, pruned_lens)
+            if segments is not None:
+                self.lm_head_pass_batch_infos = [
+                    self._pruned_info(indices, lengths) for indices, lengths in segments
+                ]
+
+    def _pruned_info(self, indices: list[int], lengths: list[int]):
+        # The eager torch kernels iterate CPU segments. Keep both copies
+        # aligned with the rows selected by the logits processor.
+        wi = torch.tensor(indices, dtype=torch.int32, device="cpu")
+        lens = torch.tensor(lengths, dtype=torch.int32, device="cpu")
+        ptr = torch.zeros(len(lengths) + 1, dtype=torch.int32, device="cpu")
+        torch.cumsum(lens, dim=0, out=ptr[1:])
+        return replace(
+            self.batch_info,
+            use_cuda_graph=False,
+            bs=len(lengths),
+            num_segments=len(lengths),
+            expected_tokens=sum(lengths),
+            max_len=max(lengths, default=0),
+            seg_lens_cpu=lens,
+            weight_indices_cpu=wi,
+            seg_indptr_cpu=ptr,
+            seg_lens=lens.to(self.device),
+            weight_indices=wi.to(self.device),
+            seg_indptr=ptr.to(self.device),
+        )
