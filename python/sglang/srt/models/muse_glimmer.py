@@ -684,12 +684,14 @@ class MuseGlimmerModel(nn.Module):
         if parallel.tp_size == 1 or parallel.nnodes != 1:
             return
 
-        # A gatherer returns a borrowed view. Keep input and output buffers
-        # separate and finish using each result before the next projection.
-        limit = min(8192, recommended_max_tokens(include_prefill=True, floor=64))
-        attn = MultimemAllGatherer(limit)
-        mlp = MultimemAllGatherer(limit)
-        output = MultimemAllGatherer(limit)
+        # Each projection gathers its input, consumes that borrowed view, then
+        # gathers its output. The next input gather always uses a separate
+        # buffer. The intervening collective synchronizes all ranks before
+        # any buffer is reused, including when a gather falls back to NCCL.
+        limit = min(16384, recommended_max_tokens(include_prefill=True, floor=64))
+        attn = MultimemAllGatherer(limit, skip_entry_sync=True)
+        mlp = MultimemAllGatherer(limit, skip_entry_sync=True)
+        output = MultimemAllGatherer(limit, skip_entry_sync=True)
         for layer in self.layers:
             layer.self_attn.gather_input = attn
             layer.mlp.gather_input = mlp
