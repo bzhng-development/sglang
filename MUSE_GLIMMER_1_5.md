@@ -91,8 +91,25 @@ Next-token loss on 98,280 tokens of long English technical text (24 chunks of 4,
 
 - FP8 KV is the native cache (`KV=fp8_e4m3`). NVFP4 KV is simulated by quantizing and dequantizing K and V on the 13 global attention layers. The other layers stay BF16.
 - 4-over-6 picks the better of two block scales per 16 elements by squared error. It does not help the KV cache. On the text MLP it lowers the `nvfp4` loss by 0.0018 ± 0.0012. It is an experiment and not an option of this branch.
-- The four KV formats do not differ measurably from each other.
-- For one sequence above about 14K tokens, NVFP4 KV on the global layers with BF16 sliding-window layers is smaller than FP8 KV on every layer. This is calculated from the layer layout. The losses above use 4,096-token chunks, and a 64K-token run is queued.
+- In this 4,096-token test the four KV formats do not differ measurably from each other.
+
+The same comparison on 262,140 tokens in four chunks of 65,536. Each chunk joins several documents, so it tests ordinary text at depth and not long-range retrieval. The ± is a 95% interval over 4,096-token blocks.
+
+| Weights and activations | KV cache | Compared with | Loss change | Perplexity change |
+| --- | --- | --- | ---: | ---: |
+| `bf16` | FP8 E4M3, all layers | `bf16`, BF16 KV | +0.0003 ± 0.0008 | +0.03% |
+| `bf16` | NVFP4, global scale 1.0 | `bf16`, BF16 KV | +0.0015 ± 0.0007 | +0.15% |
+| `nvfp4` | BF16 | `bf16`, BF16 KV | +0.0186 ± 0.0032 | +1.88% |
+| `nvfp4` | NVFP4, global scale 1.0 | `nvfp4`, BF16 KV | +0.0021 ± 0.0011 | +0.21% |
+
+- The NVFP4 KV loss does not grow with depth: +0.17% for tokens 32K to 64K with `bf16` weights.
+- KV size for one sequence, calculated from the layer layout. NVFP4 on the global layers with BF16 sliding-window layers is smaller than FP8 on every layer above about 14K tokens.
+
+| Context | BF16 | FP8, all layers | NVFP4 global, BF16 sliding window |
+| --- | ---: | ---: | ---: |
+| 64K | 0.89 GiB | 0.44 GiB | 0.30 GiB |
+| 128K | 1.70 GiB | 0.85 GiB | 0.53 GiB |
+| 1M | 13.08 GiB | 6.54 GiB | 3.73 GiB |
 
 ## 1. Environment
 
