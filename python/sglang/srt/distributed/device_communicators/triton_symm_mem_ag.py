@@ -566,7 +566,10 @@ class MultimemAllGatherer:
                 )
                 self._state = None
 
-    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+    def __call__(
+        self, x: torch.Tensor, *, require_entry_sync: bool = False
+    ) -> torch.Tensor:
+        """Wait for readers of the previous result on consecutive gathers."""
         state = self._state
         if state is self._UNINIT:
             state = self._build(x)
@@ -586,7 +589,7 @@ class MultimemAllGatherer:
                 state,
                 x,
                 tp_hidden_dim=x.shape[-1] * state.world_size,
-                skip_entry_sync=self._skip_entry_sync,
+                skip_entry_sync=self._skip_entry_sync and not require_entry_sync,
                 safe=False,
                 use_pair_epoch=self._use_pair_epoch,
             )

@@ -1804,8 +1804,12 @@ class LogitsProcessor(nn.Module):
             ):
                 logits = self._tp_lm_head_all_to_all(logits)
                 used_tp_lm_head_all_to_all = True
-            else:
+            elif use_logits_buffer:
                 logits = self._logits_gatherer(logits)
+            else:
+                # Chunks share the symmetric buffer. A faster rank must wait for
+                # its peers to finish casting the previous chunk before reuse.
+                logits = self._logits_gatherer(logits, require_entry_sync=True)
             _trace_e2e_logits(
                 "tp_logits_gather_returned", logits_shape=tuple(logits.shape)
             )
