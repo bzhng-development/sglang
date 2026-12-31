@@ -902,29 +902,9 @@ class MuseGlimmerVisionMLP(nn.Module):
 
 
 def _megatron_vision_norm(x: torch.Tensor, norm: nn.LayerNorm) -> torch.Tensor:
-    # Match the trainer's reduction order on the BF16 vision path.
-    try:
-        from transformer_engine.common import load_framework_extension
+    from sglang.srt.batch_invariant_ops.glimmer import vision_layer_norm
 
-        load_framework_extension("torch")
-        import transformer_engine_torch as tex
-    except ImportError as exc:
-        raise ImportError(
-            "Glimmer 1.5 TP1 BF16 Megatron image rollouts require the trainer's "
-            "Transformer Engine PyTorch extension (tested with 2.22.0)."
-        ) from exc
-
-    return tex.layernorm_fwd(
-        x.contiguous(),
-        norm.weight,
-        norm.bias,
-        norm.eps,
-        None,
-        None,
-        tex.DType.kBFloat16,
-        0,
-        False,
-    )[0]
+    return vision_layer_norm(x, norm.weight, norm.bias, norm.eps)[0]
 
 
 def _megatron_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:

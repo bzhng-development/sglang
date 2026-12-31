@@ -1,0 +1,92 @@
+"""Numerical contracts for the Glimmer 1.5 BF16 Megatron worker."""
+
+import torch
+
+
+def uses_glimmer_bf16(model_config, on_policy_target):
+    if (
+        on_policy_target != "megatron"
+        or model_config is None
+        or model_config.dtype != torch.bfloat16
+        or model_config.quantization is not None
+    ):
+        return False
+
+    from sglang.srt.configs.muse_glimmer import MuseGlimmerConfig
+
+    config = model_config.hf_config
+    return isinstance(config, MuseGlimmerConfig) and config.is_glimmer_1_5
+
+
+def vision_layer_norm(x, weight, bias, eps):
+    try:
+        from transformer_engine.common import load_framework_extension
+
+        load_framework_extension("torch")
+        import transformer_engine_torch as tex
+    except ImportError as exc:
+        raise ImportError(
+            "Glimmer 1.5 BF16 Megatron image rollouts require the trainer's "
+            "Transformer Engine PyTorch extension (tested with 2.22.0)."
+        ) from exc
+
+    return tex.layernorm_fwd(
+        x.contiguous(), weight, bias, eps, None, None, tex.DType.kBFloat16, 0, False
+    )
+
+
+def is_fp32_projection(a, b, out_dtype):
+    return (
+        out_dtype == torch.float32
+        and a.dtype == b.dtype == torch.bfloat16
+        and a.device == b.device
+        and a.ndim == b.ndim == 2
+        and a.shape[0] > 0
+        and a.shape[1] == b.shape[0] > 0
+        and b.shape[1] > 0
+        and a.layout == b.layout == torch.strided
+    )
+
+
+def register_kernels(lib, matmul):
+    original_mm = torch.library.get_kernel("aten::mm.dtype_out", "CUDA")
+    original_ln = torch.library.get_kernel("aten::native_layer_norm", "CUDA")
+
+    def mm_out(keys, a, b, out_dtype, *, out):
+        if (
+            is_fp32_projection(a, b, out_dtype)
+            and out.dtype == out_dtype
+            and out.device == a.device
+            and out.layout == torch.strided
+        ):
+            shape = (a.shape[0], b.shape[1])
+            if out.numel() == 0:
+                out.resize_(shape)
+            if out.shape == shape:
+                # The persistent kernel handles padded rows directly.
+                if out.stride(1) == 1 and out.stride(0) >= shape[1]:
+                    return matmul(a, b, out_dtype, out=out)
+                return out.copy_(matmul(a, b, out_dtype))
+        return original_mm.call_boxed(keys, a, b, out_dtype, out=out)
+
+    def layer_norm(keys, x, normalized_shape, weight, bias, eps):
+        if (
+            x.dtype == torch.bfloat16
+            and x.ndim == 2
+            and x.shape[0] > 0
+            and x.shape[1] == 1536
+            and tuple(normalized_shape) == (1536,)
+            and weight is not None
+            and bias is not None
+            and weight.shape == bias.shape == (1536,)
+            and weight.dtype == bias.dtype == x.dtype
+            and weight.device == bias.device == x.device
+            and weight.is_contiguous()
+            and bias.is_contiguous()
+        ):
+            y, mean, rstd = vision_layer_norm(x, weight, bias, eps)
+            return y, mean.view(-1, 1), rstd.view(-1, 1)
+        return original_ln.call_boxed(keys, x, normalized_shape, weight, bias, eps)
+
+    lib.impl("aten::mm.dtype_out", mm_out, "CUDA", with_keyset=True)
+    lib.impl("aten::native_layer_norm", layer_norm, "CUDA", with_keyset=True)

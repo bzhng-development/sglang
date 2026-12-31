@@ -1054,7 +1054,10 @@ class ModelRunner:
         if get_exec().deterministic.enable_deterministic_inference:
             from sglang.srt.batch_invariant_ops import enable_batch_invariant_mode
 
-            enable_batch_invariant_mode()
+            enable_batch_invariant_mode(
+                model_config=self.model_config,
+                on_policy_target=get_exec().deterministic.rl_on_policy_target,
+            )
 
     def get_pp_proxy_dspark_hidden_size(self) -> int:
         # Graph recapture reaches this outside the draft PP scope, so read the

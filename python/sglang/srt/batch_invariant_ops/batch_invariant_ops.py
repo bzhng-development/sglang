@@ -234,6 +234,7 @@ def _matmul_persistent_triton(
     bias: torch.Tensor | None = None,
     *,
     bias_before_cast: bool = False,
+    out: torch.Tensor | None = None,
 ):
     # Check constraints.
     assert a.shape[1] == b.shape[0], "Incompatible dimensions"
@@ -244,8 +245,11 @@ def _matmul_persistent_triton(
     NUM_SMS = get_device_core_count()
     M, K = a.shape
     K, N = b.shape
-    # Allocates output.
-    c = torch.empty((M, N), device=a.device, dtype=out_dtype)
+    c = (
+        out
+        if out is not None
+        else torch.empty((M, N), device=a.device, dtype=out_dtype)
+    )
 
     # 1D launch kernel where each block gets its own program.
     def grid(META):
@@ -287,7 +291,7 @@ def _matmul_persistent_triton(
             if K > 0 and N > 0
             else False
         ),
-        C_LARGE=c.numel() >= 2**31,
+        C_LARGE=(M - 1) * c.stride(0) + (N - 1) * c.stride(1) >= 2**31,
         HAS_BIAS=bias is not None,
         BIAS_BEFORE_CAST=bias_before_cast,
         **config,
@@ -1601,11 +1605,18 @@ def _rms_norm_aten_compat(input, normalized_shape, weight=None, eps=None):
 
 
 def _mm_dtype_compat(self, mat2, out_dtype):
+    if _glimmer_bf16_LIB is not None:
+        from .glimmer import is_fp32_projection
+
+        if is_fp32_projection(self, mat2, out_dtype):
+            # Preserve the transposed weight's strides instead of copying the head.
+            return _matmul_persistent_triton(self, mat2, out_dtype)
     return matmul_persistent(self.contiguous(), mat2.contiguous(), out_dtype=out_dtype)
 
 
 _batch_invariant_MODE = False
 _batch_invariant_LIB = None
+_glimmer_bf16_LIB = None
 _original_torch_bmm = None
 
 
@@ -1613,7 +1624,32 @@ def is_batch_invariant_mode_enabled():
     return _batch_invariant_MODE
 
 
-def enable_batch_invariant_mode(enable_bmm: bool = True):
+def enable_glimmer_bf16_kernels():
+    global _glimmer_bf16_LIB
+    if _glimmer_bf16_LIB is not None:
+        return
+    if not _batch_invariant_MODE or _is_hip or get_dispatch_device_backend() != "CUDA":
+        raise RuntimeError("Glimmer kernels require CUDA batch-invariant mode")
+
+    from .glimmer import register_kernels
+
+    lib = torch.library.Library("aten", "IMPL")
+    register_kernels(lib, _matmul_persistent_triton)
+    _glimmer_bf16_LIB = lib
+
+
+def enable_batch_invariant_mode(
+    enable_bmm: bool = True, *, model_config=None, on_policy_target=None
+):
+    _enable_batch_invariant_ops(enable_bmm)
+    if model_config is not None and torch.version.cuda is not None:
+        from .glimmer import uses_glimmer_bf16
+
+        if uses_glimmer_bf16(model_config, on_policy_target):
+            enable_glimmer_bf16_kernels()
+
+
+def _enable_batch_invariant_ops(enable_bmm: bool):
     global _batch_invariant_MODE, _batch_invariant_LIB, _original_torch_bmm
     if _batch_invariant_MODE:
         return
@@ -1675,6 +1711,10 @@ def enable_batch_invariant_mode(enable_bmm: bool = True):
 
 def disable_batch_invariant_mode():
     global _batch_invariant_MODE, _batch_invariant_LIB, _original_torch_bmm
+    global _glimmer_bf16_LIB
+    if _glimmer_bf16_LIB is not None:
+        _glimmer_bf16_LIB._destroy()
+        _glimmer_bf16_LIB = None
     if _batch_invariant_LIB is not None:
         _batch_invariant_LIB._destroy()
     if _original_torch_bmm is not None:
@@ -1688,6 +1728,7 @@ def disable_batch_invariant_mode():
 def set_batch_invariant_mode(enabled: bool = True):
     previous_mode = _batch_invariant_MODE
     previous_bmm_enabled = _original_torch_bmm is not None
+    previous_glimmer = _glimmer_bf16_LIB is not None
     try:
         if enabled:
             enable_batch_invariant_mode()
@@ -1695,13 +1736,20 @@ def set_batch_invariant_mode(enabled: bool = True):
             disable_batch_invariant_mode()
         yield
     finally:
-        if (_batch_invariant_MODE, _original_torch_bmm is not None) != (
+        if (
+            _batch_invariant_MODE,
+            _original_torch_bmm is not None,
+            _glimmer_bf16_LIB is not None,
+        ) != (
             previous_mode,
             previous_bmm_enabled,
+            previous_glimmer,
         ):
             disable_batch_invariant_mode()
             if previous_mode:
                 enable_batch_invariant_mode(enable_bmm=previous_bmm_enabled)
+                if previous_glimmer:
+                    enable_glimmer_bf16_kernels()
 
 
 AttentionBlockSize = namedtuple("AttentionBlockSize", ["block_m", "block_n"])
