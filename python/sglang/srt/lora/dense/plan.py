@@ -144,15 +144,43 @@ _BI_WIDE = DensePlan(
     b_tiles={**_b_tiles(), "BLOCK_SIZE_N": 256, "num_warps": 8, "num_stages": 3},
 )
 
+# Long BF16 prefills on SM10x. These projections benefit from skipping the
+# full-size delta buffer. Keep the same FP32 dot and round before the add.
+_BI_DIRECT = replace(
+    _BI_PREFILL,
+    overlap=Overlap.A,
+    round_delta=True,
+    block_size=128,
+    a_tiles={**_a_tiles(), "BLOCK_SIZE_N": 32},
+    b_tiles={**_b_tiles(), "BLOCK_SIZE_K": 32, "num_stages": 3},
+)
+_BI_SHORT_RANK = replace(_BI_DIRECT, block_size=32)
+_BI_SHARDED = replace(_BI_WIDE, overlap=Overlap.A, round_delta=True)
+
 
 def invariant_linear_plan(
-    num_tokens: int, out_features: int, *, sm10x: bool
+    num_tokens: int,
+    out_features: int,
+    in_features: int = 0,
+    max_rank: int = 0,
+    *,
+    sm10x: bool,
 ) -> DensePlan:
     """Fixed grouped plans for Glimmer BF16, with smaller A tiles for short batches."""
     if sm10x:
         if num_tokens <= 16:
             return _BI_NARROW if out_features < 8192 else _BI_DECODE
         if num_tokens >= 2048:
+            if num_tokens <= 8192 and 0 < max_rank <= 128:
+                if (in_features, out_features) == (4096, 6656):
+                    return _BI_DIRECT
+                if (in_features, out_features) == (6656, 19968):
+                    return _BI_DIRECT if max_rank <= 32 else _BI_SHARDED
+                if (in_features, out_features) == (6656, 39936) and num_tokens < 8192:
+                    if max_rank <= 32:
+                        return _BI_SHORT_RANK
+                    if num_tokens >= 4096:
+                        return _BI_DIRECT
             return _BI_WIDE if out_features >= 8192 else _BI_PREFILL
     return _BI_DEFAULT
 
