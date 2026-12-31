@@ -367,6 +367,7 @@ class DenseLoraRunner:
                     lora_ranks=ranks,
                     scalings=scales,
                     planes=bridge.planes,
+                    round_delta=plan.round_delta,
                     bridge_slices=bridge_slices,
                 )
             case BFamily.PER_ROW:

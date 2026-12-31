@@ -181,6 +181,7 @@ def _grouped_lora_b_kernel(
     PAIR_BRIDGE: tl.constexpr,
     RANK: tl.constexpr,
     ADD_INPLACE: tl.constexpr,
+    ROUND_DELTA: tl.constexpr,
     ZERO_SENTINEL: tl.constexpr,
     GROUPS_PER_SLOT: tl.constexpr,
     WEIGHT_DIV: tl.constexpr,
@@ -364,6 +365,12 @@ def _grouped_lora_b_kernel(
     if scalings_ptr is not None:
         accumulator *= scaling
     if ADD_INPLACE:
+        if ROUND_DELTA:
+            # Preserve the intermediate rounding of a separately materialized
+            # adapter delta, including when scaling is not a power of two.
+            accumulator = accumulator.to(destination_ptr.dtype.element_ty).to(
+                tl.float32
+            )
         accumulator += prior
     tl.store(
         destination_ptrs,
@@ -394,6 +401,7 @@ def grouped_lora_b(
     planes: int = 1,
     pair_heads: int = 0,
     bridge_slices: int = 0,
+    round_delta: bool = False,
 ) -> None:
     """Expand an aligned route with ``scaling * bridge @ weight.T`` per slice.
 
@@ -462,6 +470,7 @@ def grouped_lora_b(
         WIDTH=routing.width,
         PAIR_BRIDGE=pair_bridge,
         RANK=weight.shape[2],
+        ROUND_DELTA=round_delta,
         ADD_INPLACE=add_inplace,
         ZERO_SENTINEL=zero_sentinel,
         GROUPS_PER_SLOT=routing.groups_per_slot,

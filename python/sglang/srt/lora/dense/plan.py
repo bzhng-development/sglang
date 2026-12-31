@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cache
 
@@ -76,6 +76,7 @@ class DensePlan:
     a_tiles: dict[str, int | str] = field(default_factory=_a_tiles)
     b_tiles: dict[str, int] = field(default_factory=_b_tiles)
     direct_decode: bool = False
+    round_delta: bool = False
 
     def __post_init__(self) -> None:
         if self.block_size < 16 or self.block_size & (self.block_size - 1):
@@ -129,6 +130,9 @@ _BI_DECODE = DensePlan(
     overlap=Overlap.AB_DELTA,
     a_tiles={**_a_tiles(), "BLOCK_SIZE_N": 16, "BLOCK_SIZE_K": 256, "num_warps": 1},
 )
+# Narrow projections finish close to A. Let B update the base directly
+# after rounding the delta. Wide projections can hide B under the base GEMM.
+_BI_NARROW = replace(_BI_DECODE, overlap=Overlap.A, round_delta=True)
 _BI_PREFILL = DensePlan(
     overlap=Overlap.AB_DELTA,
     block_size=64,
@@ -147,7 +151,7 @@ def invariant_linear_plan(
     """Fixed grouped plans for Glimmer BF16, with smaller A tiles for short batches."""
     if sm10x:
         if num_tokens <= 16:
-            return _BI_DECODE
+            return _BI_NARROW if out_features < 8192 else _BI_DECODE
         if num_tokens >= 2048:
             return _BI_WIDE if out_features >= 8192 else _BI_PREFILL
     return _BI_DEFAULT
