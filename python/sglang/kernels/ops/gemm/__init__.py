@@ -732,5 +732,3 @@ for _op, _backend, _target in (
         target=f"sglang.kernels.ops.gemm.{_target}",
     )
 del _op, _backend, _target
-
-register_op("gemm.glimmer_scaled_mm", KernelBackend.TRITON, spec.CUDA_SM100_OR_SM103)

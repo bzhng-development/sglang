@@ -15,6 +15,7 @@
 import logging
 import math
 from array import array
+from functools import partial
 from typing import Iterable, List, Optional, Tuple
 
 import torch
@@ -470,36 +471,45 @@ class MuseGlimmerAttention(nn.Module):
         self.gate_stream = None
         self.gather_gated = None
 
-        # Keep each quantized projection and its scales separate. With adapters
-        # active, expose one logical QKV to the rank and slot manager.
-        lora = config.is_glimmer_1_5 and get_lora().enable_lora
-        self.unfused_qkv = quant_config is not None and not lora
-        qkv_config = quant_config
-        if quant_config is not None:
-            from sglang.srt.layers.quantization.glimmer_qkv import (
-                SplitQKVConfig,
-                split_projections,
-            )
-
-            if self.unfused_qkv:
-                self.q_proj, self.k_proj, self.v_proj = split_projections(
-                    config.hidden_size,
-                    self.total_num_heads * self.head_dim,
-                    self.total_num_kv_heads * self.head_dim,
-                    max(1, tp_size // self.total_num_kv_heads),
-                    quant_config,
-                    prefix,
+        # Split q/k/v; one module holds one quant format.
+        self.unfused_qkv = quant_config is not None and config.glimmer_precision is None
+        if self.unfused_qkv:
+            if self.total_num_kv_heads < tp_size:
+                raise ValueError(
+                    "Muse Glimmer unfused q/k/v needs num_key_value_heads >= tp_size "
+                    f"(got {self.total_num_kv_heads} kv heads, tp_size={tp_size}); "
+                    "the KV-head replication QKVParallelLinear does is not "
+                    "reproduced here."
                 )
-            else:
-                qkv_config = SplitQKVConfig(quant_config)
-        if not self.unfused_qkv:
+            self.q_proj = ColumnParallelLinear(
+                config.hidden_size,
+                self.total_num_heads * self.head_dim,
+                bias=False,
+                quant_config=quant_config,
+                prefix=add_prefix("q_proj", prefix),
+            )
+            self.k_proj = ColumnParallelLinear(
+                config.hidden_size,
+                self.total_num_kv_heads * self.head_dim,
+                bias=False,
+                quant_config=quant_config,
+                prefix=add_prefix("k_proj", prefix),
+            )
+            self.v_proj = ColumnParallelLinear(
+                config.hidden_size,
+                self.total_num_kv_heads * self.head_dim,
+                bias=False,
+                quant_config=quant_config,
+                prefix=add_prefix("v_proj", prefix),
+            )
+        else:
             self.qkv_proj = QKVParallelLinear(
                 config.hidden_size,
                 self.head_dim,
                 self.total_num_heads,
                 self.total_num_kv_heads,
                 bias=False,
-                quant_config=qkv_config,
+                quant_config=quant_config,
                 prefix=add_prefix("qkv_proj", prefix),
             )
         self.full_k = config.glimmer_full_k_tp and tp_size > 1
@@ -513,7 +523,7 @@ class MuseGlimmerAttention(nn.Module):
         )
         if self.use_output_gate:
             # LoRA distinguishes self_attn.gate_proj from the packed MLP gate.
-            self.use_lora_gate = lora
+            self.use_lora_gate = config.is_glimmer_1_5 and get_lora().enable_lora
             gate = ColumnParallelLinear(
                 config.hidden_size,
                 self.total_num_heads * self.head_dim,
@@ -1085,10 +1095,6 @@ def _megatron_vision_norm(x: torch.Tensor, norm: nn.LayerNorm) -> torch.Tensor:
     return vision_layer_norm(x, norm.weight, norm.bias, norm.eps)[0]
 
 
-def _packed_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
-    return layer(x)[0]
-
-
 def _megatron_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
     # Add bias to the FP32 accumulator before rounding to BF16.
     if is_sm100_supported():
@@ -1102,6 +1108,16 @@ def _megatron_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
     return _matmul_persistent_triton(
         x, layer.weight.t(), out_dtype=torch.float32, bias=layer.bias
     ).to(x.dtype)
+
+
+def _mxfp8_vision_linear(
+    x: torch.Tensor, layer: nn.Module, bf16_linear
+) -> torch.Tensor:
+    from sglang.srt.layers.quantization.glimmer_precision import Mxfp8Linear
+
+    if isinstance(layer.quant_method, Mxfp8Linear):
+        return layer(x)[0]
+    return bf16_linear(x, layer)
 
 
 def _megatron_vision_bmm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -1137,7 +1153,7 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         replicate: bool = False,
     ):
         super().__init__()
-        self.packed_vision = (
+        self.quantizes_vision = (
             quant_config is not None and quant_config.get_name() == "glimmer_precision"
         )
         self.norm1 = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
@@ -1185,8 +1201,8 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         sin: torch.Tensor,
         linear=_megatron_vision_linear,
     ) -> torch.Tensor:
-        if self.packed_vision:
-            linear = _packed_vision_linear
+        if self.quantizes_vision:
+            linear = partial(_mxfp8_vision_linear, bf16_linear=linear)
         normed = _megatron_vision_norm(x, self.norm1)
         qkv = linear(normed, self.attn.qkv_proj)
         head_dim = self.attn.head_size
@@ -1511,23 +1527,22 @@ class MuseGlimmerForCausalLM(nn.Module):
     ):
         super().__init__()
         self.config = config
-        self.glimmer_quant = None
         if config.glimmer_precision is not None:
             from sglang.srt.layers.quantization.glimmer_precision import (
                 GlimmerPrecisionConfig,
             )
 
             if (
-                not _use_glimmer_15_norms(config, quant_config)
+                quant_config is not None
+                or not _use_glimmer_15_norms(config, quant_config)
                 or not is_sm100_supported()
                 or (get_parallel().tp_size > 1 and not config.glimmer_full_k_tp)
             ):
                 raise ValueError(
-                    "Glimmer precision requires 1.5 Megatron BF16 on SM100/103 with intact K reductions"
+                    "glimmer_precision requires an unquantized Glimmer 1.5 checkpoint, "
+                    "Megatron on-policy BF16 on SM100/103 and glimmer_full_k_tp above TP1"
                 )
-            quant_config = self.glimmer_quant = GlimmerPrecisionConfig(
-                config.glimmer_precision, quant_config
-            )
+            quant_config = GlimmerPrecisionConfig(config.glimmer_precision)
         self.quant_config = quant_config
         if config.glimmer_full_k_tp and (
             not _use_glimmer_15_norms(config, quant_config)
@@ -1607,9 +1622,6 @@ class MuseGlimmerForCausalLM(nn.Module):
         stacked_params_mapping = STANDARD_STACKED_MAPPING.mappings
         params_dict = dict(self.named_parameters())
         loaded = 0
-        precision = getattr(self, "glimmer_quant", None)
-        if precision is not None:
-            precision.begin()
 
         for name, loaded_weight in weights:
             # SGLang derives RoPE itself; the checkpoint ships a cached freqs buffer.
@@ -1622,16 +1634,8 @@ class MuseGlimmerForCausalLM(nn.Module):
 
             if self.checkpoint_uses_vendor_names:
                 name = _vendor_weight_name(name)
-            if precision is not None:
-                precision.observe(name, loaded_weight)
-            if ".self_attn." in name and name not in params_dict:
-                prefix, suffix = name.split(".self_attn.", 1)
-                if suffix.startswith("output_gate_proj."):
-                    name = name.replace(".output_gate_proj.", ".gate_proj.")
-                elif suffix.startswith(("q_proj.", "k_proj.", "v_proj.")):
-                    child = f"{prefix}.self_attn.qkv_proj.{suffix}"
-                    if child in params_dict:
-                        name = child
+            if ".self_attn.output_gate_proj." in name and name not in params_dict:
+                name = name.replace(".output_gate_proj.", ".gate_proj.")
 
             if (
                 not self.model.use_glimmer_15_norms
@@ -1661,8 +1665,6 @@ class MuseGlimmerForCausalLM(nn.Module):
                 break
             else:
                 if name not in params_dict:
-                    if precision is not None:
-                        raise ValueError(f"Unexpected Glimmer checkpoint tensor {name}")
                     logger.warning(
                         "Muse Glimmer: unexpected checkpoint weight %s", name
                     )
@@ -1672,8 +1674,6 @@ class MuseGlimmerForCausalLM(nn.Module):
                 weight_loader(param, loaded_weight)
                 loaded += 1
 
-        if precision is not None:
-            precision.finish()
         logger.info("Muse Glimmer: loaded %d weight tensors", loaded)
 
 

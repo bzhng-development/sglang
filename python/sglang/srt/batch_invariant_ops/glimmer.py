@@ -2,8 +2,6 @@
 
 import warnings
 from contextlib import contextmanager
-from dataclasses import replace
-from functools import lru_cache
 
 import torch
 
@@ -22,10 +20,7 @@ def uses_glimmer_bf16(model_config, on_policy_target):
     return (
         isinstance(config, MuseGlimmerConfig)
         and config.is_glimmer_1_5
-        and (
-            model_config.quantization is None
-            or config.glimmer_precision in ("released", "qat")
-        )
+        and model_config.quantization is None
     )
 
 
@@ -82,86 +77,6 @@ def vision_blas(fallback):
         cuda.matmul.allow_bf16_reduced_precision_reduction = reduction
         cuda.preferred_blas_library(library)
         cuda.cublaslt_workspace_size(workspace)
-
-
-# K and N for QKV, attention output, gate-up and down at TP1 and
-# gate-up at TP2. Narrower shards run faster on the invariant kernel.
-_DECODE_PROJECTIONS = {
-    (6656, 4608),
-    (4096, 6656),
-    (6656, 39936),
-    (19968, 6656),
-    (6656, 19968),
-}
-
-
-@lru_cache(maxsize=16)
-def _down_projection_plan(device, rows):
-    # The measured FlashInfer build enumerates clusters of up to four
-    # columns. The eight-column launch shares the same single K fold.
-    import flashinfer
-
-    if getattr(flashinfer, "__version__", None) != "0.7.7":
-        return None
-    from flashinfer.gemm.batch_invariant import api
-
-    sm, family = api.part_of(device)
-    if (sm, family) != (148, "sm_103") or api.chunks_for(3328, 19968) != 1:
-        return None
-    base = api.default_config(rows, 3328, 19968, 1, "k", sm, family)
-    if (
-        base.mma_tiler_mn != (64, 32)
-        or base.cluster_shape_mn != (1, 4)
-        or base.use_2cta_instrs
-        or base.swizzle_size != 1
-    ):
-        return None
-    plan = replace(base, cluster_shape_mn=(1, 8))
-    return plan if plan.well_formed("bf16") else None
-
-
-def decode_projection(a, b):
-    """Select the measured unsplit launch for short BF16 projections."""
-    if (
-        a.shape[0] in (1, 2)
-        and b.shape == (19968, 3328)
-        and a.is_cuda
-        and b.stride() == (1, 19968)
-        and a.is_contiguous()
-        and a.data_ptr() % 16 == 0
-    ):
-        # Run in eager mode too so warmup builds the same specialization
-        # and queries cluster occupancy before CUDA graph capture.
-        plan = _down_projection_plan(a.device, a.shape[0])
-        if plan is not None:
-            from flashinfer.gemm.batch_invariant.api import mm_bf16_batch_invariant
-
-            return mm_bf16_batch_invariant(a, b, config=plan)
-
-    if (
-        a.shape[0] not in (1, 2, 4, 8, 16)
-        or tuple(b.shape) not in _DECODE_PROJECTIONS
-        or b.stride() != (1, b.shape[0])
-        or not a.is_contiguous()
-        or torch.__version__ < "2.14"
-    ):
-        return None
-
-    from sglang.srt.model_executor.runner_utils.capture_mode import get_is_capture_mode
-
-    if not get_is_capture_mode() or torch.cuda.get_device_capability(a.device) != (
-        10,
-        3,
-    ):
-        return None
-
-    # As in the vision encoder, avoid split-K and restore library settings
-    # immediately. This scope is paid once per capture, never on graph replay.
-    with vision_blas(None) as active:
-        if active is not None:
-            out = a.new_empty((a.shape[0], b.shape[1]))
-            return torch.ops.aten.addmm.out(out, a, b, beta=0, out=out)
-    return None
 
 
 def is_fp32_projection(a, b, out_dtype):

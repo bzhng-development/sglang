@@ -748,12 +748,6 @@ def matmul_persistent(
         return _matmul_small_k_bf16_triton(a=a, b=b, bias=bias)
 
     if _can_use_flashinfer_mm_bf16(a, b, out_dtype):
-        if _glimmer_bf16_LIB is not None and bias is None and a.shape[0] <= 16:
-            from .glimmer import decode_projection
-
-            projected = decode_projection(a, b)
-            if projected is not None:
-                return projected
         return _matmul_persistent_flashinfer(a=a, b=b, bias=bias)
 
     # DeepGEMM has minimum dimension requirements for TMA descriptors
