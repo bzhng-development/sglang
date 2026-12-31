@@ -67,14 +67,18 @@ def _scaled_bf16_rope(
     SCALE: tl.constexpr,
     HD: tl.constexpr,
     BLOCK: tl.constexpr,
+    INTERLEAVED: tl.constexpr,
 ):
     row = tl.program_id(0)
-    lane = (tl.arange(0, BLOCK) % HD) // 2
+    dim = tl.arange(0, BLOCK) % HD
+    lane = dim // 2 if INTERLEAVED else dim % (HD // 2)
     slot = row * (HD // 2) + lane
     cos = tl.load(Cos + slot).to(tl.bfloat16).to(tl.float32)
     sin = tl.load(Sin + slot).to(tl.bfloat16).to(tl.float32)
-    _native_bf16_rope_tensor(Q, QOut, row, QS, QH, cos, sin, HD, HD, BLOCK, True, SCALE)
-    _native_bf16_rope_tensor(K, KOut, row, KS, KH, cos, sin, HD, HD, BLOCK, True)
+    _native_bf16_rope_tensor(
+        Q, QOut, row, QS, QH, cos, sin, HD, HD, BLOCK, INTERLEAVED, SCALE
+    )
+    _native_bf16_rope_tensor(K, KOut, row, KS, KH, cos, sin, HD, HD, BLOCK, INTERLEAVED)
 
 
 def scaled_bf16_rope(
@@ -83,8 +87,10 @@ def scaled_bf16_rope(
     cos: torch.Tensor,
     sin: torch.Tensor,
     query_scale: float,
+    *,
+    is_neox_style: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Apply interleaved D=128 RoPE after BF16 query scaling on CUDA.
+    """Apply NeoX or interleaved D=128 RoPE after BF16 query scaling on CUDA.
 
     Q and K are [tokens, heads * 128]. The [tokens, 64] FP32 factors
     already include the position lookup. Each product rounds to BF16.
@@ -118,6 +124,7 @@ def scaled_bf16_rope(
             query_scale,
             128,
             triton.next_power_of_2(max(query.shape[1], key.shape[1])),
+            not is_neox_style,
             enable_fp_fusion=False,
         )
     return qo, ko

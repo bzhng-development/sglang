@@ -487,7 +487,7 @@ class MuseGlimmerAttention(nn.Module):
             else None
         )
 
-        # Reference RoPE pairs adjacent elements (GPT-J), not NeoX.
+        # Glimmer 1.5 uses NeoX pairs. Earlier configs default to adjacent pairs.
         self.rotary_emb = (
             get_rope(
                 self.head_dim,
@@ -541,11 +541,16 @@ class MuseGlimmerAttention(nn.Module):
             rotary_factors is not None
             and self.rotary_emb is not None
             and self.head_dim == 128
-            and not self.rotary_emb.is_neox_style
             and self.query_scale is not None
             and _is_cuda
         ):
-            q, k = scaled_bf16_rope(q, k, *rotary_factors, self.query_scale)
+            q, k = scaled_bf16_rope(
+                q,
+                k,
+                *rotary_factors,
+                self.query_scale,
+                is_neox_style=self.rotary_emb.is_neox_style,
+            )
         else:
             # Glimmer 1.5 rounds the scaled query before applying RoPE.
             if self.query_scale is not None:
