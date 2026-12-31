@@ -65,7 +65,7 @@ class DenseLoraRunner:
         # Validate the architecture's plan table (and any override) at startup.
         load_plans(architecture)
         self._plan_tables: dict[int, DensePlanTable] = {}
-        self.linear_plan: DensePlan | None = None
+        self.linear_plan: Callable[[int, int], DensePlan] | None = None
         self.reset()
 
     def reset(self) -> None:
@@ -128,7 +128,7 @@ class DenseLoraRunner:
     ) -> DensePlan:
         self.set_num_tokens(num_tokens)
         if kind is DenseLoraKind.LINEAR and self.linear_plan is not None:
-            return self.linear_plan
+            return self.linear_plan(num_tokens, out_features)
         table = self._plan_tables.get(max_rank)
         if table is None:
             table = DensePlanTable(self.architecture, max_rank)

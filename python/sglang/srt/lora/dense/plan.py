@@ -120,6 +120,37 @@ class DensePlan:
             raise ValueError("SPLIT_MODE is 'serial' or 'planes'")
 
 
+# Every bucket uses one FP32 accumulator over K. Materialize the BF16 adapter
+# contribution before adding the base to preserve the Megatron rounding order.
+_BI_DEFAULT = DensePlan(overlap=Overlap.AB_DELTA)
+_BI_DECODE = DensePlan(
+    overlap=Overlap.AB_DELTA,
+    a_tiles={**_a_tiles(), "BLOCK_SIZE_N": 16, "BLOCK_SIZE_K": 256, "num_warps": 1},
+)
+_BI_PREFILL = DensePlan(
+    overlap=Overlap.AB_DELTA,
+    block_size=64,
+    b_tiles={**_b_tiles(), "num_stages": 3},
+)
+_BI_WIDE = DensePlan(
+    overlap=Overlap.AB_DELTA,
+    block_size=128,
+    b_tiles={**_b_tiles(), "BLOCK_SIZE_N": 256, "num_warps": 8, "num_stages": 3},
+)
+
+
+def invariant_linear_plan(
+    num_tokens: int, out_features: int, *, sm10x: bool
+) -> DensePlan:
+    """Fixed grouped plans for Glimmer BF16, with smaller A tiles for short batches."""
+    if sm10x:
+        if num_tokens <= 16:
+            return _BI_DECODE
+        if num_tokens >= 2048:
+            return _BI_WIDE if out_features >= 8192 else _BI_PREFILL
+    return _BI_DEFAULT
+
+
 def _decode_default() -> DensePlan:
     return DensePlan(
         block_size=16,

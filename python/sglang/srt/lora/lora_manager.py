@@ -155,10 +155,14 @@ class LoRAManager:
             and self.base_model.quant_config is None
             and get_exec().deterministic.rl_on_policy_target == "megatron"
         ):
-            from sglang.srt.lora.dense.plan import DensePlan, Overlap
+            from functools import partial
 
-            # Keep A unsplit across token buckets and round B before adding the base.
-            self.lora_backend.runner.linear_plan = DensePlan(overlap=Overlap.AB_DELTA)
+            from sglang.srt.lora.dense.plan import invariant_linear_plan
+            from sglang.srt.utils.device import is_sm100_supported
+
+            self.lora_backend.runner.linear_plan = partial(
+                invariant_linear_plan, sm10x=is_sm100_supported()
+            )
         if self.attn_dp_enabled and not self.lora_backend.supports_dp_attention:
             raise ValueError(
                 f"LoRA backend {lora_backend!r} does not support DP attention"
