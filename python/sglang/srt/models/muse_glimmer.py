@@ -324,6 +324,7 @@ class MuseGlimmerMLP(nn.Module):
             prefix=add_prefix("gate_up_proj", prefix),
         )
         self.full_k = config.glimmer_full_k_tp and get_parallel().tp_size > 1
+        self.gather_input = tensor_model_parallel_all_gather
         self.down_proj = _output_projection(
             config.intermediate_size,
             config.hidden_size,
@@ -341,7 +342,7 @@ class MuseGlimmerMLP(nn.Module):
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         if self.full_k:
-            x = tensor_model_parallel_all_gather(x)
+            x = self.gather_input(x)
         x, _ = self.down_proj(x)
         return x
 
@@ -428,6 +429,7 @@ class MuseGlimmerAttention(nn.Module):
                 prefix=add_prefix("qkv_proj", prefix),
             )
         self.full_k = config.glimmer_full_k_tp and tp_size > 1
+        self.gather_input = tensor_model_parallel_all_gather
         self.o_proj = _output_projection(
             self.total_num_heads * self.head_dim,
             config.hidden_size,
@@ -557,7 +559,7 @@ class MuseGlimmerAttention(nn.Module):
                 attn_out = torch.sigmoid(gate) * attn_out
 
         if self.full_k:
-            attn_out = tensor_model_parallel_all_gather(attn_out)
+            attn_out = self.gather_input(attn_out)
         out, _ = self.o_proj(attn_out)
         return out
 
@@ -661,6 +663,8 @@ class MuseGlimmerModel(nn.Module):
                 for i in range(config.num_hidden_layers)
             ]
         )
+        if config.glimmer_full_k_tp and is_sm100_supported():
+            self._init_projection_gathers()
         # Reference MuseGlimmerFinalRMSNorm: weight is the scale, not an offset.
         final_norm_cls = _MuseGlimmerRMSNorm if self.use_glimmer_15_norms else RMSNorm
         self.norm = final_norm_cls(config.hidden_size, eps=config.rms_norm_eps)
@@ -669,6 +673,28 @@ class MuseGlimmerModel(nn.Module):
         self.normalize_before_scatter = (
             config.is_glimmer_1_5 and self.embed_norm is not None
         )
+
+    def _init_projection_gathers(self):
+        from sglang.srt.distributed.device_communicators.triton_symm_mem_ag import (
+            MultimemAllGatherer,
+            recommended_max_tokens,
+        )
+
+        parallel = get_parallel()
+        if parallel.tp_size == 1 or parallel.nnodes != 1:
+            return
+
+        # A gatherer returns a borrowed view. Keep input and output buffers
+        # separate and finish using each result before the next projection.
+        limit = min(8192, recommended_max_tokens(include_prefill=True, floor=64))
+        attn = MultimemAllGatherer(limit)
+        mlp = MultimemAllGatherer(limit)
+        output = MultimemAllGatherer(limit)
+        for layer in self.layers:
+            layer.self_attn.gather_input = attn
+            layer.mlp.gather_input = mlp
+            layer.self_attn.o_proj.gather_output_op = output
+            layer.mlp.down_proj.gather_output_op = output
 
     def get_input_embeddings(self) -> nn.Module | _NormalizedTextEmbedding:
         if self.normalize_before_scatter:

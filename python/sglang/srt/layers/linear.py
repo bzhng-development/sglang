@@ -483,6 +483,7 @@ class ColumnParallelLinear(LinearBase):
 
         self.with_bias = bias
         self.gather_output = gather_output
+        self.gather_output_op = tensor_model_parallel_all_gather
         self.use_presharded_weights = use_presharded_weights
 
         # Divide the weight matrix along the last dimension.
@@ -640,7 +641,7 @@ class ColumnParallelLinear(LinearBase):
             elif self.parallel_group == "tp":
                 output = get_parallel().tp_group.all_gather(output_parallel, -1)
             else:
-                output = tensor_model_parallel_all_gather(output_parallel)
+                output = self.gather_output_op(output_parallel)
         else:
             output = output_parallel
         output_bias = self.bias if self.skip_bias_add else None

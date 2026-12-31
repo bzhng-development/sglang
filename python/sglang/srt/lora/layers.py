@@ -6,7 +6,6 @@ from torch import nn
 
 from sglang.srt.distributed import (
     split_tensor_along_last_dim,
-    tensor_model_parallel_all_gather,
     tensor_model_parallel_all_reduce,
 )
 from sglang.srt.distributed.utils import get_group_rank_size
@@ -534,7 +533,7 @@ class ColumnParallelLinearWithLoRA(BaseLayerWithLoRA):
             output_parallel = base_fn()
 
         if self.base_layer.gather_output:
-            output = tensor_model_parallel_all_gather(output_parallel)
+            output = self.base_layer.gather_output_op(output_parallel)
         else:
             output = output_parallel
         output_bias = self.base_layer.bias if self.base_layer.skip_bias_add else None
