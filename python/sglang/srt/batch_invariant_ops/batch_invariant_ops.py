@@ -104,6 +104,7 @@ def matmul_kernel_persistent(
     B_LARGE: tl.constexpr,
     C_LARGE: tl.constexpr,
     HAS_BIAS: tl.constexpr,
+    BIAS_BEFORE_CAST: tl.constexpr = False,
 ):
     start_pid = tl.program_id(axis=0)
     num_pid_m = tl.cdiv(M, BLOCK_SIZE_M)
@@ -159,7 +160,7 @@ def matmul_kernel_persistent(
             offs_cn = offs_cn.to(tl.int64)
         c_ptrs = c_ptr + stride_cm * offs_cm[:, None] + stride_cn * offs_cn[None, :]
         c_mask = (offs_cm[:, None] < M) & (offs_cn[None, :] < N)
-        if c_ptr.dtype.element_ty == tl.bfloat16:
+        if c_ptr.dtype.element_ty == tl.bfloat16 and not BIAS_BEFORE_CAST:
             # Round to BF16 before adding BF16 bias so fused bias matches the
             # post-GEMM `out += bias` semantics of the DeepGEMM and FlashInfer paths.
             c = accumulator.to(tl.bfloat16)
@@ -174,6 +175,8 @@ def matmul_kernel_persistent(
                 accumulator += bias
             if c_ptr.dtype.element_ty == tl.float8e4nv:
                 c = accumulator.to(tl.float8e4nv)
+            elif c_ptr.dtype.element_ty == tl.bfloat16:
+                c = accumulator.to(tl.bfloat16)
             elif c_ptr.dtype.element_ty == tl.float32:
                 c = accumulator.to(tl.float32)
             else:
@@ -229,6 +232,8 @@ def _matmul_persistent_triton(
     b: torch.Tensor,
     out_dtype: torch.dtype,
     bias: torch.Tensor | None = None,
+    *,
+    bias_before_cast: bool = False,
 ):
     # Check constraints.
     assert a.shape[1] == b.shape[0], "Incompatible dimensions"
@@ -252,8 +257,10 @@ def _matmul_persistent_triton(
             ),
         )
 
-    configs = _matmul_persistent_configs()
-    # print(a.device, b.device, c.device)
+    config = _matmul_persistent_configs()[a.dtype]
+    # The wide tile improves the four biased ViT projections on SM10x.
+    if bias_before_cast and M >= 8192 and N % 256 == 0:
+        config = {**config, "BLOCK_SIZE_N": 256}
     matmul_kernel_persistent[grid](
         a,
         b,
@@ -282,7 +289,8 @@ def _matmul_persistent_triton(
         ),
         C_LARGE=c.numel() >= 2**31,
         HAS_BIAS=bias is not None,
-        **configs[a.dtype],
+        BIAS_BEFORE_CAST=bias_before_cast,
+        **config,
     )
     return c
 

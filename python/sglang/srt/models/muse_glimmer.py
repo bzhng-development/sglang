@@ -73,9 +73,11 @@ from sglang.srt.model_loader.weight_utils import (
     maybe_remap_kv_scale_name,
 )
 from sglang.srt.models.utils import permute_inv
+from sglang.srt.multimodal.mm_utils import run_dp_sharded_mrope_vision_model
 from sglang.srt.runtime_context import (
     get_exec,
     get_lora,
+    get_mm,
     get_parallel,
     publish_role,
     should_skip_vision_tower,
@@ -864,6 +866,14 @@ def _megatron_vision_norm(x: torch.Tensor, norm: nn.LayerNorm) -> torch.Tensor:
 
 def _megatron_vision_linear(x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
     # Add bias to the FP32 accumulator before rounding to BF16.
+    if is_sm100_supported():
+        return _matmul_persistent_triton(
+            x,
+            layer.weight.t(),
+            out_dtype=x.dtype,
+            bias=layer.bias,
+            bias_before_cast=True,
+        )
     return _matmul_persistent_triton(
         x, layer.weight.t(), out_dtype=torch.float32, bias=layer.bias
     ).to(x.dtype)
@@ -954,6 +964,9 @@ class MuseGlimmerVisionModel(nn.Module):
         self.config = config
         self.use_megatron_vision = use_megatron_vision
         self.merge_size = config.merge_size
+        self.spatial_merge_size = config.merge_size
+        self.out_hidden_size = config.hidden_size * config.merge_size**2
+        self.use_data_parallel = get_mm().mm_enable_dp_encoder
         self.patch_size = config.patch_size
         # Square position grid; the window is the full extent of that grid.
         self.window_size = config.pos_emb_height * config.patch_size
@@ -974,7 +987,7 @@ class MuseGlimmerVisionModel(nn.Module):
                     config,
                     quant_config=quant_config,
                     prefix=add_prefix(f"layers.{i}", prefix),
-                    replicate=use_megatron_vision,
+                    replicate=use_megatron_vision or self.use_data_parallel,
                 )
                 for i in range(config.num_hidden_layers)
             ]
@@ -1369,7 +1382,8 @@ class MuseGlimmerForConditionalGeneration(MuseGlimmerForCausalLM):
             config,
             quant_config=quant_config,
             prefix=add_prefix("vision_adapter", prefix),
-            replicate=self.model.use_glimmer_15_norms,
+            replicate=self.model.use_glimmer_15_norms
+            or self.vision_tower.use_data_parallel,
         )
         self.vision_projection = ReplicatedLinear(
             config.projector_hidden_size,
@@ -1397,7 +1411,16 @@ class MuseGlimmerForConditionalGeneration(MuseGlimmerForCausalLM):
         assert pixel_values.dim() == 2, pixel_values.dim()
         assert image_grid_thw.dim() == 2, image_grid_thw.dim()
 
-        features = vision_tower(pixel_values, image_grid_thw)
+        if vision_tower.use_data_parallel:
+            # Empty ranks allocate gather buffers from the input dtype and device.
+            features = run_dp_sharded_mrope_vision_model(
+                vision_tower,
+                pixel_values.to(device=vision_tower.device, dtype=vision_tower.dtype),
+                image_grid_thw.tolist(),
+                rope_type="rope_3d",
+            )
+        else:
+            features = vision_tower(pixel_values, image_grid_thw)
         features = self.vision_adapter(features)
         features, _ = self.vision_projection(features)
         return self.perception_emb_norm(features)
