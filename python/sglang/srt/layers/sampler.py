@@ -39,8 +39,8 @@ from sglang.srt.utils.device import (
     is_gfx1250_supported,
     is_hip,
     is_musa,
-    is_sm100_supported,
     is_npu,
+    is_sm100_supported,
     is_xpu,
 )
 

@@ -200,10 +200,10 @@ def get_normalized_target_modules(
                 raise ValueError(f"Unsupported DeepSeek-V4.1 LoRA target: {name}")
             result.add(f"self_attn.{base_name}")
             continue
-        if (
-            qualified_name in ("self_attn.output_gate_proj", "output_gate_proj")
-            and is_glimmer_15_lora_config(base_hf_config)
-        ):
+        if qualified_name in (
+            "self_attn.output_gate_proj",
+            "output_gate_proj",
+        ) and is_glimmer_15_lora_config(base_hf_config):
             result.add("self_attn.gate_proj")
             continue
         if qualified_name in PRESERVED_LORA_TARGET_NAMES:
