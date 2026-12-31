@@ -2,7 +2,7 @@
 
 Batch-invariant serving of `meta-models/Muse-Glimmer-1.5-30B` on B300 with zero KL against the Megatron trainer. `bf16` serves the checkpoint as is. `nvfp4` and `mxfp8` quantize the BF16 weights at load, so RL can keep syncing BF16 weights. There is no PR or issue for this work yet.
 
-**Status, 31 December 2026:** setup, serve and the batch-invariance check ran as written in a clean container on the 31 December nightly. The benchmark and the Miles trainer commands are queued on the same image.
+**Status, 31 December 2026:** the setup, serve, check, benchmark and trainer scoring commands ran as written in clean containers on the 31 December nightly.
 
 **Pipeline:** BF16 weights → NVFP4 or MXFP8 packing at load → batch-invariant FlashInfer GEMMs and FlashAttention-4 → FP32 log-softmax → replay in Miles.
 
@@ -32,7 +32,7 @@ W4A16 means NVFP4 weights with BF16 activations.
 
 ## Results
 
-One host with B300 SXM6 GPUs. Batch invariance and the `nvfp4` and `mxfp8` trainer KL were measured on the image in section 1. BF16 trainer KL, speed and accuracy were measured on the 15 December nightly with FlashInfer 0.7.7. BF16 trainer KL, speed and OSWorld-G are queued for a rerun. In the batch-invariance check, both images give bit-identical log-probabilities for all three recipes.
+One host with B300 SXM6 GPUs. Batch invariance, trainer KL and speed were measured on the image in section 1. Accuracy and the 264-position BF16 replay were measured on the 15 December nightly with FlashInfer 0.7.7, and OSWorld-G is queued for a rerun. In the batch-invariance check, both images give bit-identical log-probabilities for all three recipes.
 
 ### Batch invariance and KL
 
@@ -49,19 +49,36 @@ The control shows what the KL would be if the trainer ignored the rollout's quan
 
 ### Speed and memory
 
-One GPU. End-to-end latency in seconds, median of seven runs after three warmups. The prefix cache is flushed before each run. The longer runs from section 6 (2,048 and 8,192 input, 1,024 output tokens) are queued and will replace this table.
+One GPU, 1,024 output tokens, commands from section 6. End-to-end latency in seconds, median over three requests per concurrent slot. Every input token is prefilled.
 
-| Workload | Input tokens | Output tokens | Concurrency | `bf16` | `nvfp4` | `mxfp8` | `nvfp4` speedup | `mxfp8` speedup |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Text | 512 | 96 | 1 | 1.024 | 0.699 | 0.762 | 1.46x | 1.34x |
-| Text, mixed LoRA adapters | 512 | 96 | 8 | 1.361 | 0.964 | 1.085 | 1.41x | 1.25x |
-| Text, mixed LoRA adapters | 2,048 | 8 | 8 | 0.919 | 0.507 | 0.617 | 1.81x | 1.49x |
-| Screenshot + text, mixed LoRA adapters | 2,048 | 8 | 8 | 1.199 | 0.816 | 0.958 | 1.47x | 1.25x |
-| Screenshot + text, one LoRA adapter | 2,048 | 64 | 8 | 1.886 | 1.306 | 1.499 | 1.44x | 1.26x |
+| Input tokens | Concurrency | `bf16` | `nvfp4` | `mxfp8` | `nvfp4` speedup | `mxfp8` speedup |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2,048 | 1 | 10.90 | 7.08 | 7.84 | 1.54x | 1.39x |
+| 2,048 | 8 | 11.35 | 7.36 | 8.34 | 1.54x | 1.36x |
+| 8,192 | 1 | 11.69 | 7.75 | 8.56 | 1.51x | 1.36x |
+| 8,192 | 8 | 13.98 | 8.95 | 10.16 | 1.56x | 1.38x |
 
-GPU memory with the same KV cache size is 67.0 GiB for `bf16`, 38.1 GiB for `nvfp4` and 42.7 GiB for `mxfp8`.
+Median time to first token (TTFT) and time per output token (TPOT), in milliseconds:
 
-Batch invariance costs little: the `bf16` recipe reaches 98.5% of ordinary BF16 SGLang throughput over these five workloads on one GPU and 95.8% on two.
+| Input tokens | Concurrency | `bf16` TTFT / TPOT | `nvfp4` TTFT / TPOT | `mxfp8` TTFT / TPOT |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,048 | 1 | 81 / 10.57 | 42 / 6.88 | 50 / 7.62 |
+| 2,048 | 8 | 686 / 10.42 | 328 / 6.86 | 407 / 7.74 |
+| 8,192 | 1 | 342 / 11.09 | 172 / 7.40 | 213 / 8.14 |
+| 8,192 | 8 | 1742 / 11.97 | 870 / 7.90 | 1066 / 8.89 |
+
+Cost of batch invariance and effect of an FP8 KV cache, as end-to-end latency in seconds:
+
+| Input tokens | Concurrency | `bf16`, batch invariant | `bf16`, `BI=0` | `nvfp4`, FP8 KV | `mxfp8`, FP8 KV |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2,048 | 1 | 10.90 | 9.48 | 7.20 | 7.81 |
+| 2,048 | 8 | 11.35 | 10.81 | 7.50 | 8.23 |
+| 8,192 | 1 | 11.69 | 9.76 | 7.84 | 8.48 |
+| 8,192 | 8 | 13.98 | 12.96 | 9.04 | 10.05 |
+
+- Batch invariance adds 5% to 20% to `bf16` latency on these workloads. The cost is highest at concurrency 1.
+- FP8 KV saves memory and changes latency by less than 2.5%.
+- GPU memory after startup with a 131,072-token KV pool: 63.6 GiB for `bf16`, 34.7 GiB for `nvfp4` and 39.1 GiB for `mxfp8`. With FP8 KV it is 31.8 GiB and 36.3 GiB.
 
 ### Accuracy
 
@@ -281,7 +298,7 @@ for ISL in 2048 8192; do
 done
 ```
 
-Reference numbers from these commands are queued.
+The speed table under Results comes from these commands.
 
 ## Limits
 
