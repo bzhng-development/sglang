@@ -89,7 +89,11 @@ _is_cuda = is_cuda()
 _is_cpu = is_cpu()
 
 if _is_cuda:
-    from sglang.kernels.ops.attention.rotary_triton import scaled_bf16_rope
+    from sglang.kernels.ops.activation.rounded_silu_and_mul import rounded_silu_and_mul
+    from sglang.kernels.ops.attention.rotary_triton import (
+        scaled_bf16_rope,
+        vision_fp32_rope,
+    )
     from sglang.kernels.ops.elementwise.elementwise import fused_sigmoid_mul
 elif _is_cpu:
     _fused_sigmoid_mul_cpu = torch.ops.sgl_kernel.fused_sigmoid_mul_cpu
@@ -337,10 +341,22 @@ class MuseGlimmerMLP(nn.Module):
                 f"Muse Glimmer expects hidden_act=silu, got {config.hidden_act}"
             )
         self.act_fn = SiluAndMul()
+        self.use_rounded_silu = (
+            _use_glimmer_15_norms(config, quant_config) and is_sm100_supported()
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         gate_up, _ = self.gate_up_proj(x)
-        x = self.act_fn(gate_up)
+        if (
+            self.use_rounded_silu
+            and _use_megatron_bf16_parity(gate_up)
+            and gate_up.ndim == 2
+            and gate_up.is_contiguous()
+            and gate_up.numel() < 2**31
+        ):
+            x = rounded_silu_and_mul(gate_up)
+        else:
+            x = self.act_fn(gate_up)
         if self.full_k:
             x = self.gather_input(x)
         x, _ = self.down_proj(x)
@@ -988,7 +1004,10 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         qkv = linear(normed, self.attn.qkv_proj)
         head_dim = self.attn.head_size
         q, k, v = qkv.view(len(x), 3, -1, head_dim).unbind(1)
-        q, k = apply_rotary_pos_emb_native_eager(q, k, cos, sin)
+        if is_sm100_supported() and q.shape[1:] == (16, 96) and q.is_cuda:
+            q, k = vision_fp32_rope(q, k, cos, sin)
+        else:
+            q, k = apply_rotary_pos_emb_native_eager(q, k, cos, sin)
 
         # The trainer rounds attention scores before the FP32 softmax.
         outputs = []

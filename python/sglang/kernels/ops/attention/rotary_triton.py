@@ -493,3 +493,55 @@ def triton_ernie45_rope_fused_inplace(
         match_cuda_rope=match_cuda_rope,
         num_warps=num_warps,
     )
+
+
+@triton.jit
+def _vision_fp32_rope(
+    Q, K, Cos, Sin, OutQ, OutK, stride: tl.constexpr, BLOCK: tl.constexpr
+):
+    token = tl.program_id(0)
+    col = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+    dim = col % 96
+    other = col + tl.where(dim < 48, 48, -48)
+    c = tl.load(Cos + token * 96 + dim)
+    s = tl.load(Sin + token * 96 + dim)
+    s = tl.where(dim < 48, -s, s)
+    src = token * stride
+    dst = token * (16 * 96) + col
+    q = tl.load(Q + src + col).to(tl.float32)
+    k = tl.load(K + src + col).to(tl.float32)
+    q_rot = tl.load(Q + src + other).to(tl.float32)
+    k_rot = tl.load(K + src + other).to(tl.float32)
+    tl.store(OutQ + dst, q * c + q_rot * s)
+    tl.store(OutK + dst, k * c + k_rot * s)
+
+
+def vision_fp32_rope(
+    q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rotate BF16 Q and K views from packed QKV using eager FP32 products."""
+    tokens = q.shape[0]
+    assert q.is_cuda and q.device == k.device == cos.device == sin.device
+    assert q.shape == k.shape == (tokens, 16, 96)
+    assert q.stride() == k.stride() and q.stride()[1:] == (96, 1)
+    assert q.dtype == k.dtype == torch.bfloat16
+    assert cos.shape == sin.shape == (tokens, 96)
+    assert cos.dtype == sin.dtype == torch.float32
+    assert cos.is_contiguous() and sin.is_contiguous()
+    out_q, out_k = q.new_empty(q.shape), k.new_empty(k.shape)
+    if tokens:
+        # Keep the two products separate, as in apply_rotary_pos_emb_native_eager.
+        block = 512
+        _vision_fp32_rope[(tokens, 16 * 96 // block)](
+            q,
+            k,
+            cos,
+            sin,
+            out_q,
+            out_k,
+            q.stride(0),
+            block,
+            num_warps=4,
+            enable_fp_fusion=False,
+        )
+    return out_q, out_k
