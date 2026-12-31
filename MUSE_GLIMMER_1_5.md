@@ -127,6 +127,10 @@ export CPLUS_INCLUDE_PATH="$CUDNN_PATH/include:/opt/sglang/lib/python3.12/site-p
 NVTE_FRAMEWORK=pytorch NVTE_CUDA_ARCHS=103 CUDA_HOME=/usr/local/cuda MAX_JOBS=8 NVTE_BUILD_MAX_JOBS=8 \
   uv pip install --python "$P" --target "$REPRO/te" --no-deps --no-build-isolation \
   transformer-engine==2.22.0 transformer-engine-cu13==2.22.0 transformer-engine-torch==2.22.0
+
+# Build the Rust radix tree for this checkout. The image disables building at launch.
+SGLANG_RUST_BUILD_MODE=auto PYTHONPATH="$REPRO/te:$REPRO/sglang/python" \
+  "$P" -c "from sglang.srt.mem_cache.rust_tree_core.extension import bindings"
 ```
 
 ## 3. Checkpoint
