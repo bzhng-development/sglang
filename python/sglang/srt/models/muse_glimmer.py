@@ -94,6 +94,7 @@ if _is_cuda:
         scaled_bf16_rope,
         vision_fp32_rope,
     )
+    from sglang.kernels.ops.attention.scaled_short_softmax import scaled_short_softmax
     from sglang.kernels.ops.elementwise.elementwise import fused_sigmoid_mul
 elif _is_cpu:
     _fused_sigmoid_mul_cpu = torch.ops.sgl_kernel.fused_sigmoid_mul_cpu
@@ -951,6 +952,22 @@ def _megatron_vision_bmm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return torch.ops.aten.bmm.out(a, b, out=out)
 
 
+def _megatron_vision_softmax(scores: torch.Tensor, scale: float) -> torch.Tensor:
+    # The warp reduction must follow the trainer's softmax implementation.
+    if (
+        _is_cuda
+        and scores.is_cuda
+        and is_sm100_supported()
+        and torch.__version__.startswith("2.15.")
+        and scores.dtype == torch.bfloat16
+        and scores.is_contiguous()
+        and 32 <= scores.size(-1) <= 2048
+        and 0 < scores.numel() < 2**31
+    ):
+        return scaled_short_softmax(scores, scale)
+    return (scores * scale).softmax(dim=-1, dtype=torch.float32).to(scores.dtype)
+
+
 class MuseGlimmerVisionEncoderLayer(nn.Module):
     def __init__(
         self,
@@ -1018,8 +1035,8 @@ class MuseGlimmerVisionEncoderLayer(nn.Module):
         outputs = []
         for qi, ki, vi in zip(q.split(lengths), k.split(lengths), v.split(lengths)):
             qi, ki, vi = (t.transpose(0, 1) for t in (qi, ki, vi))
-            scores = _megatron_vision_bmm(qi, ki.transpose(1, 2)) * (head_dim**-0.5)
-            probs = scores.softmax(dim=-1, dtype=torch.float32).to(x.dtype)
+            scores = _megatron_vision_bmm(qi, ki.transpose(1, 2))
+            probs = _megatron_vision_softmax(scores, head_dim**-0.5)
             outputs.append(_megatron_vision_bmm(probs, vi).transpose(0, 1))
         context = torch.cat(outputs).reshape(len(x), -1)
         x = x + linear(context, self.attn.proj)
