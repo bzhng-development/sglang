@@ -21,25 +21,106 @@ def _native_bf16_rope_tensor(
     HD: tl.constexpr,
     RD: tl.constexpr,
     BLOCK: tl.constexpr,
+    INTERLEAVED: tl.constexpr = False,
+    SCALE: tl.constexpr = 1.0,
 ):
     offsets = tl.arange(0, BLOCK)
     dim = offsets % HD
     mask = offsets < heads * HD
     x = tl.load(x_ptr + row * stride + offsets, mask=mask, other=0).to(tl.float32)
-    partner_dim = tl.where(dim < RD // 2, dim + RD // 2, dim - RD // 2)
+    if INTERLEAVED:
+        first = dim % 2 == 0
+        partner_dim = dim ^ 1
+    else:
+        first = dim < RD // 2
+        partner_dim = tl.where(first, dim + RD // 2, dim - RD // 2)
     partner = tl.load(
         x_ptr + row * stride + offsets - dim + partner_dim,
         mask=mask & (dim < RD),
         other=0,
     ).to(tl.float32)
+    if SCALE != 1.0:
+        x = (x * SCALE).to(tl.bfloat16).to(tl.float32)
+        partner = (partner * SCALE).to(tl.bfloat16).to(tl.float32)
     # utils.apply_rotary_emb is eager BF16: EACH product rounds before add/sub.
     # A fp32 FMA (or rounding only the output) is a different contract.
     a = (x * cos).to(tl.bfloat16).to(tl.float32)
     b = (partner * sin).to(tl.bfloat16).to(tl.float32)
-    rotated = tl.where(dim < RD // 2, a - b, a + b)
+    rotated = tl.where(first, a - b, a + b)
     tl.store(
         out_ptr + row * heads * HD + offsets, tl.where(dim < RD, rotated, x), mask=mask
     )
+
+
+@triton.jit
+def _scaled_bf16_rope(
+    Q,
+    K,
+    QOut,
+    KOut,
+    Cos,
+    Sin,
+    QS: tl.constexpr,
+    KS: tl.constexpr,
+    QH: tl.constexpr,
+    KH: tl.constexpr,
+    SCALE: tl.constexpr,
+    HD: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    lane = (tl.arange(0, BLOCK) % HD) // 2
+    slot = row * (HD // 2) + lane
+    cos = tl.load(Cos + slot).to(tl.bfloat16).to(tl.float32)
+    sin = tl.load(Sin + slot).to(tl.bfloat16).to(tl.float32)
+    _native_bf16_rope_tensor(Q, QOut, row, QS, QH, cos, sin, HD, HD, BLOCK, True, SCALE)
+    _native_bf16_rope_tensor(K, KOut, row, KS, KH, cos, sin, HD, HD, BLOCK, True)
+
+
+def scaled_bf16_rope(
+    query: torch.Tensor,
+    key: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    query_scale: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply interleaved D=128 RoPE after BF16 query scaling on CUDA.
+
+    Q and K are [tokens, heads * 128]. The [tokens, 64] FP32 factors
+    already include the position lookup. Each product rounds to BF16.
+    """
+    assert query.is_cuda and query.dtype == key.dtype == torch.bfloat16
+    assert key.device == query.device == cos.device == sin.device
+    assert cos.is_contiguous() and sin.is_contiguous()
+    assert cos.shape == sin.shape == (query.shape[0], 64)
+    assert cos.dtype == sin.dtype == torch.float32
+    for x in (query, key):
+        assert (
+            x.ndim == 2
+            and x.shape[0] == query.shape[0]
+            and x.shape[1] % 128 == 0
+            and x.stride(1) == 1
+        )
+    qo = torch.empty_like(query, memory_format=torch.contiguous_format)
+    ko = torch.empty_like(key, memory_format=torch.contiguous_format)
+    if query.shape[0]:
+        _scaled_bf16_rope[(query.shape[0],)](
+            query,
+            key,
+            qo,
+            ko,
+            cos,
+            sin,
+            query.stride(0),
+            key.stride(0),
+            query.shape[1] // 128,
+            key.shape[1] // 128,
+            query_scale,
+            128,
+            triton.next_power_of_2(max(query.shape[1], key.shape[1])),
+            enable_fp_fusion=False,
+        )
+    return qo, ko
 
 
 @triton.jit

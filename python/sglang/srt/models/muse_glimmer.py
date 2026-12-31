@@ -89,6 +89,7 @@ _is_cuda = is_cuda()
 _is_cpu = is_cpu()
 
 if _is_cuda:
+    from sglang.kernels.ops.attention.rotary_triton import scaled_bf16_rope
     from sglang.kernels.ops.elementwise.elementwise import fused_sigmoid_mul
 elif _is_cpu:
     _fused_sigmoid_mul_cpu = torch.ops.sgl_kernel.fused_sigmoid_mul_cpu
@@ -494,22 +495,32 @@ class MuseGlimmerAttention(nn.Module):
                 head_dim=self.head_dim,
             )
 
-        # Glimmer 1.5 rounds the scaled query before applying RoPE.
-        if self.query_scale is not None:
-            q = q * self.query_scale
+        if (
+            rotary_factors is not None
+            and self.rotary_emb is not None
+            and self.head_dim == 128
+            and not self.rotary_emb.is_neox_style
+            and self.query_scale is not None
+            and _is_cuda
+        ):
+            q, k = scaled_bf16_rope(q, k, *rotary_factors, self.query_scale)
+        else:
+            # Glimmer 1.5 rounds the scaled query before applying RoPE.
+            if self.query_scale is not None:
+                q = q * self.query_scale
 
-        if self.rotary_emb is not None:
-            if rotary_factors is not None:
-                cos, sin = rotary_factors
-                neox = self.rotary_emb.is_neox_style
-                q = apply_rotary_emb(
-                    q.view(-1, self.num_heads, self.head_dim), cos, sin, neox
-                ).view_as(q)
-                k = apply_rotary_emb(
-                    k.view(-1, self.num_kv_heads, self.head_dim), cos, sin, neox
-                ).view_as(k)
-            else:
-                q, k = self.rotary_emb(positions, q, k)
+            if self.rotary_emb is not None:
+                if rotary_factors is not None:
+                    cos, sin = rotary_factors
+                    neox = self.rotary_emb.is_neox_style
+                    q = apply_rotary_emb(
+                        q.view(-1, self.num_heads, self.head_dim), cos, sin, neox
+                    ).view_as(q)
+                    k = apply_rotary_emb(
+                        k.view(-1, self.num_kv_heads, self.head_dim), cos, sin, neox
+                    ).view_as(k)
+                else:
+                    q, k = self.rotary_emb(positions, q, k)
 
         attn_out = self.attn(q, k, v, forward_batch)
 

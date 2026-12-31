@@ -186,6 +186,12 @@ del _mod, _fn
 
 
 register_op(
+    "attention.scaled_bf16_rope",
+    KernelBackend.TRITON,
+    spec.CUDA_ONLY,
+    module="rotary_triton",
+)
+register_op(
     "attention.native_bf16_rope",
     KernelBackend.TRITON,
     spec.CUDA_ONLY,
