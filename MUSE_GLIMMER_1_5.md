@@ -74,6 +74,25 @@ Screen grounding with greedy decoding, one answer per question. Differences are 
 
 The `nvfp4` drop on OSWorld-G is within its interval: 22 answers became correct and 32 became wrong. A second set of 564 reworded questions is queued to check it.
 
+### Weight and KV cache formats
+
+Next-token loss on 98,280 tokens of long English technical text (24 chunks of 4,096 tokens) on one GPU, paired against `bf16`. The ± is a 95% interval over chunks. Lower is better.
+
+| Weights and activations | KV cache | Loss change | Perplexity change |
+| --- | --- | ---: | ---: |
+| `bf16` | FP8 E4M3, all layers | +0.0013 ± 0.0011 | +0.13% |
+| `bf16` | NVFP4, global scale 1.0 | +0.0017 ± 0.0010 | +0.17% |
+| `bf16` | NVFP4, global scale per token | +0.0018 ± 0.0014 | +0.18% |
+| `bf16` | NVFP4, global scale per token, 4-over-6 | +0.0019 ± 0.0010 | +0.19% |
+| `mxfp8` | BF16 | +0.0027 ± 0.0018 | +0.27% |
+| `nvfp4` | BF16 | +0.0231 ± 0.0051 | +2.34% |
+| `nvfp4`, 4-over-6 on the text MLP | BF16 | +0.0213 ± 0.0050 | +2.16% |
+| `nvfp4` | FP8 E4M3, all layers | +0.0248 ± 0.0053 | +2.51% |
+
+- FP8 KV is the native cache (`KV=fp8_e4m3`). NVFP4 KV is simulated by quantizing and dequantizing K and V on the 13 global attention layers. The other layers stay BF16.
+- 4-over-6 picks the better of two block scales per 16 elements by squared error. It does not help the KV cache. On the text MLP it lowers the `nvfp4` loss by 0.0018 ± 0.0012. It is an experiment and not an option of this branch.
+- The four KV formats do not differ measurably from each other.
+
 ## 1. Environment
 
 | Component | Version |
@@ -217,6 +236,8 @@ PY
 
 Expected output is `batched identical`, `reversed identical` and a hash. The hash depends on `RECIPE` and `KV` and is the same for every `TP`.
 
+Reference hash for `nvfp4` with `KV=auto`: `97d7f7f9d6dad62b7b077c1b51e8103ab85be96f3b72df8990e0b1e1cf19850a` (measured at `TP=2`).
+
 The saved `rollout-*.json` files are the input to the trainer check in the [Miles branch](https://github.com/bzhng-development/miles/blob/glimmer/zero-kl-work/MUSE_GLIMMER_1_5.md).
 
 ## 6. Benchmark
@@ -242,6 +263,6 @@ Reference numbers from these commands are queued.
 - The two-GPU BF16 path uses a small direct exchange between GPUs that needs B300 peer atomics. Other GPU counts use NCCL.
 - A weight update for `nvfp4` or `mxfp8` must send every tensor. The packed layers do not keep their BF16 weights.
 - LoRA adapters stay in BF16 in every recipe.
-- The recipes use a BF16 KV cache by default. `KV=fp8_e4m3` is batch invariant on one GPU with `nvfp4` and `mxfp8`, but its accuracy is not measured yet and the trainer has no matching FP8 KV forward.
+- The recipes use a BF16 KV cache by default. `KV=fp8_e4m3` is batch invariant on one GPU with `nvfp4` and `mxfp8`. Its OSWorld-G accuracy is still queued, and the trainer has no matching FP8 KV forward.
 - The grounding harness is not part of this branch. OSWorld-G and ScreenSpot-V2 are public datasets.
 - `nvfp4` here quantizes the BF16 checkpoint. The pre-quantized NVFP4 release uses the normal ModelOpt loader and is outside these results.
