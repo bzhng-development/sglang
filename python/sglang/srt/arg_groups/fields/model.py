@@ -318,8 +318,9 @@ class Model(msgspec.Struct):
                 '"sliding_window", or the 0-based indices of exactly the '
                 "sliding-window layers of a hybrid sliding-window model. "
                 "Requires --kv-cache-dtype fp8_e4m3 and the trtllm_mha "
-                "attention backend on NVIDIA Blackwell (SM100), or "
-                "--kv-cache-dtype fp4_e4m3_block16 and the fa4 attention backend."
+                "attention backend on NVIDIA Blackwell (SM100), or the fa4 "
+                "attention backend with --kv-cache-dtype fp4_e4m3_block16, or "
+                "with fp8_e4m3 for Muse Glimmer 1.5 in deterministic inference."
             ),
             nargs="+",
         ),

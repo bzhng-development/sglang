@@ -555,7 +555,7 @@ def handle_prefill_only_disable_kv_cache(server_args: Any) -> None:
 # --kv-cache-dtype-skip-layers needs. A backend that reads one dtype for all
 # layers would treat the unquantized sliding-window rows as FP8.
 KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS: dict = {
-    "fp8_e4m3": frozenset({"trtllm_mha"}),
+    "fp8_e4m3": frozenset({"trtllm_mha", "fa4"}),
     "fp4_e4m3_block16": frozenset({"fa4"}),
 }
 
@@ -590,7 +590,7 @@ def _validate_kv_cache_dtype_skip_layers(server_args: Any) -> None:
             )
 
     # trtllm_mha quantizes Q and applies the k/v descales for E4M3 only. fa4 hands
-    # FP4 full-attention layers to FlashInfer's batch-invariant kernel.
+    # the full-attention layers to FlashInfer's batch-invariant kernel.
     supported_backends = KV_CACHE_DTYPE_SKIP_LAYERS_BACKENDS.get(cfg.kv_cache_dtype)
     if supported_backends is None:
         raise ValueError(
@@ -643,7 +643,22 @@ def _validate_kv_cache_dtype_skip_layers(server_args: Any) -> None:
             f"{', '.join(unsupported)}; supported: "
             f"{sorted(supported_backends)}."
         )
-    if "trtllm_mha" not in supported_backends:
+    if (
+        "fa4" in backends
+        and cfg.kv_cache_dtype == "fp8_e4m3"
+        and not (
+            cfg.enable_deterministic_inference
+            and getattr(
+                model_config.hf_text_config, "batch_invariant_full_attention", False
+            )
+        )
+    ):
+        raise ValueError(
+            f"{flag} with fa4 and --kv-cache-dtype fp8_e4m3 requires deterministic "
+            "inference and a model that runs its full-attention layers on "
+            "FlashInfer's batch-invariant kernel."
+        )
+    if "trtllm_mha" not in backends:
         return
     # trtllm_mha picks its kernels from the platform probe and runs XQA /
     # FMHA-v2 off SM100, which this flag has not been validated on. The GPUs

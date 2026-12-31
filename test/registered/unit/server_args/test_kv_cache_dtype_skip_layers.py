@@ -38,6 +38,7 @@ def _model_config(**overrides):
         swa_v_head_dim=64,
         num_kv_heads=8,
         swa_num_kv_heads=8,
+        hf_text_config=SimpleNamespace(),
     )
     fields.update(overrides)
     num_kv_heads = fields.pop("num_kv_heads")
@@ -155,6 +156,24 @@ class TestKVCacheDtypeSkipLayersArgs(CustomTestCase):
                 with self.assertRaisesRegex(ValueError, "attention backend"):
                     handle_cache_compatibility(
                         self._make_args(**{**fields, "attention_backend": backend})
+                    )
+
+    def test_fp8_on_fa4_requires_the_batch_invariant_kernel(self):
+        model_config = _model_config(
+            hf_text_config=SimpleNamespace(batch_invariant_full_attention=True)
+        )
+        fields = dict(attention_backend="fa4", enable_deterministic_inference=True)
+        handle_cache_compatibility(self._make_args(model_config=model_config, **fields))
+        for overrides in (
+            dict(model_config=_model_config()),
+            dict(enable_deterministic_inference=False),
+        ):
+            with self.subTest(overrides=overrides):
+                with self.assertRaisesRegex(ValueError, "deterministic inference"):
+                    handle_cache_compatibility(
+                        self._make_args(
+                            **{"model_config": model_config, **fields, **overrides}
+                        )
                     )
 
     def test_requires_sm100(self):

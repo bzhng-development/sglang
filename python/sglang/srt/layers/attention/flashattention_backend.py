@@ -57,6 +57,7 @@ from sglang.srt.mem_cache.kv_cache_dtype import (
     FA4_SM90_FP8_KV_HEAD_DIMS,
     current_device_index,
     fa4_casts_fp8_kv,
+    kv_cache_dtype_skip_layers_swa_dtype,
     mxfp8_kv_via_bf16,
 )
 from sglang.srt.mem_cache.layout.paged_view import paged_kv_view, paged_view
@@ -242,6 +243,7 @@ class FlashAttentionBackend(AttentionBackend):
 
     full_attention: Optional[BatchInvariantPagedAttention] = None
     full_kv_is_fp4: bool = False
+    swa_kv_is_bf16: bool = False
 
     needs_cpu_seq_lens: bool = False
     supports_ragged_verify_graph: bool = True
@@ -478,7 +480,18 @@ class FlashAttentionBackend(AttentionBackend):
         )
         # FA4 cannot split the KV range in batch-invariant mode, so full-attention
         # layers can use FlashInfer's kernel. It is the only reader of FP4 rows.
-        self.full_kv_is_fp4 = self.kv_cache_dtype_str == "fp4_e4m3_block16"
+        # --kv-cache-dtype-skip-layers keeps the sliding-window rows in BF16.
+        self.swa_kv_is_bf16 = (
+            kv_cache_dtype_skip_layers_swa_dtype(
+                kv_cache_dtype=self.kv_cache_dtype,
+                model_dtype=model_runner.dtype,
+                is_draft_worker=model_runner.is_draft_worker,
+            )
+            is not None
+        )
+        self.full_kv_is_fp4 = (
+            self.swa_kv_is_bf16 and self.kv_cache_dtype_str == "fp4_e4m3_block16"
+        )
         if self.full_kv_is_fp4 or (
             get_exec().deterministic.enable_deterministic_inference
             and self.kv_cache_dtype in (torch.bfloat16, torch.float8_e4m3fn)
@@ -626,6 +639,7 @@ class FlashAttentionBackend(AttentionBackend):
             not forward_batch.forward_mode.is_decode()
             or self.kv_cache_dtype_str == "auto"
             or self.kv_cache_is_mxfp8
+            or self.swa_kv_is_bf16
             # the RoPE q_out path writes e4m3 only; e5m2 keeps the cast here
             or self.kv_cache_dtype != torch.float8_e4m3fn
             or self._ver_for(layer) != 3
@@ -2074,7 +2088,7 @@ class FlashAttentionBackend(AttentionBackend):
         if (
             self.kv_cache_dtype_str == "auto"
             or self.kv_cache_is_mxfp8
-            or self.full_kv_is_fp4
+            or self.swa_kv_is_bf16
         ):
             return q, q_rope, k_rope, k_descale, v_descale
         fa4_casts_kv = ver == 4 and self.fa4_casts_fp8_kv
@@ -2099,8 +2113,8 @@ class FlashAttentionBackend(AttentionBackend):
 
     def get_fused_kv_write_buffers(self, layer, forward_batch):
         if (
-            (self.kv_cache_dtype != torch.bfloat16 and not self.full_kv_is_fp4)
-            or (self.full_kv_is_fp4 and self._uses_full_attention(layer))
+            (self.kv_cache_dtype != torch.bfloat16 and not self.swa_kv_is_bf16)
+            or (self.swa_kv_is_bf16 and self._uses_full_attention(layer))
             or self.use_mla
             or layer.is_cross_attention
             or self.runner_ids.is_translating
