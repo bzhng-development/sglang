@@ -145,8 +145,26 @@ The same comparison on 262,140 tokens in four chunks of 65,536. Each chunk joins
 | `nvfp4` | NVFP4 (`KV=fp4_e4m3_block16`) | `nvfp4`, BF16 KV | +0.0018 ± 0.0008 | +0.18% |
 
 - Every row uses the native cache on the global layers, BF16 on the sliding-window layers and the attention kernels of this branch. Moving the global layers from FlashAttention-4 to FlashInfer changed the BF16 KV loss by −0.0003 ± 0.0003 with `bf16` weights and +0.0006 ± 0.0009 with `nvfp4`.
-- Perplexity can miss a loss in long agentic tasks. No agentic evaluation has been run with a quantized KV cache.
-- KV size for one sequence, calculated from the layer layout. The sliding-window layers hold 2,048 tokens of BF16 KV in every column.
+- Perplexity misses part of the cost at long context. The retrieval test below shows it. No agentic evaluation has been run with a quantized KV cache.
+
+**Two-step retrieval at 128K.** Each prompt mixes documentation, source code and 192 one-line records. A question names an item, one record gives its courier and a second record gives the courier's seven-digit badge number. The model answers directly, without reasoning. A question counts as solved when every digit token is the top-1 choice. There are 384 questions on 48 prompts, on one GPU, and both records lie outside the 2,048-token sliding window. The brackets are 95% intervals over prompts.
+
+| Weights and activations | KV cache | Solved | Change from BF16 KV, same weights | Change from `bf16`, BF16 KV |
+| --- | --- | ---: | ---: | ---: |
+| `bf16` | BF16 | 76.8% | | |
+| `bf16` | FP8 | 78.1% | +1.3 [−1.3, +3.9] | +1.3 [−1.3, +3.9] |
+| `bf16` | NVFP4 | 69.0% | −7.8 [−12.5, −3.4] | −7.8 [−12.5, −3.4] |
+| `mxfp8` | BF16 | 75.8% | | −1.0 [−3.9, +2.1] |
+| `mxfp8` | FP8 | 74.5% | −1.3 [−3.9, +1.6] | −2.3 [−5.5, +0.8] |
+| `nvfp4` | BF16 | 53.6% | | −23.2 [−27.9, −18.8] |
+| `nvfp4` | FP8 | 54.7% | +1.0 [−2.3, +4.4] | −22.1 [−26.8, −17.4] |
+| `nvfp4` | NVFP4 | 49.2% | −4.4 [−8.3, −0.8] | −27.6 [−32.6, −22.9] |
+
+- FP8 KV has no measurable cost with any weight format. NVFP4 KV costs 4 to 8 points, and `nvfp4` weights cost about 23.
+- In a smaller run with 128 single-record questions per length, every format solved at least 127 at 32K and at 128K. The loss appears when the model must combine two distant records.
+- The retrieval script is not part of this branch.
+
+KV size for one sequence, calculated from the layer layout. The sliding-window layers hold 2,048 tokens of BF16 KV in every column.
 
 | Context | BF16 | FP8 global layers | NVFP4 global layers |
 | --- | ---: | ---: | ---: |
@@ -336,7 +354,6 @@ The speed table under Results comes from these commands.
 - The two-GPU BF16 path uses a small direct exchange between GPUs that needs B300 peer atomics. Other GPU counts use NCCL.
 - A weight update for `nvfp4` or `mxfp8` must send every tensor. The packed layers do not keep their BF16 weights.
 - LoRA adapters stay in BF16 in every recipe.
-- The recipes use a BF16 KV cache by default. FP8 and NVFP4 KV are tested on one GPU.
-- Batch-invariant serving needs `--disable-prefill-cuda-graph`. NVFP4 KV does not support speculative decoding.
+- The recipes use a BF16 KV cache by default. FP8 and NVFP4 KV are tested at TP 1. At TP 8, FP8 KV is tested with `mxfp8` and NVFP4 KV with `nvfp4`.
 - The grounding harness is not part of this branch. OSWorld-G and ScreenSpot-V2 are public datasets.
 - `nvfp4` here quantizes the BF16 checkpoint. The pre-quantized NVFP4 release uses the normal ModelOpt loader and is outside these results.
