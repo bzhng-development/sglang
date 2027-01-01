@@ -2,14 +2,14 @@
 
 Batch-invariant serving of `meta-models/Muse-Glimmer-1.5-30B` on B300 with zero KL against the Megatron trainer. `bf16` serves the checkpoint as is. `nvfp4` and `mxfp8` quantize the BF16 weights at load, so RL can keep syncing BF16 weights. There is no PR or issue for this work yet.
 
-**Status, 31 December 2026:** the serve, check, benchmark and trainer scoring commands ran as written on the 31 December nightly with the commits pinned below. The setup ran as written on an earlier commit of this branch. The commits since then change no compiled code.
+**Status, 1 January 2027:** the serve, check, benchmark and trainer scoring commands ran as written on the 31 December nightly with the commits pinned below. The setup ran as written on an earlier commit of this branch. For these commits the checkouts were updated and FlashInfer was reinstalled.
 
-**Pipeline:** BF16 weights → NVFP4 or MXFP8 packing at load → batch-invariant FlashInfer GEMMs, FlashInfer attention on the 13 global layers and FlashAttention-4 on the 39 sliding-window layers → FP32 log-softmax → replay in Miles.
+**Pipeline:** BF16 weights → NVFP4 or MXFP8 packing at load → batch-invariant FlashInfer GEMMs, FlashInfer attention on the 13 global layers and FlashAttention-4 on the 39 sliding-window layers → FlashInfer FP32 log-softmax → replay in Miles.
 
 | Repository | Branch | Role |
 | --- | --- | --- |
 | SGLang | [`glimmer/zero-kl-work`](https://github.com/bzhng-development/sglang/tree/glimmer/zero-kl-work) | This file and the serving code |
-| FlashInfer | [`glimmer/zero-kl-work`](https://github.com/bzhng-development/flashinfer/tree/glimmer/zero-kl-work) | Per-token `alpha` for batch-invariant `mm_fp4` and FP32 output for `mm_mxfp8` |
+| FlashInfer | [`glimmer/zero-kl-work`](https://github.com/bzhng-development/flashinfer/tree/glimmer/zero-kl-work) | Per-token `alpha` for batch-invariant `mm_fp4`, FP32 output for `mm_mxfp8` and a fused offset RMSNorm |
 | Miles | [`glimmer/zero-kl-work`](https://github.com/bzhng-development/miles/tree/glimmer/zero-kl-work) | Trainer, including the matching NVFP4 and MXFP8 forward |
 | Megatron-Bridge | [`glimmer/zero-kl-work`](https://github.com/bzhng-development/Megatron-Bridge/tree/glimmer/zero-kl-work) | Checkpoint conversion and decoder used by the trainer |
 | Megatron-LM | [`glimmer/zero-kl-work`](https://github.com/bzhng-development/Megatron-LM/tree/glimmer/zero-kl-work) | The same model fixes for the copy that moved into Megatron-LM |
@@ -60,33 +60,46 @@ One GPU, 1,024 output tokens, commands from section 6. End-to-end latency in sec
 
 | Input tokens | Concurrency | `bf16` | `nvfp4` | `mxfp8` | `nvfp4` speedup | `mxfp8` speedup |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,048 | 1 | 11.37 | 7.51 | 8.34 | 1.51x | 1.36x |
-| 2,048 | 8 | 11.83 | 7.82 | 8.77 | 1.51x | 1.35x |
-| 8,192 | 1 | 11.67 | 7.67 | 8.51 | 1.52x | 1.37x |
-| 8,192 | 8 | 14.12 | 9.09 | 10.21 | 1.55x | 1.38x |
+| 2,048 | 1 | 11.25 | 7.38 | 8.17 | 1.52x | 1.38x |
+| 2,048 | 8 | 11.82 | 7.81 | 8.93 | 1.51x | 1.32x |
+| 8,192 | 1 | 11.60 | 7.55 | 8.35 | 1.54x | 1.39x |
+| 8,192 | 8 | 14.18 | 9.01 | 10.16 | 1.57x | 1.40x |
 
 Median time to first token (TTFT) and time per output token (TPOT), in milliseconds:
 
 | Input tokens | Concurrency | `bf16` TTFT / TPOT | `nvfp4` TTFT / TPOT | `mxfp8` TTFT / TPOT |
 | ---: | ---: | ---: | ---: | ---: |
-| 2,048 | 1 | 87 / 11.03 | 45 / 7.29 | 53 / 8.10 |
-| 2,048 | 8 | 692 / 10.89 | 330 / 7.32 | 405 / 8.16 |
-| 8,192 | 1 | 372 / 11.03 | 180 / 7.33 | 222 / 8.10 |
-| 8,192 | 8 | 1787 / 12.05 | 940 / 7.96 | 1093 / 8.91 |
+| 2,048 | 1 | 86 / 10.92 | 45 / 7.17 | 53 / 7.93 |
+| 2,048 | 8 | 704 / 10.91 | 337 / 7.27 | 431 / 8.06 |
+| 8,192 | 1 | 344 / 11.00 | 181 / 7.20 | 217 / 7.95 |
+| 8,192 | 8 | 1805 / 12.07 | 934 / 7.90 | 1113 / 8.86 |
 
 Cost of batch invariance and effect of a quantized KV cache, as end-to-end latency in seconds:
 
 | Input tokens | Concurrency | `bf16`, batch invariant | `bf16`, `BI=0` | `nvfp4`, FP8 KV | `nvfp4`, NVFP4 KV | `mxfp8`, FP8 KV |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,048 | 1 | 11.37 | 9.54 | 7.59 | 7.60 | 8.31 |
-| 2,048 | 8 | 11.83 | 10.79 | 7.89 | 7.95 | 8.77 |
-| 8,192 | 1 | 11.67 | 9.79 | 7.72 | 7.82 | 8.54 |
-| 8,192 | 8 | 14.12 | 12.83 | 9.12 | 9.19 | 10.32 |
+| 2,048 | 1 | 11.25 | 9.54 | 7.45 | 7.42 | 8.28 |
+| 2,048 | 8 | 11.82 | 10.83 | 7.81 | 7.83 | 8.84 |
+| 8,192 | 1 | 11.60 | 9.80 | 7.64 | 7.58 | 8.48 |
+| 8,192 | 8 | 14.18 | 12.96 | 9.01 | 9.06 | 10.34 |
 
-- Batch invariance adds 10% to 19% to `bf16` latency on these workloads. The cost is highest at concurrency 1.
+- Batch invariance adds 9% to 18% to `bf16` latency on these workloads. The cost is highest at concurrency 1.
 - FP8 and NVFP4 KV save memory. They change latency by 2% or less here.
-- At 2,048 input tokens FlashInfer's kernel on the global layers is 4% to 6% slower than FlashAttention-4 was at concurrency 1. The two are level at 8,192, and FlashInfer is much faster beyond that, as the next section shows.
+- At 2,048 input tokens FlashInfer's kernel on the global layers is 3% to 4% slower than FlashAttention-4 was at concurrency 1. The two are level at 8,192, and FlashInfer is much faster beyond that, as the next section shows.
 - GPU memory after startup with a 131,072-token KV pool: 63.8 GiB for `bf16`, 34.9 GiB for `nvfp4` and 39.3 GiB for `mxfp8`. With FP8 KV it is 34.0 GiB for `nvfp4` and 38.5 GiB for `mxfp8`, and with NVFP4 KV it is 33.6 GiB for `nvfp4`.
+
+### Tensor-parallel gathers
+
+`glimmer_full_k_tp` gathers each projection before the next dot product, so a decoder layer runs several all-gathers per step. Decode time for 1,024 tokens with `bf16` at TP 2, median of three runs. The output tokens are identical in every column.
+
+| Input tokens | Concurrency | NCCL | Symmetric memory | Symmetric memory, TP 2 kernels |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,048 | 1 | 10.37 s | 9.69 s | 8.55 s |
+| 2,048 | 8 | 13.93 s | 9.42 s | 8.39 s |
+| 2,048 | 16 | 17.92 s | 9.35 s | 8.51 s |
+| 8,192 | 1 | 10.09 s | 9.42 s | 8.79 s |
+
+The TP 2 kernels combine the gather with the SiLU, the output gate or the RMSNorm next to it. They are used at TP 2 only. TP 4 and 8 use the plain symmetric-memory gather.
 
 ### Long context
 
@@ -178,8 +191,8 @@ KV size for one sequence, calculated from the layer layout. The sliding-window l
 | --- | --- |
 | Docker image | `lmsysorg/sglang-nightly:nightly-dev-20261231-53c6433b` |
 | Image digest | `sha256:2ff0c969ca34577928e75e619ce97f2401ce2e5afe9620e487d8989375a6d785` |
-| SGLang | `c57b55011916cf29dddd95217de699efbcd5511c` |
-| FlashInfer | `733c30240b630fc63d6d0beaca2eb9250a14863b`, based on v0.7.8.post1 |
+| SGLang | `b1a8e260b7e60b2b2f2341b133f61b9d7e9fb4fb` |
+| FlashInfer | `012a6d6145c2f8a7403769801854f2a92c8751f1`, based on v0.7.8.post1 |
 | Transformer Engine | 2.22.0, for the vision LayerNorm |
 | Runtime | Python 3.12.16, Torch 2.15.0+cu134, CUDA 13.4, Triton 3.9.0, CuTe DSL 4.8.0, Transformers 5.19.0 |
 | cuBLAS / NCCL / driver | 13.8.1.7 / 2.31.2 / 620.70.06 |
@@ -205,9 +218,9 @@ set -euo pipefail
 export REPRO=/repro
 export P=/opt/sglang/bin/python3
 git clone --filter=blob:none --no-checkout https://github.com/bzhng-development/sglang.git "$REPRO/sglang"
-git -C "$REPRO/sglang" checkout --detach c57b55011916cf29dddd95217de699efbcd5511c
+git -C "$REPRO/sglang" checkout --detach b1a8e260b7e60b2b2f2341b133f61b9d7e9fb4fb
 git clone --filter=blob:none --no-checkout https://github.com/bzhng-development/flashinfer.git "$REPRO/flashinfer"
-git -C "$REPRO/flashinfer" checkout --detach 733c30240b630fc63d6d0beaca2eb9250a14863b
+git -C "$REPRO/flashinfer" checkout --detach 012a6d6145c2f8a7403769801854f2a92c8751f1
 git -C "$REPRO/flashinfer" submodule update --init --depth 1 3rdparty/cutlass 3rdparty/spdlog 3rdparty/cccl
 
 # NO_PIP stops the build from calling uv inside uv, which waits on its own lock.
@@ -320,14 +333,14 @@ Reference hashes on the image in section 1:
 
 | `RECIPE` | `KV` | `TP` | SHA-256 |
 | --- | --- | --- | --- |
-| `bf16` | `auto` | 1 | `c0d5497558ed900ecc75f318544d3894f423c1ea28e365f0634ea42fe1a9510e` |
-| `nvfp4` | `auto` | 1, 2 | `03ce496f0e0a4aa565a03ee3e51897dc33935e47b90e2e9edc20b3190b3eae53` |
-| `mxfp8` | `auto` | 1 | `4fd324813cb2be13acadbb82d40d8603acd2a2302eb7d96ce380c97f658ffe9b` |
-| `bf16` | `fp8_e4m3` | 1 | `ee11ea6b8db189da73e27017c991cbc60365536d378219fa6578638bdea1c875` |
-| `nvfp4` | `fp8_e4m3` | 1 | `b7a48740d85ba79ba914fb810dc1897583bcc52d69bd85b4f7394c64914ced89` |
-| `mxfp8` | `fp8_e4m3` | 1 | `ae3d03011e2abafa484f45250ceeb5a2b103f3a999aaf8bd88dfcacdb72c47fe` |
-| `bf16` | `fp4_e4m3_block16` | 1 | `1203248de3523b3cc46b535c0acd174945f30860de2d41e323996908637f5ffe` |
-| `nvfp4` | `fp4_e4m3_block16` | 1 | `fcd581326c370c2be5acff36a8e7fe66d0d0e4ff554c5f7b6078d3555c0733aa` |
+| `bf16` | `auto` | 1 | `5a9fa93470f5cb9eb850cbf816b08cd0f25737946baede94f3e62da888d55b5c` |
+| `nvfp4` | `auto` | 1, 2 | `2dc10e31b4fd22f457eb795107feaf7201898eeb6a7da8fbc1b5aaf63d15b815` |
+| `mxfp8` | `auto` | 1 | `685dcb7265de5e150b8ce7351a24e27b84e7c2ef969470801f81b2f09f9079b6` |
+| `bf16` | `fp8_e4m3` | 1 | `4038782a29a20aefe02cf7b1dc4b7378120340ae1463f4dd464197376348265b` |
+| `nvfp4` | `fp8_e4m3` | 1 | `3a04da8813a32a514f48dca2f213e2b2200794d2794ea408d2c8af9c79d17cff` |
+| `mxfp8` | `fp8_e4m3` | 1 | `77b86fd496af204b0ae0c8f173c804e29cbf0a7d9fa78a32d6a74636c2b5bf88` |
+| `bf16` | `fp4_e4m3_block16` | 1 | `9b44be4cc1c377c435e8ca491a949df2eac4f246c1afaa67ec69ca2b75d79c8e` |
+| `nvfp4` | `fp4_e4m3_block16` | 1 | `d0a6b9a330d47cc8b78e603639ee961999b309cc8a490a05d914bffc720e9054` |
 
 The saved `rollout-*.json` files are the input to the trainer check in the [Miles branch](https://github.com/bzhng-development/miles/blob/glimmer/zero-kl-work/MUSE_GLIMMER_1_5.md).
 
