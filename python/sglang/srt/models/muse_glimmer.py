@@ -195,7 +195,7 @@ def _bi_rms_norm(
         )
         and is_sm100_supported()
     ):
-        from sglang.kernels.ops.layernorm.bi_rmsnorm import bi_rmsnorm
+        from flashinfer.triton.offset_rmsnorm import bi_rmsnorm
 
         if (
             isinstance(next_norm, _MuseGlimmerOffsetRMSNorm)

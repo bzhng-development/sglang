@@ -134,6 +134,7 @@ def is_fp32_projection(a, b, out_dtype):
 def register_kernels(lib, matmul):
     original_mm = torch.library.get_kernel("aten::mm.dtype_out", "CUDA")
     original_ln = torch.library.get_kernel("aten::native_layer_norm", "CUDA")
+    original_log_softmax = torch.library.get_kernel("aten::_log_softmax", "CUDA")
 
     def mm_out(keys, a, b, out_dtype, *, out):
         if (
@@ -171,5 +172,20 @@ def register_kernels(lib, matmul):
             return y, mean.view(-1, 1), rstd.view(-1, 1)
         return original_ln.call_boxed(keys, x, normalized_shape, weight, bias, eps)
 
+    def log_softmax(keys, x, dim, half_to_float):
+        # The trainer calls the same FlashInfer kernel on its FP32 logits.
+        if (
+            x.dtype == torch.float32
+            and x.ndim == 2
+            and x.numel() > 0
+            and x.shape[1] == 202048
+            and dim in (-1, 1)
+        ):
+            from flashinfer.sampling import log_softmax
+
+            return log_softmax(x.contiguous(), batch_invariant=True)
+        return original_log_softmax.call_boxed(keys, x, dim, half_to_float)
+
+    lib.impl("aten::_log_softmax", log_softmax, "CUDA", with_keyset=True)
     lib.impl("aten::mm.dtype_out", mm_out, "CUDA", with_keyset=True)
     lib.impl("aten::native_layer_norm", layer_norm, "CUDA", with_keyset=True)

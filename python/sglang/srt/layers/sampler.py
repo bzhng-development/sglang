@@ -40,7 +40,6 @@ from sglang.srt.utils.device import (
     is_hip,
     is_musa,
     is_npu,
-    is_sm100_supported,
     is_xpu,
 )
 
@@ -702,30 +701,6 @@ class Sampler(nn.Module):
     def _on_policy_logprobs(
         self, logits: torch.Tensor, temperatures: torch.Tensor
     ) -> torch.Tensor:
-        if (
-            self.rl_on_policy_target == "megatron"
-            and self.rl_on_policy_fp32_logprobs
-            and logits.is_cuda
-            and logits.ndim == 2
-            and logits.shape[1] == 202048
-            and 0 < logits.shape[0] <= 256
-            and temperatures.shape == (logits.shape[0], 1)
-            and temperatures.device == logits.device
-            and logits.dtype == temperatures.dtype == torch.float32
-            and logits.stride(1) == 1
-            and temperatures.is_contiguous()
-            and is_sm100_supported()
-        ):
-            from sglang.srt.batch_invariant_ops import is_batch_invariant_mode_enabled
-
-            if is_batch_invariant_mode_enabled():
-                from sglang.kernels.selector import get_kernel
-                from sglang.kernels.spec import KernelBackend
-
-                return get_kernel(
-                    "sampling.batch_invariant_log_softmax", KernelBackend.TRITON
-                )(logits, temperatures)
-
         # Match the trainer's cast order before sampling and reporting probabilities.
         unscaled = (
             logits.float()

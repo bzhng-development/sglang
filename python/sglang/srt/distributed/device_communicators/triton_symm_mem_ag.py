@@ -774,7 +774,7 @@ class MultimemAllGatherer:
             or (state.tagged is not None and exchange_block(x.shape[0], 3328))
         ):
             return None
-        from sglang.kernels.ops.layernorm.bi_rmsnorm import _gather_pair_rmsnorm
+        from flashinfer.triton.offset_rmsnorm import _gather_pair_rmsnorm
 
         mem = state.symm_mem_hdl
         y, normalized = torch.empty_like(residual), torch.empty_like(residual)
