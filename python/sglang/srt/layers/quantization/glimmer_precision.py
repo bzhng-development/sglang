@@ -161,6 +161,11 @@ class Mxfp8Linear(_PackedLinear):
 class _Nvfp4Linear(_PackedLinear):
     """Weights with one global scale, activations with one per token."""
 
+    def apply(self, layer, x, bias=None) -> torch.Tensor:
+        if bias is not None:
+            raise ValueError("Glimmer NVFP4 text projections have no bias")
+        return super().apply(layer, x)
+
     def pack(self, layer, weight) -> torch.Tensor:
         from flashinfer import nvfp4_quantize
 
