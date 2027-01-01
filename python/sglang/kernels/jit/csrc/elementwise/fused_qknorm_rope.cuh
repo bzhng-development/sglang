@@ -25,6 +25,7 @@
 #include <sgl_kernel/warp.cuh>
 
 #include <tvm/ffi/container/tensor.h>
+#include <tvm/ffi/optional.h>
 
 #include <cmath>
 #include <cuda_bf16.h>
@@ -91,7 +92,8 @@ __global__ void fusedQKNormRopeKernel(
     float low,
     float high,
     float attention_factor,
-    int const rotary_dim) {
+    int const rotary_dim,
+    const float* cos_sin) {
   int const warpsPerBlock = blockDim.x / 32;
   int const warpId = threadIdx.x / 32;
   int const laneId = threadIdx.x % 32;
@@ -215,9 +217,15 @@ __global__ void fusedQKNormRopeKernel(
         // Remap so that both halves use the same set of frequencies
         dim_idx = (dim_idx * 2) % rotary_dim;
         int half_dim = dim_idx / 2;
-        float freq = compute_freq<yarn>(base, rotary_dim, half_dim, factor, low, high);
-        float theta = pos_id * freq;
-        __sincosf(theta, &sin_vals[i], &cos_vals[i]);
+        if (cos_sin != nullptr) {
+          const auto* row = cos_sin + static_cast<int64_t>(tokenIdx) * rotary_dim;
+          cos_vals[i] = row[half_dim];
+          sin_vals[i] = row[half_dim + rotary_dim / 2];
+        } else {
+          float freq = compute_freq<yarn>(base, rotary_dim, half_dim, factor, low, high);
+          float theta = pos_id * freq;
+          __sincosf(theta, &sin_vals[i], &cos_vals[i]);
+        }
       }
       __syncwarp();
 
@@ -259,7 +267,8 @@ void fused_qk_norm_rope(
     float low,
     float high,
     float attention_factor,
-    int rotary_dim) {
+    int rotary_dim,
+    tvm::ffi::Optional<tvm::ffi::TensorView> cos_sin) {
   using namespace host;
 
   RuntimeCheck(qkv.device().device_type == kDLGPU, "qkv must be a CUDA tensor");
@@ -311,6 +320,22 @@ void fused_qk_norm_rope(
   bool use_yarn = (factor != 1.0f);
   RuntimeCheck(use_yarn == static_cast<bool>(JIT_YARN), "yarn mismatch with JIT-compiled kernel");
 
+  const float* factors = nullptr;
+  if (cos_sin.has_value()) {
+    const auto& table = cos_sin.value();
+    RuntimeCheck(neox && !use_yarn && rotary_dim == head_dim, "cos_sin requires full-head NeoX without YaRN");
+    RuntimeCheck(
+        table.device().device_type == kDLGPU && table.device().device_id == qkv.device().device_id,
+        "cos_sin must be on the QKV device");
+    RuntimeCheck(
+        table.dtype().code == kDLFloat && table.dtype().bits == 32 && table.dtype().lanes == 1,
+        "cos_sin must be float32");
+    RuntimeCheck(
+        table.ndim() == 2 && table.size(0) == num_tokens && table.size(1) == head_dim && table.is_contiguous(),
+        "cos_sin must be contiguous [num_tokens, head_dim]");
+    factors = static_cast<const float*>(table.data_ptr());
+  }
+  if (num_tokens == 0) return;
   cudaStream_t stream = LaunchKernel::resolve_device(qkv.device());
 
   constexpr int blockSize = 256;
@@ -340,7 +365,8 @@ void fused_qk_norm_rope(
           low,
           high,
           attention_factor,
-          rotary_dim);
+          rotary_dim,
+          factors);
 }
 
 }  // namespace sglang

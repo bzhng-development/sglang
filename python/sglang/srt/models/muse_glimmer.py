@@ -90,7 +90,10 @@ _is_cpu = is_cpu()
 
 if _is_cuda:
     from sglang.kernels.ops.activation.rounded_silu_and_mul import rounded_silu_and_mul
-    from sglang.kernels.ops.attention.fused_qknorm_rope import fused_qk_norm_rope
+    from sglang.kernels.ops.attention.fused_qknorm_rope import (
+        fused_qk_norm_rope,
+        neox_rope_factors,
+    )
     from sglang.kernels.ops.attention.rotary_triton import vision_fp32_rope
     from sglang.kernels.ops.attention.scaled_short_softmax import scaled_short_softmax
     from sglang.kernels.ops.elementwise.elementwise import fused_sigmoid_mul
@@ -562,8 +565,9 @@ class MuseGlimmerAttention(nn.Module):
                 persistent=False,
             )
 
-    def _fused_norm_rope(self, qkv, positions, num_v_heads):
+    def _fused_norm_rope(self, qkv, fused_positions, num_v_heads):
         """Normalize and rotate Q and K in place with the kernel the Megatron trainer also calls."""
+        positions, factors = fused_positions
         # NeoX needs a rotated region, so layers without RoPE take the other variant with zero width.
         fused_qk_norm_rope(
             qkv,
@@ -582,6 +586,7 @@ class MuseGlimmerAttention(nn.Module):
             0.0,
             1.0,
             rotary_dim=self.head_dim if self.use_rope else 0,
+            cos_sin=factors if self.use_rope else None,
         )
 
     def forward(
@@ -589,7 +594,7 @@ class MuseGlimmerAttention(nn.Module):
         positions: torch.Tensor,
         hidden_states: torch.Tensor,
         forward_batch: ForwardBatch,
-        fused_positions: torch.Tensor | None = None,
+        fused_positions: tuple[torch.Tensor, torch.Tensor | None] | None = None,
     ) -> torch.Tensor:
         qkv = None
         if self.unfused_qkv:
@@ -701,7 +706,7 @@ class MuseGlimmerDecoderLayer(nn.Module):
         positions: torch.Tensor,
         hidden_states: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
         forward_batch: ForwardBatch,
-        fused_positions: torch.Tensor | None = None,
+        fused_positions: tuple[torch.Tensor, torch.Tensor | None] | None = None,
         *,
         next_input_norm: nn.Module | None = None,
     ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
@@ -853,7 +858,13 @@ class MuseGlimmerModel(nn.Module):
             and hidden_states.shape[0]
             and _use_megatron_bf16_parity(hidden_states)
         ):
-            fused_positions = positions.flatten().to(torch.int32)
+            ids = positions.flatten().to(torch.int32)
+            factors = None
+            if self.config.rope_is_neox_style:
+                factors = neox_rope_factors(
+                    ids, self.config.head_dim, self.config.rope_theta
+                )
+            fused_positions = ids, factors
 
         aux_hidden_states = []
         for i, layer in enumerate(self.layers):

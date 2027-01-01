@@ -12,6 +12,19 @@ if TYPE_CHECKING:
     from tvm_ffi.module import Module
 
 
+def neox_rope_factors(
+    positions: torch.Tensor, head_dim: int, base: float
+) -> torch.Tensor:
+    """Build FP32 cosine and sine rows once for the tokens in this forward.
+
+    Long positions amplify frequency and argument reduction errors. Keep the
+    phase in FP64 through sin/cos. No storage scales with the context limit.
+    """
+    pairs = torch.arange(0, head_dim, 2, dtype=torch.float64, device=positions.device)
+    phase = torch.outer(positions.double(), base ** (-pairs / head_dim))
+    return torch.cat((phase.cos().float(), phase.sin().float()), dim=-1)
+
+
 @cache_once
 def _jit_fused_qknorm_rope_module(head_dim: int, is_neox: bool, yarn: bool) -> Module:
     return load_jit(
@@ -51,6 +64,7 @@ def fused_qk_norm_rope_out(
     high: float,
     attention_factor: float,
     rotary_dim: int,
+    cos_sin: Optional[torch.Tensor] = None,
 ) -> None:
     """
     Fused QK RMSNorm + RoPE applied in-place on the QKV tensor.
@@ -74,6 +88,7 @@ def fused_qk_norm_rope_out(
         high:             YaRN high-frequency threshold
         attention_factor: scale applied to the rotary component
         rotary_dim:       number of elements per head to apply RoPE to
+        cos_sin:          optional FP32 [tokens, head_dim] NeoX factors in token order
     """
     yarn = factor != 1.0
     module = _jit_fused_qknorm_rope_module(head_dim, is_neox, yarn)
@@ -94,6 +109,7 @@ def fused_qk_norm_rope_out(
         high,
         attention_factor,
         rotary_dim,
+        cos_sin,
     )
 
 
@@ -144,6 +160,7 @@ def fused_qk_norm_rope(
     high: float,
     attention_factor: float,
     rotary_dim: Optional[int] = None,
+    cos_sin: Optional[torch.Tensor] = None,
 ) -> None:
     """
     Fused QK RMSNorm + RoPE applied in-place on the QKV tensor.
@@ -167,6 +184,7 @@ def fused_qk_norm_rope(
         high:             YaRN high-frequency threshold
         attention_factor: scale applied to the rotary component
         rotary_dim:       elements per head to rotate; defaults to head_dim
+        cos_sin:          optional FP32 [tokens, head_dim] NeoX factors in token order
     """
     if rotary_dim is None:
         rotary_dim = head_dim
@@ -187,4 +205,5 @@ def fused_qk_norm_rope(
         high,
         attention_factor,
         rotary_dim,
+        cos_sin,
     )
