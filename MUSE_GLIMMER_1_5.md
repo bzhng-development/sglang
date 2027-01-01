@@ -161,7 +161,7 @@ The same comparison on 262,140 tokens in four chunks of 65,536. Each chunk joins
 | `nvfp4` | NVFP4 | 49.2% | −4.4 [−8.3, −0.8] | −27.6 [−32.6, −22.9] |
 
 - FP8 KV has no measurable cost with any weight format. NVFP4 KV costs 4 to 8 points, and `nvfp4` weights cost about 23.
-- In a smaller run with 128 single-record questions per length, every format solved at least 127 at 32K and at 128K. The loss appears when the model must combine two distant records.
+- In a smaller run with 128 single-record questions per length, `bf16` and `nvfp4` solved at least 127 at 32K and at 128K with every KV format. `mxfp8` was not in that run. The loss appears when the model must combine two distant records.
 - The retrieval script is not part of this branch.
 
 KV size for one sequence, calculated from the layer layout. The sliding-window layers hold 2,048 tokens of BF16 KV in every column.
@@ -355,5 +355,6 @@ The speed table under Results comes from these commands.
 - A weight update for `nvfp4` or `mxfp8` must send every tensor. The packed layers do not keep their BF16 weights.
 - LoRA adapters stay in BF16 in every recipe.
 - The recipes use a BF16 KV cache by default. FP8 and NVFP4 KV are tested at TP 1. At TP 8, FP8 KV is tested with `mxfp8` and NVFP4 KV with `nvfp4`.
+- Batch-invariant serving needs `--disable-prefill-cuda-graph`. NVFP4 KV does not support speculative decoding.
 - The grounding harness is not part of this branch. OSWorld-G and ScreenSpot-V2 are public datasets.
 - `nvfp4` here quantizes the BF16 checkpoint. The pre-quantized NVFP4 release uses the normal ModelOpt loader and is outside these results.
