@@ -18,6 +18,8 @@ from sglang.test.ci.ci_register import register_cuda_ci
 register_cuda_ci(est_time=60, stage="base-c-test", runner_config="1-gpu-b200")
 
 Q_HEADS, KV_HEADS, DIM, PAGE, SLOT_PAGES = 32, 2, 128, 128, 64
+# Glimmer folds its query scale into the softmax scale.
+SOFTMAX_SCALE = 3.87 / math.sqrt(DIM)
 
 
 def _cache(kv_data_type):
@@ -51,7 +53,7 @@ def _reference(q, values, pages, length):
         x[slots].float().repeat_interleave(Q_HEADS // KV_HEADS, 1).transpose(0, 1)
         for x in values
     )
-    scores = torch.einsum("hd,hkd->hk", q.float(), keys) / math.sqrt(DIM)
+    scores = torch.einsum("hd,hkd->hk", q.float(), keys) * SOFTMAX_SCALE
     return torch.einsum("hk,hkd->hd", scores.softmax(-1), values)
 
 
@@ -64,6 +66,7 @@ def test_prefill_decode_and_graph_replay_agree(kv_data_type):
         num_q_heads=Q_HEADS,
         num_kv_heads=KV_HEADS,
         head_dim=DIM,
+        softmax_scale=SOFTMAX_SCALE,
         page_size=PAGE,
         max_num_pages=32,
         device=torch.device("cuda"),

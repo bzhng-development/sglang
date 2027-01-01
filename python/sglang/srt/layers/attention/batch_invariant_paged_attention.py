@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import Optional
 
 import torch
@@ -37,6 +36,7 @@ class BatchInvariantPagedAttention:
         num_q_heads: int,
         num_kv_heads: int,
         head_dim: int,
+        softmax_scale: float,
         page_size: int,
         max_num_pages: int,
         device: torch.device,
@@ -47,14 +47,14 @@ class BatchInvariantPagedAttention:
             BatchPrefillWithPagedKVCacheWrapper,
         )
 
-        self.scaling = 1.0 / math.sqrt(head_dim)
+        self.softmax_scale = softmax_scale
         self.page_size = page_size
         self.max_num_pages = max_num_pages
         self.device = device
         self.kv_data_type = kv_data_type
         self._geometry = (num_q_heads, num_kv_heads, head_dim, page_size)
         self._plan_options = dict(
-            sm_scale=self.scaling,
+            sm_scale=softmax_scale,
             q_data_type=torch.bfloat16,
             kv_data_type=kv_data_type,
             o_data_type=torch.bfloat16,

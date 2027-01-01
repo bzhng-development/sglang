@@ -162,6 +162,10 @@ class MuseGlimmerConfig(PretrainedConfig):
         )
 
     @property
+    def attention_softmax_scale(self) -> float:
+        return self.qk_scale_factor / self.head_dim
+
+    @property
     def is_glimmer_1_5(self) -> bool:
         return self.vision_config is not None and self.vision_config.use_ij_pos_encoding
 

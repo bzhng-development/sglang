@@ -13,7 +13,6 @@
 # ==============================================================================
 
 import logging
-import math
 from array import array
 from functools import partial
 from typing import Iterable, List, Optional, Tuple
@@ -53,7 +52,6 @@ from sglang.srt.layers.quantization.base_config import QuantizationConfig
 from sglang.srt.layers.radix_attention import RadixAttention
 from sglang.srt.layers.rotary_embedding import get_rope
 from sglang.srt.layers.rotary_embedding.utils import (
-    apply_rotary_emb,
     apply_rotary_pos_emb_native_eager,
 )
 from sglang.srt.layers.utils.common import add_prefix
@@ -92,10 +90,8 @@ _is_cpu = is_cpu()
 
 if _is_cuda:
     from sglang.kernels.ops.activation.rounded_silu_and_mul import rounded_silu_and_mul
-    from sglang.kernels.ops.attention.rotary_triton import (
-        scaled_bf16_rope,
-        vision_fp32_rope,
-    )
+    from sglang.kernels.ops.attention.fused_qknorm_rope import fused_qk_norm_rope
+    from sglang.kernels.ops.attention.rotary_triton import vision_fp32_rope
     from sglang.kernels.ops.attention.scaled_short_softmax import scaled_short_softmax
     from sglang.kernels.ops.elementwise.elementwise import fused_sigmoid_mul
 elif _is_cpu:
@@ -342,17 +338,6 @@ class _MuseGlimmerUnweightedRMSNorm(RMSNorm):
         return super().forward_cuda(x, residual, post_residual_addition, quant_linear)
 
 
-def _megatron_rotary_factors(
-    positions: torch.Tensor, head_dim: int, base: float
-) -> tuple[torch.Tensor, torch.Tensor]:
-    # Megatron builds inverse frequencies on device. CPU rounding changes BF16
-    # rotations even before the first sliding window fills.
-    dims = torch.arange(0, head_dim, 2, dtype=torch.float32, device=positions.device)
-    inv_freq = 1.0 / (base ** (dims / head_dim))
-    freqs = torch.outer(positions.flatten().float(), inv_freq)
-    return freqs.cos(), freqs.sin()
-
-
 def get_attention_sliding_window_size(config) -> int:
     return config.sliding_window - 1
 
@@ -457,14 +442,11 @@ class MuseGlimmerAttention(nn.Module):
         self.q_size = self.num_heads * self.head_dim
         self.kv_size = self.num_kv_heads * self.head_dim
 
-        self.query_scale = None
-        if config.is_glimmer_1_5:
-            self.query_scale = config.qk_scale_factor / math.sqrt(self.head_dim)
-            self.scaling = 1.0 / math.sqrt(self.head_dim)
-        else:
-            self.scaling = config.qk_scale_factor / self.head_dim
+        self.scaling = config.attention_softmax_scale
 
         self.use_rope = config.no_rope_layers[layer_id] == 1
+        self.rope_theta = config.rope_theta
+        self.rope_is_neox_style = config.rope_is_neox_style
         self.is_sliding = config.layer_types[layer_id] == "sliding_attention"
         self.use_qk_norm = config.use_qk_norm
         self.use_output_gate = config.use_attn_output_gate
@@ -536,13 +518,8 @@ class MuseGlimmerAttention(nn.Module):
             else:
                 self.output_gate_proj = gate
 
-        qk_norm_cls = (
-            _MuseGlimmerUnweightedRMSNorm
-            if _use_glimmer_15_norms(config, quant_config)
-            else RMSNorm
-        )
         self.qk_norm = (
-            qk_norm_cls(
+            RMSNorm(
                 hidden_size=self.head_dim,
                 eps=config.rms_norm_eps,
                 has_weight=False,
@@ -577,65 +554,42 @@ class MuseGlimmerAttention(nn.Module):
             prefix=add_prefix("attn", prefix),
         )
 
-        self.fuse_qk = (
-            isinstance(self.qk_norm, _MuseGlimmerUnweightedRMSNorm)
-            and self.head_dim == 128
-            and self.query_scale is not None
-            and (self.rotary_emb is None or self.rotary_emb.is_neox_style)
-            and is_sm100_supported()
-            and torch.__version__.startswith("2.15.")
+        if _use_glimmer_15_norms(config, quant_config):
+            # The stock kernel takes an affine norm. Glimmer's Q and K norms have no gain.
+            self.register_buffer(
+                "qk_gain",
+                torch.ones(self.head_dim, dtype=torch.bfloat16),
+                persistent=False,
+            )
+
+    def _fused_norm_rope(self, qkv, positions, num_v_heads):
+        """Normalize and rotate Q and K in place with the kernel the Megatron trainer also calls."""
+        # NeoX needs a rotated region, so layers without RoPE take the other variant with zero width.
+        fused_qk_norm_rope(
+            qkv,
+            self.num_heads,
+            self.num_kv_heads,
+            num_v_heads,
+            self.head_dim,
+            self.qk_norm.variance_epsilon,
+            self.qk_gain,
+            self.qk_gain,
+            self.rope_theta,
+            self.use_rope and self.rope_is_neox_style,
+            positions,
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            rotary_dim=self.head_dim if self.use_rope else 0,
         )
-
-    def _normalize_and_rotate(self, q, k, positions, rotary_factors):
-        if self.qk_norm is not None:
-            q, k = apply_qk_norm(
-                q,
-                k,
-                q_norm=self.qk_norm,
-                k_norm=self.qk_norm,
-                head_dim=self.head_dim,
-            )
-
-        if (
-            rotary_factors is not None
-            and self.rotary_emb is not None
-            and self.head_dim == 128
-            and self.query_scale is not None
-            and _is_cuda
-        ):
-            q, k = scaled_bf16_rope(
-                q,
-                k,
-                *rotary_factors,
-                self.query_scale,
-                is_neox_style=self.rotary_emb.is_neox_style,
-            )
-        else:
-            # Glimmer 1.5 rounds the scaled query before applying RoPE.
-            if self.query_scale is not None:
-                q = q * self.query_scale
-
-            if self.rotary_emb is not None:
-                if rotary_factors is not None:
-                    cos, sin = rotary_factors
-                    neox = self.rotary_emb.is_neox_style
-                    q = apply_rotary_emb(
-                        q.view(-1, self.num_heads, self.head_dim), cos, sin, neox
-                    ).view_as(q)
-                    k = apply_rotary_emb(
-                        k.view(-1, self.num_kv_heads, self.head_dim), cos, sin, neox
-                    ).view_as(k)
-                else:
-                    q, k = self.rotary_emb(positions, q, k)
-
-        return q, k
 
     def forward(
         self,
         positions: torch.Tensor,
         hidden_states: torch.Tensor,
         forward_batch: ForwardBatch,
-        rotary_factors: tuple[torch.Tensor, torch.Tensor] | None = None,
+        fused_positions: torch.Tensor | None = None,
     ) -> torch.Tensor:
         qkv = None
         if self.unfused_qkv:
@@ -663,27 +617,27 @@ class MuseGlimmerAttention(nn.Module):
                 )
                 gate, _ = projection(hidden_states)
 
-        if (
-            self.fuse_qk
-            and rotary_factors is not None
-            and qkv is not None
-            and qkv.numel() > 0
-            and qkv.is_contiguous()
-            and qkv.data_ptr() % 16 == 0
-        ):
-            from sglang.kernels.ops.attention.qk_rms_rope import qk_rms_rope
-
-            q, k = qk_rms_rope(
-                qkv,
-                self.q_size,
-                self.kv_size,
-                *rotary_factors,
-                self.qk_norm.variance_epsilon,
-                self.query_scale,
-                self.rotary_emb is not None,
+        if fused_positions is not None:
+            if qkv is None:
+                qkv, num_v_heads = torch.cat((q, k), dim=-1), 0
+            else:
+                num_v_heads = self.num_kv_heads
+            self._fused_norm_rope(qkv, fused_positions, num_v_heads)
+            q, k = qkv[:, : self.q_size + self.kv_size].split(
+                [self.q_size, self.kv_size], dim=-1
             )
         else:
-            q, k = self._normalize_and_rotate(q, k, positions, rotary_factors)
+            if self.qk_norm is not None:
+                q, k = apply_qk_norm(
+                    q,
+                    k,
+                    q_norm=self.qk_norm,
+                    k_norm=self.qk_norm,
+                    head_dim=self.head_dim,
+                )
+
+            if self.rotary_emb is not None:
+                q, k = self.rotary_emb(positions, q, k)
 
         attn_out = self.attn(q, k, v, forward_batch)
 
@@ -747,7 +701,7 @@ class MuseGlimmerDecoderLayer(nn.Module):
         positions: torch.Tensor,
         hidden_states: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
         forward_batch: ForwardBatch,
-        rotary_factors: tuple[torch.Tensor, torch.Tensor] | None = None,
+        fused_positions: torch.Tensor | None = None,
         *,
         next_input_norm: nn.Module | None = None,
     ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
@@ -757,7 +711,7 @@ class MuseGlimmerDecoderLayer(nn.Module):
             residual = hidden_states
             hidden_states = self.input_layernorm(hidden_states)
         hidden_states = self.self_attn(
-            positions, hidden_states, forward_batch, rotary_factors
+            positions, hidden_states, forward_batch, fused_positions
         )
         residual, hidden_states = _post_norm_add(
             self.post_attn_norm,
@@ -893,11 +847,13 @@ class MuseGlimmerModel(nn.Module):
         if self.embed_norm is not None and not embeddings_normalized:
             hidden_states = self.embed_norm(hidden_states)
 
-        rotary_factors = None
-        if self.use_glimmer_15_norms and _use_megatron_bf16_parity(hidden_states):
-            rotary_factors = _megatron_rotary_factors(
-                positions, self.config.head_dim, self.config.rope_theta
-            )
+        fused_positions = None
+        if (
+            self.use_glimmer_15_norms
+            and hidden_states.shape[0]
+            and _use_megatron_bf16_parity(hidden_states)
+        ):
+            fused_positions = positions.flatten().to(torch.int32)
 
         aux_hidden_states = []
         for i, layer in enumerate(self.layers):
@@ -909,13 +865,13 @@ class MuseGlimmerModel(nn.Module):
                     else hidden_states
                 )
             next_input_norm = None
-            if rotary_factors is not None and i + 1 < len(self.layers):
+            if fused_positions is not None and i + 1 < len(self.layers):
                 next_input_norm = self.layers[i + 1].input_layernorm
             hidden_states = layer(
                 positions,
                 hidden_states,
                 forward_batch,
-                rotary_factors,
+                fused_positions,
                 next_input_norm=next_input_norm,
             )
 

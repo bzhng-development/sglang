@@ -506,6 +506,12 @@ class FlashAttentionBackend(AttentionBackend):
                 num_q_heads=self.num_attention_heads,
                 num_kv_heads=self.num_kv_heads,
                 head_dim=self.head_dim,
+                # FlashInfer takes the scale when it plans, before any layer runs.
+                softmax_scale=getattr(
+                    model_runner.model_config.hf_text_config,
+                    "attention_softmax_scale",
+                    self.head_dim**-0.5,
+                ),
                 page_size=self.page_size,
                 max_num_pages=self.max_num_pages,
                 device=self.device,
@@ -799,13 +805,13 @@ class FlashAttentionBackend(AttentionBackend):
             unsupported
             or layer.is_cross_attention
             or layer.logit_cap
-            or not math.isclose(layer.scaling, self.full_attention.scaling)
+            or not math.isclose(layer.scaling, self.full_attention.softmax_scale)
             or is_cp_active(forward_batch)
             or self.fa_skip_kv_cache
         ):
             raise NotImplementedError(
                 "Batch-invariant full-attention layers support plain causal "
-                "self-attention only."
+                "self-attention with one softmax scale only."
             )
         kv_layer = self.kv_layers.read(layer.layer_id)
         q = q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim)
