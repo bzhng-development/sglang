@@ -52,7 +52,7 @@ Every check compares FP32 log-probabilities over the full 202,048-token vocabula
 | Replay of 132 sampled actions, 64 tokens each, on four real screenshots | 0 of 8,448 differ | 0 of 8,448 differ, also with NVFP4 KV | 0 of 8,448 differ, with FP8 KV |
 | SGLang rollout vs BF16 trainer (control) | | Max KL 0.0997 | Max KL 0.0039 |
 
-The action replay compares the FP32 log-probability of each sampled token. The control shows what the KL would be if the trainer ignored the rollout's quantization. TP 2 gives the same bits as TP 1 for `bf16` and `nvfp4`. TP 4 and 8 last matched before the global layers moved to FlashInfer and have not been rerun.
+The action replay compares the FP32 log-probability of each sampled token. The control shows what the KL would be if the trainer ignored the rollout's quantization. Every multi-GPU setup tested is batch invariant and gives the same bits as TP 1. Full-vocabulary log-probabilities were compared for `bf16` at TP 2 and 4, `nvfp4` at TP 4, and at TP 8 `mxfp8` with FP8 KV and `nvfp4` with NVFP4 KV. `nvfp4` at TP 2 was compared on the sampled and top-20 log-probabilities.
 
 ### Speed and memory
 
